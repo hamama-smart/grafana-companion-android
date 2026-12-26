@@ -1,14 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <bool name="window_is_light">true</bool>
+
     <style name="Base.Theme.GrafanaCompanion" parent="android:Theme.Material.Light.NoActionBar" />
 
     <style name="Theme.GrafanaCompanion" parent="Base.Theme.GrafanaCompanion">
         <item name="android:windowBackground">@color/window_background</item>
+        <item name="android:windowLightStatusBar">@bool/window_is_light</item>
     </style>
 
     <style name="Theme.GrafanaCompanion.Starting" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/window_background</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash</item>
+        <item name="android:windowLightStatusBar">@bool/window_is_light</item>
         <item name="postSplashScreenTheme">@style/Theme.GrafanaCompanion</item>
     </style>
 </resources>

@@ -42,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.R
@@ -137,8 +138,16 @@ fun Messages(
         // The keyboard or a longer composer makes the list shorter.
         val height by remember(scroll) { derivedStateOf { scroll.list.layoutInfo.viewportSize.height } }
         LaunchedEffect(height) { scroll.keepUp(end) }
+        // Not for the last few lines: the button would cover them, and there is little to go to.
+        val near = with(LocalDensity.current) { NEAR_END.roundToPx() }
+        val isFar by remember(scroll, end, near) {
+            derivedStateOf {
+                val last = scroll.list.layoutInfo.visibleItemsInfo.lastOrNull()
+                last != null && (last.index < end - 1 || last.offset + last.size - scroll.list.layoutInfo.viewportEndOffset > near)
+            }
+        }
         AnimatedVisibility(
-            !scroll.following && scroll.list.canScrollForward,
+            !scroll.following && isFar,
             Modifier.align(Alignment.BottomCenter).padding(8.dp),
             enter = fadeIn() + scaleIn(initialScale = 0.8f),
             exit = fadeOut() + scaleOut(targetScale = 0.8f),
@@ -152,6 +161,9 @@ fun Messages(
     }
     open?.let { DetailWindow(it, rows.items, state::modelLabel, actions.signIn) { open = null } }
 }
+
+/** How much can be hidden below without a button that goes there. */
+private val NEAR_END = 56.dp
 
 @Composable
 private fun Row(item: ChatItem, state: ChatState, actions: MessageActions, open: (Detail, Int) -> Unit, onLoaded: (Int) -> Unit) {

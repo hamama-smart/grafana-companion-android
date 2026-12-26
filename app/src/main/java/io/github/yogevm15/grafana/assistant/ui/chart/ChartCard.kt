@@ -62,9 +62,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -80,6 +82,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.assistant.engine.ChartData
 import io.github.yogevm15.grafana.assistant.engine.ChartSpec
@@ -91,9 +95,9 @@ import io.github.yogevm15.grafana.assistant.engine.ValueFormat
 import io.github.yogevm15.grafana.assistant.ui.LocalContentActions
 import io.github.yogevm15.grafana.assistant.ui.markdown.TableLayout
 import io.github.yogevm15.grafana.data.UnauthorizedException
-import kotlinx.coroutines.CancellationException
 import java.time.ZoneId
 import kotlin.math.abs
+import kotlinx.coroutines.CancellationException
 
 private sealed interface Load {
     data object Running : Load
@@ -189,6 +193,16 @@ fun ChartDialog(spec: ChartSpec, onSignIn: () -> Unit, onDismiss: () -> Unit) {
     val zone = LocalContentActions.current.zone()
     val chart = rememberChart(spec)
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val view = LocalView.current
+        val light = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+        // The dialog is a window of its own, so the icons in the system's bars follow it.
+        LaunchedEffect(view, light) {
+            val window = (view.parent as? DialogWindowProvider)?.window ?: return@LaunchedEffect
+            WindowCompat.getInsetsController(window, view).run {
+                isAppearanceLightStatusBars = light
+                isAppearanceLightNavigationBars = light
+            }
+        }
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             BoxWithConstraints(Modifier.safeDrawingPadding()) {
                 val height = minOf(maxWidth / 1.3f, maxHeight * 0.65f, 480.dp)

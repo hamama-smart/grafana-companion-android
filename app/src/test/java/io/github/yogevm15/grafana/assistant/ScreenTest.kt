@@ -845,6 +845,23 @@ class ScreenTest {
     }
 
     @Test
+    fun `no button to the end when only a line is hidden`() {
+        device(phone)
+        save(Exchange("Go on", listOf(Step.Text((1..40).joinToString("\n\n") { "Paragraph $it" }))))
+        show()
+        until(hasContentDescription("Copy answer"))
+        val density = rule.activity.resources.displayMetrics.density
+        fun up(dp: Int) {
+            list[0].performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -dp * density) }
+            settle(1000)
+        }
+        up(30)
+        assertTrue(!shown(hasContentDescription("Go to the latest message")))
+        up(300)
+        assertTrue(shown(hasContentDescription("Go to the latest message")))
+    }
+
+    @Test
     fun `a chart that loads at the end keeps the end in view`() {
         device(phone)
         val first = java.util.concurrent.CountDownLatch(1)

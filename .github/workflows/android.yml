@@ -74,6 +74,7 @@ jobs:
           disable-animations: false
           script: |
             adb install app-test.apk
+            adb reverse tcp:3000 tcp:3000
             python3 e2e/device_test.py shots ${{ matrix.options }}
       - if: always()
         uses: actions/upload-artifact@v6

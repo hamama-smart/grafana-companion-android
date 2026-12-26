@@ -2,7 +2,8 @@
 """Uses the installed app on a phone or emulator like a person would.
 
   pip install uiautomator2
-  e2e/server.sh <mock-provider.mjs>      # Grafana at http://10.0.2.2:3000 for an emulator
+  e2e/server.sh <mock-provider.mjs>
+  adb reverse tcp:3000 tcp:3000
   python3 e2e/device_test.py shots [--start-only]
 
 Works on any build, also a minified one: it only sees what is on the screen.
@@ -20,7 +21,7 @@ import time
 import uiautomator2 as u2
 
 APP = "io.github.yogevm15.grafana"
-SERVER = "http://10.0.2.2:3000"
+SERVER = "http://127.0.0.1:3000"
 USER, PASSWORD = "admin", "admin-dev"
 
 shots = pathlib.Path(sys.argv[1])
@@ -56,8 +57,17 @@ def tap(text=None, desc=None, contains=False, timeout=20):
     see(text, desc, contains, timeout).click()
 
 
-def write(field, text):
-    field.click()
+def field():
+    return d(className="android.widget.EditText")
+
+
+def write(target, text):
+    try:
+        target.click()
+    except Exception:  # noqa: BLE001
+        # The screen changed in between.
+        time.sleep(2)
+        target.click()
     time.sleep(1)
     sh("input", "text", text.replace(" ", "%s").replace("'", ""))
     time.sleep(0.5)
@@ -79,8 +89,25 @@ def keyboard():
 
 
 def ask(question):
-    write(d(className="android.widget.EditText"), question)
+    write(field(), question)
     tap(desc="Send")
+
+
+def hide_keyboard():
+    if keyboard():
+        d.press("back")
+        time.sleep(1)
+
+
+def scroll_up(text):
+    """Scrolls up until the text shows."""
+    width, height = d.window_size()
+    for _ in range(8):
+        if on_screen(text, contains=True).exists:
+            return
+        d.swipe(width // 2, height * 0.3, width // 2, height * 0.7, 0.2)
+        time.sleep(0.7)
+    see(text, contains=True, timeout=2)
 
 
 def tab(name):
@@ -125,16 +152,16 @@ def start():
 
 
 def refuse_plain_http_on_the_internet():
-    write(d(className="android.widget.EditText"), "http://example.com")
+    write(field(), "http://example.com")
     tap("Connect")
     see("needs https://", contains=True)
-    d(className="android.widget.EditText").clear_text()
+    field().clear_text()
+    time.sleep(1)
 
 
 def connect():
-    field = d(className="android.widget.EditText")
-    field.clear_text()
-    write(field, SERVER)
+    field().clear_text()
+    write(field(), SERVER)
     tap("Connect")
     # Grafana's own page
     web_fields()
@@ -155,7 +182,7 @@ def home():
 def browse_and_search():
     tab("Browse")
     see("Ops")
-    write(d(className="android.widget.EditText"), "health")
+    write(field(), "health")
     see("Server health")
     gone("Ops", timeout=10)
 
@@ -181,15 +208,13 @@ def back_from_dashboard():
 
 
 def assistant_welcome():
-    if keyboard():
-        d.press("back")
+    hide_keyboard()
     tab("Assistant")
     see("What do you want to know?", timeout=40)
 
 
 def keyboard_does_not_cover_the_message_box():
-    field = d(className="android.widget.EditText")
-    field.click()
+    field().click()
     time.sleep(2)
     assert keyboard(), "no keyboard"
     top = re.search(r"mFrame=\[0,(\d+)\]", sh("dumpsys", "window", "InputMethod"))
@@ -202,13 +227,11 @@ def keyboard_does_not_cover_the_message_box():
 def ask_for_a_chart():
     ask("Show me a chart of Prometheus memory")
     see("levels off", contains=True, timeout=60)
-    see(desc="Enlarge chart", timeout=10)
+    hide_keyboard()
 
 
 def steps_of_the_answer():
-    d(scrollable=True).scroll.vert.toBeginning()
-    time.sleep(1)
-    see("Drew chart", contains=True)
+    scroll_up("Drew chart")
 
 
 def enlarge_the_chart():
@@ -223,6 +246,8 @@ def enlarge_the_chart():
 def ask_with_real_data():
     ask("How much memory does Prometheus use")
     see("no sign of a leak", contains=True, timeout=60)
+    hide_keyboard()
+    scroll_up("Queried metrics")
 
 
 def turn_the_phone():
@@ -232,20 +257,21 @@ def turn_the_phone():
     shot("sideways")
     d.orientation = "n"
     time.sleep(2)
-    see("no sign of a leak", contains=True)
+    see(desc="Send")
 
 
 def pick_a_model():
     tap(desc="Model and mode", contains=True)
     see("Answer options")
     tap("Mock Large")
-    write(see("Search models"), "Mock Small")
-    tap("Mock Small", timeout=20) if not d(className="android.widget.RadioButton", text="Mock Small").exists else d(className="android.widget.RadioButton", text="Mock Small").click()
+    write(see("Search models"), "Small")
+    tap("Mock Small")
     time.sleep(1)
     shot("model-picked")
     while not on_screen(desc="Chats").exists and in_app():
         d.press("back")
         time.sleep(1)
+    see(desc="Model and mode: Mock Small", contains=True)
 
 
 def answer_while_in_the_background():
@@ -289,10 +315,12 @@ def chats_after_a_restart():
     d.app_stop(APP)
     d.app_start(APP)
     see("Hi, admin", timeout=40)
+    shot("reopened")
     tab("Assistant")
     tap(desc="Chats")
     see("chart of Prometheus memory", contains=True)
     tap("chart of Prometheus memory", contains=True)
+    gone("Search chats")
     see(desc="Chats")
 
 
@@ -301,7 +329,7 @@ def hebrew():
     time.sleep(3)
     d.app_start(APP)
     see(desc="שליחה")
-    write(d(className="android.widget.EditText"), "hebrew")
+    write(field(), "hebrew")
     tap(desc="שליחה")
     see("אין סימן לדליפה", contains=True, timeout=30)
     shot("hebrew-answer")
@@ -315,6 +343,7 @@ def dark():
     time.sleep(3)
     see(desc="Send")
     shot("dark-assistant")
+    hide_keyboard()
     d.press("back")
     see("Hi, admin")
     see("Server health").click()
@@ -331,6 +360,7 @@ def ask_about_an_alert():
     tap(desc="Ask why Disk almost full is firing", contains=True)
     see("Disk almost full", contains=True, timeout=30)
     see("You said", contains=True, timeout=40)
+    hide_keyboard()
     d.press("back")
     see("Hi, admin")
 

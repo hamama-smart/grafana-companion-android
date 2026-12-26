@@ -47,5 +47,6 @@ The unit tests also draw every screen, into `app/build/screenshots` and `app/bui
 git clone https://github.com/yogevm15/grafana-assistant-byok ../plugin
 e2e/server.sh ../plugin/dev/mock-provider.mjs
 pip install uiautomator2
+adb reverse tcp:3000 tcp:3000
 python3 e2e/device_test.py shots
 ```

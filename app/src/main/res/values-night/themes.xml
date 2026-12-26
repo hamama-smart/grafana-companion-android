@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <bool name="window_is_light">false</bool>
+
     <style name="Base.Theme.GrafanaCompanion" parent="android:Theme.Material.NoActionBar" />
 </resources>
