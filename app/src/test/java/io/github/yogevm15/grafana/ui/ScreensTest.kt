@@ -160,4 +160,16 @@ class ScreensTest {
         val after = rule.onNodeWithText("Couldn't star it").getUnclippedBoundsInRoot().bottom
         assertTrue("right above the keyboard: $after", after < screen - keyboard.dp && after > screen - keyboard.dp - 60.dp)
     }
+
+    @Test
+    fun `the keyboard leaves room for the button that connects`() {
+        val keyboard = (300 * rule.activity.resources.displayMetrics.density).toInt()
+        val insets = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, keyboard)).build()
+        show {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.WindowInsets(insets)) {
+                ConnectScreen("http://192.168.1.20", ConnectState(), {}, {}, {})
+            }
+        }
+        rule.onNodeWithText("Connect").assertIsDisplayed()
+    }
 }
