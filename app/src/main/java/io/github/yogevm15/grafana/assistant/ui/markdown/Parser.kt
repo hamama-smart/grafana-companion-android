@@ -21,14 +21,17 @@ enum class Align { Start, Center, End }
 
 private val FENCE = Regex("^ {0,3}(`{3,}|~{3,})\\s*([^`]*)$")
 private val HEADING = Regex("^ {0,3}(#{1,6})(?:\\s+(.*?))?(?:\\s+#+)?\\s*$")
-private val RULE = Regex("^ {0,3}(?:(?:\\*\\s*){3,}|(?:-\\s*){3,}|(?:_\\s*){3,})$")
 private val BULLET = Regex("^( *)([-*+]|\\d{1,9}[.)])(\\s+|$)(.*)$")
 private val TASK = Regex("^\\[([ xX])]\\s+(.*)$")
-private val DELIMITER_ROW = Regex("^\\s*\\|?\\s*:?-+:?\\s*(\\|\\s*:?-+:?\\s*)*\\|?\\s*$")
+private val DELIMITER_CELL = Regex("^:?-+:?$")
 
 fun parseMarkdown(text: String): List<Block> = parseLines(text.replace("\r\n", "\n").replace("\t", "    ").split('\n'))
 
-private fun parseLines(lines: List<String>): List<Block> {
+/** Blocks and marks inside each other deeper than this are shown as text. */
+private const val MAX_DEPTH = 8
+
+private fun parseLines(lines: List<String>, depth: Int = 0): List<Block> {
+    if (depth > MAX_DEPTH) return listOf(Block.Paragraph(joinLines(lines)))
     val out = mutableListOf<Block>()
     val paragraph = mutableListOf<String>()
     fun flush() {
@@ -58,7 +61,7 @@ private fun parseLines(lines: List<String>): List<Block> {
                 if (title.isNotBlank()) out += Block.Heading(marks.length, title)
                 i++
             }
-            RULE.matches(line) -> { flush(); out += Block.Rule; i++ }
+            isRule(line) -> { flush(); out += Block.Rule; i++ }
             line.trimStart().startsWith(">") && indentOf(line) < 4 -> {
                 flush()
                 val quoted = mutableListOf<String>()
@@ -69,10 +72,9 @@ private fun parseLines(lines: List<String>): List<Block> {
                     quoted += if (t.startsWith(">")) t.drop(1).removePrefix(" ") else t
                     i++
                 }
-                out += Block.Quote(parseLines(quoted))
+                out += Block.Quote(parseLines(quoted, depth + 1))
             }
-            '|' in line && i + 1 < lines.size && '-' in lines[i + 1] && DELIMITER_ROW.matches(lines[i + 1]) &&
-                cells(lines[i + 1]).size == cells(line).size -> {
+            '|' in line && i + 1 < lines.size && isDelimiterRow(lines[i + 1], cells(line).size) -> {
                 flush()
                 val header = cells(line)
                 val aligns = cells(lines[i + 1]).map {
@@ -94,7 +96,7 @@ private fun parseLines(lines: List<String>): List<Block> {
             // A number other than 1 in running text ("…in\n2019. Then") doesn't start a list.
             bullet != null && indentOf(line) < 4 && (paragraph.isEmpty() || bullet.groupValues[2].let { it.length == 1 || it.dropLast(1) == "1" }) -> {
                 flush()
-                i = parseList(lines, i, out)
+                i = parseList(lines, i, out, depth)
             }
             else -> { paragraph += line; i++ }
         }
@@ -104,12 +106,21 @@ private fun parseLines(lines: List<String>): List<Block> {
 }
 
 private fun startsBlock(line: String) =
-    FENCE.matches(line) || HEADING.matches(line) || RULE.matches(line) || BULLET.matches(line)
+    FENCE.matches(line) || HEADING.matches(line) || isRule(line) || BULLET.matches(line)
+
+/** Three or more of the same mark and nothing else. Not a regular expression: a long line of marks would overflow its stack. */
+private fun isRule(line: String): Boolean {
+    val marks = line.filterNot { it.isWhitespace() }
+    return marks.length >= 3 && marks[0] in "*-_" && marks.all { it == marks[0] } && indentOf(line) < 4
+}
+
+private fun isDelimiterRow(line: String, columns: Int): Boolean =
+    '-' in line && cells(line).let { it.size == columns && it.all(DELIMITER_CELL::matches) }
 
 private fun indentOf(line: String) = line.length - line.trimStart().length
 
 /** Reads a list starting at line [from] and returns the line after it. */
-private fun parseList(lines: List<String>, from: Int, out: MutableList<Block>): Int {
+private fun parseList(lines: List<String>, from: Int, out: MutableList<Block>, depth: Int): Int {
     val first = BULLET.find(lines[from])!!
     val ordered = first.groupValues[2].length > 1
     val base = first.groupValues[1].length
@@ -118,7 +129,7 @@ private fun parseList(lines: List<String>, from: Int, out: MutableList<Block>): 
     var i = from
     while (i < lines.size) {
         val m = BULLET.find(lines[i]) ?: break
-        if (m.groupValues[1].length !in base..base + 1 || (m.groupValues[2].length > 1) != ordered || RULE.matches(lines[i])) break
+        if (m.groupValues[1].length !in base..base + 1 || (m.groupValues[2].length > 1) != ordered || isRule(lines[i])) break
         val content = m.groupValues[1].length + m.groupValues[2].length + m.groupValues[3].length.coerceIn(1, 4)
         val body = mutableListOf(m.groupValues[4])
         i++
@@ -140,7 +151,7 @@ private fun parseList(lines: List<String>, from: Int, out: MutableList<Block>): 
         }
         val task = TASK.find(body[0])
         if (task != null) body[0] = task.groupValues[2]
-        items += Item(parseLines(body), task?.let { it.groupValues[1] != " " })
+        items += Item(parseLines(body, depth + 1), task?.let { it.groupValues[1] != " " })
         // Blank lines between items.
         val next = (i until lines.size).firstOrNull { lines[it].isNotBlank() } ?: break
         if (next > i) {
@@ -210,7 +221,15 @@ private val BREAK = Regex("^<br\\s*/?>", RegexOption.IGNORE_CASE)
 fun parseInline(text: String, open: Boolean = false): List<Inline> = InlineParser(text, open).parse(0, text.length)
 
 private class InlineParser(private val s: String, private val open: Boolean) {
+    private var depth = 0
+
     fun parse(from: Int, to: Int): List<Inline> {
+        if (depth > MAX_DEPTH) return listOf(Inline.Text(s.substring(from, to)))
+        depth++
+        return try { parseAll(from, to) } finally { depth-- }
+    }
+
+    private fun parseAll(from: Int, to: Int): List<Inline> {
         val out = mutableListOf<Inline>()
         val plain = StringBuilder()
         fun flush() {
@@ -308,7 +327,8 @@ private class InlineParser(private val s: String, private val open: Boolean) {
                 s[i] == mark -> {
                     val m = run(i, to)
                     val closes = !s[i - 1].isWhitespace() && m >= n && (mark != '_' || i + m >= to || !s[i + m].isLetterOrDigit())
-                    if (closes && (n != 1 || m != 2)) { end = i; break }
+                    // A longer run also closes marks inside: "**a *b***".
+                    if (closes && (n != 1 || m != 2)) { end = i + m - n; break }
                     i += m
                 }
                 else -> i++
@@ -339,8 +359,8 @@ private class InlineParser(private val s: String, private val open: Boolean) {
             i++
         }
         if (i >= to) return null
-        val label = parse(at + 1, i)
         if (i + 1 >= to || s[i + 1] != '(') return null
+        val label = parse(at + 1, i)
         var parens = 0
         var end = i + 1
         while (end < to) {

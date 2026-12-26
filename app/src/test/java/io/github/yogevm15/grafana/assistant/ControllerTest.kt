@@ -1,0 +1,353 @@
+package io.github.yogevm15.grafana.assistant
+
+import androidx.compose.ui.text.input.TextFieldValue
+import io.github.yogevm15.grafana.assistant.data.Conversation
+import io.github.yogevm15.grafana.assistant.data.ConversationStore
+import io.github.yogevm15.grafana.assistant.data.FailureKind
+import io.github.yogevm15.grafana.assistant.engine.*
+import io.github.yogevm15.grafana.assistant.state.*
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.mockwebserver.MockResponse
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class ControllerTest {
+    @get:Rule
+    val tmp = TemporaryFolder()
+    private val grafana = FakeGrafana()
+    private val session = grafana.session()
+    private lateinit var c: AssistantController
+
+    private fun controller() = AssistantController(session, ConversationStore(tmp.root), backoff = 0.0)
+
+    @Before
+    fun start() {
+        c = controller()
+    }
+
+    @After
+    fun close() {
+        c.close()
+        grafana.close()
+    }
+
+    private suspend fun until(what: ChatState.() -> Boolean): ChatState = withTimeout(20_000) { c.state.first { it.what() } }
+    private suspend fun ready() = until { health == Health.Ready && tools == GrafanaTools.Ready && toolChars > 0 }
+    private suspend fun ask(text: String): ChatState {
+        val before = c.state.value.current.exchanges.size
+        c.send(text)
+        return until { live == null && current.exchanges.size > before && !current.exchanges.last().pending }
+    }
+
+    private fun sentTools(i: Int = 0) = grafana.completions[i].getJSONArray("tools").objects().map { it.getJSONObject("function").getString("name") }
+    private fun sentRoles(i: Int) = grafana.completions[i].getJSONArray("messages").objects().map { it.getString("role") }
+
+    @Test
+    fun `answers with tools and saves the conversation`() = runBlocking {
+        ready()
+        grafana.replies += Reply.calls("list_datasources" to "{}", "update_dashboard" to "{}", "query_loki_logs" to "{}")
+        grafana.replies += Reply.text("Two data sources")
+        val s = ask("What data is here?")
+        val e = s.current.exchanges.single()
+        assertEquals("Two data sources", e.answer)
+        assertNull(e.failure)
+        assertEquals(listOf(ToolStatus.Done, ToolStatus.Error, ToolStatus.Error), e.steps.filterIsInstance<Step.Tool>().map { it.status })
+        // What wasn't offered was refused without asking Grafana.
+        assertEquals(listOf("list_datasources"), grafana.toolCalls.toList())
+        assertEquals(23400L, e.usage!!.promptTokens)
+        val tools = sentTools()
+        assertTrue(tools.containsAll(listOf("list_datasources", "query_prometheus", "show_chart", "offer_web_version")))
+        assertFalse(tools.any { it in setOf("update_dashboard", "query_loki_logs", "get_panel_image") })
+        assertEquals("What data is here?", s.current.title)
+        assertEquals(s.current, ConversationStore(tmp.root).load(s.current.id))
+        assertEquals(listOf(s.current.id), s.conversations.map { it.id })
+    }
+
+    @Test
+    fun `a failed answer stays in the history and can be continued`() = runBlocking {
+        ready()
+        grafana.replies += Reply.calls("list_datasources" to "{}")
+        grafana.replies += Reply.midstreamError("Half", "Overloaded")
+        grafana.replies += Reply.text("The rest")
+        val failed = ask("Question").current.exchanges.single()
+        assertEquals(FailureKind.Provider, failed.failure!!.kind)
+        assertEquals("Half", failed.answer)
+        val s = ask("Continue")
+        assertEquals("The rest", s.lastExchange!!.answer)
+        assertEquals(listOf("system", "user", "assistant", "tool", "assistant", "user"), sentRoles(2))
+    }
+
+    @Test
+    fun `stop keeps what was written`() = runBlocking {
+        ready()
+        grafana.replies += Reply.hanging("The start of an answer")
+        c.send("Question")
+        until { liveSteps.orEmpty().any { it is Step.Text && it.text.startsWith("The start") } }
+        c.stop()
+        val s = until { live == null }
+        assertEquals(FailureKind.Stopped, s.lastExchange!!.failure!!.kind)
+        assertEquals("The start of an answer", s.lastExchange!!.answer)
+        assertFalse(s.busy)
+    }
+
+    @Test
+    fun `an answer goes on in another conversation`() = runBlocking {
+        ready()
+        grafana.replies += Reply.hanging("Working on it")
+        c.send("First")
+        val first = until { liveSteps.orEmpty().isNotEmpty() }.current.id
+        c.newChat()
+        val s = until { current.id != first }
+        assertNull(s.liveSteps)
+        assertTrue(s.busy)
+        c.delete(first) { error("deleted while running") }
+        c.select(first)
+        assertNotNull(until { current.id == first }.liveSteps)
+        c.stop()
+        until { live == null }
+        Unit
+    }
+
+    @Test
+    fun `an interrupted answer is saved and can be resumed`() = runBlocking {
+        ready()
+        grafana.replies += Reply.calls("list_datasources" to "{}", text = "Let me look.")
+        grafana.replies += Reply.hanging("Half")
+        c.send("Question")
+        until { liveSteps.orEmpty().any { it is Step.Text && it.text == "Half" } }
+        // The process dies.
+        c.close()
+        c = controller()
+        val s = until { health == Health.Ready && current.exchanges.isNotEmpty() }
+        val e = s.lastExchange!!
+        assertTrue(e.pending)
+        assertFalse(s.busy)
+        assertEquals("Let me look.", e.answer)
+        grafana.replies.clear()
+        grafana.replies += Reply.text("Finished")
+        assertEquals("Finished", ask("Continue").lastExchange!!.answer)
+        val sent = grafana.completions.last().getJSONArray("messages").objects()
+        assertEquals("Result of list_datasources", sent.first { it.getString("role") == "tool" }.getString("content"))
+        assertTrue(sent.any { it.optString("content").contains(INTERRUPTED_NOTE) })
+    }
+
+    @Test
+    fun `asking again keeps every answer`() = runBlocking {
+        ready()
+        grafana.replies += Reply.text("One")
+        grafana.replies += Reply.text("Two")
+        ask("Question")
+        c.retry()
+        var s = until { live == null && lastExchange!!.versions.size == 2 && !lastExchange!!.pending }
+        assertEquals("Two", s.lastExchange!!.answer)
+        assertEquals(1, s.current.exchanges.size)
+        assertEquals(listOf("system", "user"), sentRoles(1))
+        c.showVersion(0)
+        s = until { lastExchange!!.version == 0 }
+        assertEquals("One", s.lastExchange!!.answer)
+        assertEquals("One", (s.current.messages.last() as ChatMessage.Assistant).content)
+    }
+
+    @Test
+    fun `editing asks the changed question and gives the draft back`() = runBlocking {
+        ready()
+        ask("Frist question")
+        c.input = TextFieldValue("a draft")
+        c.startEdit()
+        assertEquals("Frist question", c.input.text)
+        c.cancelEdit()
+        assertEquals("a draft", c.input.text)
+        c.startEdit()
+        c.input = TextFieldValue("First question")
+        c.sendInput()
+        assertEquals("a draft", c.input.text)
+        val s = until { live == null && lastExchange!!.versions.size == 2 && !lastExchange!!.pending }
+        assertEquals("First question", s.lastExchange!!.user)
+        assertEquals(1, s.current.exchanges.size)
+    }
+
+    @Test
+    fun `sends the dashboard the user came from, once per launch`() = runBlocking {
+        val launch = AssistantLaunch(1, AssistantPageContext("abc", "Server health", "/d/abc?from=now-6h", "2"), "What is this?", autoSend = true)
+        c.handle(launch)
+        c.handle(launch)
+        val s = until { live == null && current.exchanges.isNotEmpty() && !current.exchanges.last().pending }
+        assertEquals("What is this?", s.current.exchanges.single().user)
+        assertEquals("Memory", until { panelTitle != null }.panelTitle)
+        val sent = grafana.completions.single().getJSONArray("messages").objects().last().getString("content")
+        assertTrue(sent, sent.startsWith("What is this?$CONTEXT_MARKER"))
+        assertTrue(sent.contains("/d/abc?from=now-6h"))
+    }
+
+    @Test
+    fun `an app tool draws a chart and opens pages only from the chat on screen`() = runBlocking {
+        ready()
+        val chart = """{"title":"Memory","datasourceUid":"prom","queries":[{"expr":"up"}],"unit":"bytes"}"""
+        grafana.replies += Reply.calls("show_chart" to chart, "open_dashboard" to """{"uid":"abc"}""", "get_current" to "{}")
+        grafana.replies += Reply.text("There")
+        val tools = ask("Show it").lastExchange!!.steps.filterIsInstance<Step.Tool>()
+        val spec = tools[0].chart!!
+        assertTrue(tools[0].result!!.contains("api-1: last"))
+        assertTrue(tools[1].result!!.contains("isn't on screen"))
+        assertEquals("/d/abc", tools[1].link!!.path)
+        // The chart is drawn from the data of the call.
+        val queries = grafana.requests.count { it.path == "/api/ds/query" }
+        assertEquals(3, c.chartData(spec).series.size)
+        assertEquals(queries, grafana.requests.count { it.path == "/api/ds/query" })
+        c.visible = true
+        val event = async(start = CoroutineStart.UNDISPATCHED) { c.events.first { it is AssistantEvent.OpenPage } }
+        grafana.replies.clear()
+        grafana.replies += Reply.calls("open_dashboard" to """{"uid":"abc","from":"now-24h"}""")
+        grafana.replies += Reply.text("Opened")
+        ask("Open it")
+        assertEquals(AssistantEvent.OpenPage("/d/abc?from=now-24h"), withTimeout(5000) { event.await() })
+    }
+
+    @Test
+    fun `summarizes older messages when the context fills up`() = runBlocking {
+        ready()
+        c.setModel("example/small")
+        until { model == "example/small" }
+        repeat(3) { n ->
+            grafana.replies.clear()
+            grafana.replies += Reply.text("word ".repeat(6000) + n, prompt = 0)
+            ask("Question $n")
+        }
+        grafana.replies.clear()
+        grafana.replies += Reply.text("- the facts", prompt = 0)
+        grafana.replies += Reply.text("Short", prompt = 0)
+        val s = ask("Next")
+        assertEquals("- the facts", s.current.compaction!!.summary)
+        assertEquals(4, s.current.exchanges.size)
+        val summarizer = grafana.completions[3]
+        assertEquals("none", summarizer.getString("effort"))
+        assertFalse(summarizer.has("tools"))
+        val sent = grafana.completions[4].getJSONArray("messages").objects()
+        assertTrue(sent[1].getString("content").contains("- the facts"))
+        assertEquals("Next", sent.last().getString("content"))
+        assertEquals(COMPACT_STEP, (s.lastExchange!!.steps.first() as Step.Tool).name)
+        assertTrue(c.contextInfo(s, "")!!.percent in 1..99)
+    }
+
+    @Test
+    fun `a summary made on request leaves the last message out`() = runBlocking {
+        ready()
+        ask("One")
+        ask("Two")
+        grafana.replies += Reply.text("summary")
+        c.compactNow()
+        val s = until { current.compaction != null && !busy }
+        assertTrue(s.current.compaction!!.upTo <= s.lastExchange!!.messagesBefore)
+        c.retry()
+        assertNotNull(until { live == null && lastExchange!!.versions.size == 2 && !lastExchange!!.pending }.current.compaction)
+    }
+
+    @Test
+    fun `says what is missing`() = runBlocking {
+        c.close()
+        grafana.config = { grafana.json(JSONObject(FakeGrafana.CONFIG).put("configured", false).toString()) }
+        grafana.llmSettings = { MockResponse().setResponseCode(404) }
+        c = controller()
+        assertEquals(Health.NotConfigured(true), until { health != Health.Loading }.health)
+        assertEquals(GrafanaTools.NotInstalled, until { tools != GrafanaTools.Loading }.tools)
+        grafana.config = { MockResponse().setResponseCode(404).setBody("{}") }
+        c.close()
+        c = controller()
+        assertEquals(Health.PluginMissing, until { health != Health.Loading }.health)
+    }
+
+    @Test
+    fun `an ended session keeps the chat and works again after signing in`() = runBlocking {
+        ready()
+        ask("One")
+        grafana.signedOut = true
+        val s = ask("Two")
+        assertEquals(FailureKind.SessionEnded, s.lastExchange!!.failure!!.kind)
+        until { health == Health.SessionEnded }
+        grafana.signedOut = false
+        c.useSession(grafana.session())
+        until { health == Health.Ready }
+        assertEquals("Hello", ask("Three").lastExchange!!.answer)
+    }
+
+    @Test
+    fun `says when Grafana can't be reached`() = runBlocking {
+        c.close()
+        grafana.close()
+        c = controller()
+        assertEquals(Health.Offline, until { health != Health.Loading }.health)
+    }
+
+    @Test
+    fun `shares rules and preferences with the web version`() = runBlocking {
+        c.close()
+        grafana.storage["rules"] = """[{"id":"1","text":"Use Celsius","enabled":true}]"""
+        grafana.storage["preferences"] = """{"model":"example/small","effort":"high","contextSizes":{"example/small":16000}}"""
+        c = controller()
+        val s = until { health == Health.Ready && userRules.isNotEmpty() && model == "example/small" && contextSize == 16000 }
+        assertEquals("high", s.effort)
+        ask("Hi")
+        assertTrue(grafana.completions.single().getJSONArray("messages").getJSONObject(0).getString("content").contains("- Use Celsius"))
+        assertEquals("example/small", grafana.completions.single().getString("model"))
+        c.setEffort("low").join()
+        assertEquals("low", JSONObject(grafana.storage["preferences"]!!).getString("effort"))
+        assertEquals("example/small", JSONObject(grafana.storage["preferences"]!!).getString("model"))
+        c.saveRules(emptyList()).join()
+        assertEquals("[]", grafana.storage["rules"])
+    }
+
+    @Test
+    fun `a model that is gone is replaced by the default`() = runBlocking {
+        c.close()
+        grafana.storage["preferences"] = """{"model":"example/gone"}"""
+        c = controller()
+        val event = async(start = CoroutineStart.UNDISPATCHED) { c.events.first { it is AssistantEvent.ModelReplaced } }
+        until { health == Health.Ready && model != null }
+        assertEquals("example/large", c.state.value.model)
+        assertEquals(AssistantEvent.ModelReplaced("Example Large"), withTimeout(5000) { event.await() })
+    }
+
+    @Test
+    fun `a deleted conversation can be brought back`() = runBlocking {
+        ready()
+        val s = ask("Question")
+        var removed: Conversation? = null
+        c.delete(s.current.id) { removed = it }.join()
+        until { conversations.isEmpty() && current.exchanges.isEmpty() }
+        c.restore(removed!!).join()
+        assertEquals(1, until { conversations.isNotEmpty() }.conversations.size)
+        c.rename(s.current.id, " New   name ").join()
+        assertEquals("New name", c.search("new")[0].title)
+        c.select(s.current.id).join()
+        assertEquals("Hello", c.state.value.lastExchange!!.answer)
+    }
+
+    @Test
+    fun `busy means one answer at a time`() = runBlocking {
+        ready()
+        grafana.replies += Reply.hanging("One")
+        c.send("First")
+        until { liveSteps.orEmpty().isNotEmpty() }
+        c.send("Second")
+        c.retry()
+        launch(Dispatchers.Default) { c.stop() }
+        val s = until { live == null }
+        assertEquals(1, s.current.exchanges.size)
+        assertEquals(1, grafana.completions.size)
+    }
+}
