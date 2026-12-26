@@ -4,8 +4,11 @@ import io.github.yogevm15.grafana.assistant.engine.SseParser
 import io.github.yogevm15.grafana.assistant.engine.parseObject
 import io.github.yogevm15.grafana.assistant.engine.str
 import io.github.yogevm15.grafana.data.GrafanaSession
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.FlowCollector
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
@@ -48,21 +51,36 @@ suspend fun GrafanaSession.getOrThrow(path: String): String = get(path).let {
  * read in one coroutine, so cancelling the collector ends the call.
  */
 fun GrafanaSession.events(request: Request, onOpen: (Response) -> Unit): Flow<List<String>> = flow {
-    open(request).use { response ->
-        onOpen(response)
-        val source = response.body.source()
-        val parser = SseParser()
-        var batch = mutableListOf<String>()
-        while (true) {
-            val line = source.readUtf8Line()
-            parser.line(line)?.let(batch::add)
-            if (batch.isNotEmpty() && (line == null || !source.hasBufferedLine())) {
-                emit(batch)
-                batch = mutableListOf()
+    // A failure thrown on the other thread would overtake what arrived just before it.
+    var lost: IOException? = null
+    emitAll(
+        flow {
+            try {
+                open(request).use {
+                    onOpen(it)
+                    readBatches(it)
+                }
+            } catch (e: IOException) {
+                lost = e
             }
-            if (line == null) break
+        }.flowOn(Dispatchers.IO),
+    )
+    lost?.let { throw it }
+}
+
+private suspend fun FlowCollector<List<String>>.readBatches(response: Response) {
+    val source = response.body.source()
+    val parser = SseParser()
+    var batch = mutableListOf<String>()
+    while (true) {
+        val line = source.readUtf8Line()
+        parser.line(line)?.let(batch::add)
+        if (batch.isNotEmpty() && (line == null || !source.hasBufferedLine())) {
+            emit(batch)
+            batch = mutableListOf()
         }
+        if (line == null) break
     }
-}.flowOn(Dispatchers.IO)
+}
 
 private fun BufferedSource.hasBufferedLine(): Boolean = buffer.indexOf('\n'.code.toByte()) >= 0

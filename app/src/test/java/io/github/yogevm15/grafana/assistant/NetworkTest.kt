@@ -6,6 +6,8 @@ import io.github.yogevm15.grafana.assistant.net.*
 import io.github.yogevm15.grafana.data.UnauthorizedException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -100,6 +102,24 @@ class BackendTest {
         assertTrue(e.toString(), e is LostConnectionException)
         assertEquals("Half an answer that ", seen.last().content)
         assertEquals(1, grafana.completions.size)
+    }
+
+    @Test
+    fun `text that arrived just before the connection broke is kept on a busy phone`() {
+        grafana.replies += Reply.broken("Half an answer that ")
+        val seen = mutableListOf<AssistantTurn>()
+        val e = failure {
+            coroutineScope {
+                // Whoever shows the text is busy while it arrives and the connection breaks.
+                launch {
+                    delay(1)
+                    Thread.sleep(700)
+                }
+                backend.complete(request, { seen += it })
+            }
+        }
+        assertTrue(e.toString(), e is LostConnectionException)
+        assertEquals("Half an answer that ", seen.lastOrNull()?.content)
     }
 
     @Test

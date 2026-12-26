@@ -63,6 +63,17 @@ def write(field, text):
     time.sleep(0.5)
 
 
+def web_fields(timeout=90):
+    """The text fields of a web page, which the usual selectors don't always find."""
+    end = time.time() + timeout
+    while time.time() < end:
+        found = d.xpath("//android.widget.EditText").all()
+        if len(found) > 1:
+            return found
+        time.sleep(1)
+    raise AssertionError("no sign-in form")
+
+
 def keyboard():
     return "mInputShown=true" in sh("dumpsys", "input_method")
 
@@ -110,6 +121,7 @@ def step(function):
 def start():
     d.app_start(APP, stop=True)
     see("Connect to Grafana", timeout=60)
+    time.sleep(2)
 
 
 def refuse_plain_http_on_the_internet():
@@ -125,12 +137,12 @@ def connect():
     write(field, SERVER)
     tap("Connect")
     # Grafana's own page
-    assert d(className="android.widget.EditText", instance=1).wait(timeout=90), "no sign-in form"
+    web_fields()
 
 
 def sign_in():
-    write(d(className="android.widget.EditText", instance=0), USER)
-    write(d(className="android.widget.EditText", instance=1), PASSWORD)
+    write(web_fields()[0], USER)
+    write(web_fields()[1], PASSWORD)
     sh("input", "keyevent", "KEYCODE_ENTER")
     see("Hi, admin", timeout=60)
 
@@ -337,7 +349,7 @@ def sign_out():
     see("Sign out?")
     tap("Also delete", contains=True)
     d(text="Sign out")[-1].click()
-    assert d(className="android.widget.EditText", instance=1).wait(timeout=60), "no sign-in form"
+    web_fields(60)
 
 
 def no_crash():
