@@ -1,0 +1,237 @@
+package io.github.yogevm15.grafana.assistant.net
+
+import io.github.yogevm15.grafana.assistant.engine.AssistantTurn
+import io.github.yogevm15.grafana.assistant.engine.ChatMessage
+import io.github.yogevm15.grafana.assistant.engine.Rule
+import io.github.yogevm15.grafana.assistant.engine.TurnBuilder
+import io.github.yogevm15.grafana.assistant.engine.arr
+import io.github.yogevm15.grafana.assistant.engine.double
+import io.github.yogevm15.grafana.assistant.engine.int
+import io.github.yogevm15.grafana.assistant.engine.obj
+import io.github.yogevm15.grafana.assistant.engine.objects
+import io.github.yogevm15.grafana.assistant.engine.parseObject
+import io.github.yogevm15.grafana.assistant.engine.parseRules
+import io.github.yogevm15.grafana.assistant.engine.str
+import io.github.yogevm15.grafana.assistant.engine.strings
+import io.github.yogevm15.grafana.assistant.engine.toJson
+import io.github.yogevm15.grafana.assistant.engine.toJsonArray
+import io.github.yogevm15.grafana.data.GrafanaSession
+import io.github.yogevm15.grafana.data.UnauthorizedException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import kotlin.random.Random
+
+const val PLUGIN_ID = "grafana-assistant-app"
+private const val BASE = "api/plugins/$PLUGIN_ID/resources"
+
+data class ModelOption(
+    val id: String,
+    val label: String,
+    val reasoning: Boolean = false,
+    /** Accepts images, so it can look at rendered panels. */
+    val vision: Boolean = false,
+    val contextLength: Int? = null,
+    val defaultContext: Int? = null,
+) {
+    /** The context size to use: the user's choice or the default, within the model's window. */
+    fun contextSize(chosen: Int?): Int {
+        val length = contextLength ?: 65536
+        return minOf(chosen ?: defaultContext ?: minOf(length, 128000), length)
+    }
+}
+
+data class AssistantConfig(
+    val configured: Boolean,
+    val models: List<ModelOption>,
+    val defaultModel: String,
+    val efforts: List<String>,
+    val defaultEffort: String,
+    val orgRules: List<Rule>,
+    val isAdmin: Boolean,
+) {
+    fun model(id: String?): ModelOption? = models.firstOrNull { it.id == id }
+}
+
+/** This Grafana doesn't have the assistant plugin (or it's turned off). */
+class PluginMissingException : Exception("The assistant plugin isn't installed on this Grafana.")
+
+/** Grafana could not be reached. */
+class OfflineException(cause: Throwable? = null) : IOException("Grafana can't be reached.", cause)
+
+/** The connection broke while an answer was coming in. */
+class LostConnectionException(cause: Throwable? = null) :
+    IOException("The connection to the model was lost before the answer was finished.", cause)
+
+/** The provider or the backend refused a request; the message is meant for people. */
+class ProviderException(
+    message: String,
+    val status: Int,
+    val transient: Boolean = false,
+    val retryAfterMs: Long = 0,
+) : Exception(message)
+
+data class RetryInfo(val attempt: Int, val delayMs: Long, val status: Int)
+
+class CompletionRequest(
+    val model: String?,
+    val effort: String?,
+    val messages: List<ChatMessage>,
+    val tools: JSONArray? = null,
+    val maxTokens: Int? = null,
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .putOpt("model", model)
+        .putOpt("effort", effort)
+        .put("messages", messages.toJsonArray { it.toJson() })
+        .putOpt("tools", tools?.takeIf { it.length() > 0 })
+        .putOpt("max_tokens", maxTokens)
+}
+
+/** Our plugin's backend: its configuration, and chat completions through the provider it holds the key for. */
+class AssistantBackend(
+    private val session: () -> GrafanaSession,
+    /** Scales the waits between attempts; tests set it to 0. */
+    private val backoff: Double = 1.0,
+    private val nowMs: () -> Long = { System.nanoTime() / 1_000_000 },
+) {
+    suspend fun config(): AssistantConfig {
+        val res = session().get("$BASE/config")
+        if (res.code == 404) throw PluginMissingException()
+        val o = parseObject(res.body)
+        if (!res.ok || o == null) throw ProviderException(o?.str("error") ?: res.message ?: "Grafana answered ${res.code}.", res.code)
+        return AssistantConfig(
+            configured = o.optBoolean("configured"),
+            models = o.arr("models")?.objects().orEmpty().mapNotNull { m ->
+                val id = m.str("id") ?: return@mapNotNull null
+                ModelOption(
+                    id,
+                    m.str("label")?.ifEmpty { null } ?: id,
+                    m.optBoolean("reasoning"),
+                    m.optBoolean("vision"),
+                    m.int("contextLength")?.takeIf { it > 0 },
+                    m.int("defaultContext")?.takeIf { it > 0 },
+                )
+            },
+            defaultModel = o.str("defaultModel").orEmpty(),
+            efforts = o.arr("efforts")?.strings().orEmpty(),
+            defaultEffort = o.str("defaultEffort").orEmpty(),
+            orgRules = parseRules(o.opt("orgRules")),
+            isAdmin = o.optBoolean("isAdmin"),
+        )
+    }
+
+    /**
+     * Streams one completion. Rate limits, outages and an unreachable Grafana
+     * are tried again while nothing has arrived yet; [onRetry] says when, and
+     * null once it answers.
+     */
+    suspend fun complete(
+        request: CompletionRequest,
+        onUpdate: (AssistantTurn) -> Unit,
+        onRetry: (RetryInfo?) -> Unit = {},
+    ): AssistantTurn {
+        var attempt = 1
+        while (true) {
+            var started = false
+            try {
+                return streamOnce(request) {
+                    if (!started && attempt > 1) onRetry(null)
+                    started = true
+                    onUpdate(it)
+                }
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+                val provider = e as? ProviderException
+                val transient = provider?.transient ?: (e is OfflineException)
+                if (started || !transient || attempt >= MAX_ATTEMPTS) throw e
+                val wait = 1000L * (1 shl (attempt - 1)) * (0.75 + Random.nextDouble() / 2)
+                val delayMs = (maxOf(provider?.retryAfterMs ?: 0, wait.toLong()).coerceAtMost(30_000) * backoff).toLong()
+                onRetry(RetryInfo(attempt, delayMs, provider?.status ?: 0))
+                delay(delayMs)
+                attempt++
+            }
+        }
+    }
+
+    private suspend fun streamOnce(request: CompletionRequest, onUpdate: (AssistantTurn) -> Unit): AssistantTurn {
+        val s = session()
+        val started = nowMs()
+        var opened = false
+        var firstToken: Long? = null
+        var complete = false
+        val builder = TurnBuilder()
+        val http = s.request("$BASE/chat/completions")
+            .header("Accept", "text/event-stream")
+            .post(request.toJson().toBody())
+            .build()
+        try {
+            s.events(http) { response ->
+                if (!response.isSuccessful) throw errorFrom(response.code, response.body.string())
+                opened = true
+            }.collect { events ->
+                for (data in events) {
+                    if (data == "[DONE]") {
+                        complete = true
+                        continue
+                    }
+                    val chunk = parseObject(data) ?: continue
+                    chunk.opt("error")?.takeIf { it != JSONObject.NULL }?.let { err ->
+                        // What arrived so far is kept before the answer fails.
+                        onUpdate(builder.build())
+                        val message = (err as? JSONObject)?.str("message") ?: err as? String
+                        throw ProviderException(message?.ifEmpty { null } ?: "The model returned an error.", 502)
+                    }
+                    builder.apply(chunk)
+                }
+                if (firstToken == null && builder.hasOutput) firstToken = nowMs()
+                if (builder.hasOutput) onUpdate(builder.build())
+            }
+        } catch (e: IOException) {
+            throw if (opened) LostConnectionException(e) else OfflineException(e)
+        }
+        if (!complete && builder.finishReason == null) throw LostConnectionException()
+        val turn = builder.build()
+        val usage = turn.usage ?: return turn
+        return turn.copy(
+            usage = usage.copy(
+                generationMs = firstToken?.let { nowMs() - it },
+                firstTokenMs = firstToken?.let { it - started },
+                contextTokens = usage.promptTokens,
+            ),
+        )
+    }
+
+    private companion object {
+        const val MAX_ATTEMPTS = 4
+
+        /** Errors that usually pass: rate limits and overload. */
+        val TRANSIENT = setOf(408, 429, 500, 502, 503, 504, 520, 522, 524, 529)
+
+        fun errorFrom(code: Int, body: String): Exception {
+            val o = parseObject(body)
+            if (code == 404 && o?.str("error") == null) return PluginMissingException()
+            val detail = o?.obj("detail")
+            val raw = detail?.obj("error")?.obj("metadata")?.str("raw") ?: detail?.obj("error")?.str("message") ?: detail?.str("message")
+            val error = o?.str("error") ?: o?.str("message")
+            val message = listOfNotNull(
+                error?.trim()?.trimEnd('.')?.ifEmpty { null }?.let { "$it." },
+                raw?.ifBlank { null }?.let { "Provider's message: $it" },
+            ).joinToString(" ").ifEmpty { "The assistant's backend answered $code." }
+            // The backend answers 502 for every provider error and says which one it was. Earlier
+            // versions put it only in the text; without either, trying again could repeat a permanent error.
+            val status = o?.int("status")
+                ?: error?.let { Regex("\\((\\d{3})\\)").find(it)?.groupValues?.get(1)?.toInt() }
+                ?: detail?.obj("error")?.int("code")?.takeIf { it in 400..599 }
+                ?: code
+            val permanent = status == code && code == 503 && error?.contains("API key") == true
+            return ProviderException(message, status, status in TRANSIENT && !permanent, ((o?.double("retryAfter") ?: 0.0) * 1000).toLong())
+        }
+    }
+}
+
+/** Whether an error means the user has to sign in again. */
+fun Throwable.isSessionEnd(): Boolean = this is UnauthorizedException

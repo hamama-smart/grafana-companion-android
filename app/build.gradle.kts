@@ -43,6 +43,15 @@ android {
     }
 }
 
+// What the assistant adds: its manifest, and tests that draw its screens.
+android.testOptions.unitTests {
+    isIncludeAndroidResources = true
+    all { it.maxHeapSize = "1200m" }
+}
+androidComponents {
+    onVariants { it.sources.manifests.addStaticManifestFile("src/assistant/AndroidManifest.xml") }
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
@@ -65,4 +74,11 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.org.json)
     testImplementation(libs.okhttp.mockwebserver)
+
+    // Assistant
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.robolectric)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

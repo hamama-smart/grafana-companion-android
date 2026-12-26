@@ -1,0 +1,252 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The assistant. Tool texts have three forms: running|done|failed. -->
+<resources>
+
+    <!-- Screen -->
+    <string name="assistant_title">Assistant</string>
+    <string name="assistant_back">Back</string>
+    <string name="assistant_more">More options</string>
+    <string name="assistant_history">Chats</string>
+    <string name="assistant_new_chat">New chat</string>
+    <string name="assistant_rules">Rules</string>
+    <string name="assistant_close">Close</string>
+    <string name="assistant_cancel">Cancel</string>
+    <string name="assistant_save">Save</string>
+    <string name="assistant_delete">Delete</string>
+    <string name="assistant_rename">Rename</string>
+    <string name="assistant_copy">Copy</string>
+    <string name="assistant_copied">Copied</string>
+    <string name="assistant_share">Share</string>
+    <string name="assistant_clear">Clear</string>
+    <string name="assistant_dismiss">Dismiss</string>
+    <string name="assistant_undo">Undo</string>
+    <string name="assistant_try_again">Try again</string>
+    <string name="assistant_continue">Continue</string>
+    <string name="assistant_sign_in">Sign in</string>
+    <string name="assistant_set_up">Set up</string>
+    <string name="assistant_open_web">Open web version</string>
+    <string name="assistant_open_configuration">Open configuration</string>
+    <string name="assistant_to_latest">Go to the latest message</string>
+
+    <!-- Empty chat -->
+    <string name="assistant_welcome">What do you want to know?</string>
+    <string name="assistant_welcome_context">Ask about this dashboard</string>
+    <string name="assistant_suggest_alerts">Are any alerts firing now?</string>
+    <string name="assistant_suggest_data">What data do I have here?</string>
+    <string name="assistant_suggest_dashboards">Which dashboards should I look at first?</string>
+    <string name="assistant_suggest_dashboard_summary">Summarize this dashboard</string>
+    <string name="assistant_suggest_dashboard_unusual">Is anything unusual here?</string>
+    <string name="assistant_suggest_dashboard_silent">Is any data missing or late?</string>
+    <string name="assistant_suggest_panel_explain">Explain this panel</string>
+    <string name="assistant_suggest_panel_unusual">Is anything unusual in this panel?</string>
+    <string name="assistant_suggest_panel_compare">Compare this with yesterday</string>
+
+    <!-- Composer -->
+    <string name="assistant_placeholder">Ask about your data</string>
+    <string name="assistant_placeholder_more">Ask a follow-up</string>
+    <string name="assistant_message_label">Message</string>
+    <string name="assistant_send">Send</string>
+    <string name="assistant_stop">Stop</string>
+    <string name="assistant_voice">Speak</string>
+    <string name="assistant_editing">Editing your last message</string>
+    <string name="assistant_remove_context">Don\'t send this dashboard</string>
+    <string name="assistant_context_panel">A panel in %1$s</string>
+    <string name="assistant_options_description">Model and mode: %1$s</string>
+
+    <!-- Options -->
+    <string name="assistant_options">Answer options</string>
+    <string name="assistant_mode">Mode</string>
+    <string name="assistant_mode_assistant">Assistant</string>
+    <string name="assistant_mode_assistant_body">Answers questions and shows data</string>
+    <string name="assistant_mode_investigation">Investigation</string>
+    <string name="assistant_mode_investigation_body">Looks for the cause of a problem, step by step</string>
+    <string name="assistant_model">Model</string>
+    <string name="assistant_model_context">%1$s tokens of context</string>
+    <string name="assistant_effort">Thinking effort</string>
+    <string name="assistant_effort_body">More thinking is slower but better for hard questions.</string>
+    <string name="assistant_effort_none">Off</string>
+    <string name="assistant_effort_minimal">Minimal</string>
+    <string name="assistant_effort_low">Low</string>
+    <string name="assistant_effort_medium">Medium</string>
+    <string name="assistant_effort_high">High</string>
+
+    <!-- Context -->
+    <string name="assistant_context">Context</string>
+    <string name="assistant_context_used">Context %1$d%% full</string>
+    <string name="assistant_context_total">%1$s of %2$s tokens used (%3$d%%)</string>
+    <string name="assistant_part_instructions">Instructions</string>
+    <string name="assistant_part_tools">Tools</string>
+    <string name="assistant_part_page">Attached dashboard</string>
+    <string name="assistant_part_conversation">Messages</string>
+    <string name="assistant_part_results">Tool results</string>
+    <string name="assistant_compact_title">Summarize older messages</string>
+    <string name="assistant_compact_body">This happens by itself when the context is almost full.</string>
+    <string name="assistant_compacted">%1$s tokens are summarized.</string>
+    <string name="assistant_compact_now">Summarize now</string>
+    <string name="assistant_compact_done">Older messages were summarized</string>
+    <string name="assistant_compact_failed">Couldn\'t summarize</string>
+    <string name="assistant_context_size">Context size</string>
+    <string name="assistant_context_size_body">A larger context remembers more and costs more.</string>
+    <string name="assistant_context_too_small">Too small for the instructions and tools. Pick at least %1$s.</string>
+    <string name="assistant_summarized">Earlier messages are summarized</string>
+    <string name="assistant_summary">Summary</string>
+
+    <!-- Messages -->
+    <string name="assistant_edit_message">Edit message</string>
+    <string name="assistant_message_options">Message options</string>
+    <string name="assistant_thinking">Thinking…</string>
+    <string name="assistant_working">Working…</string>
+    <string name="assistant_thought">Thought</string>
+    <string name="assistant_thought_seconds">Thought for %1$d s</string>
+    <string name="assistant_expanded">Expanded</string>
+    <string name="assistant_collapsed">Collapsed</string>
+    <string name="assistant_show_details">Show details</string>
+    <string name="assistant_request">Request</string>
+    <string name="assistant_result">Result</string>
+    <string name="assistant_task_done">Done</string>
+    <string name="assistant_task_todo">Not done</string>
+    <string name="assistant_copy_code">Copy code</string>
+    <string name="assistant_copy_answer">Copy answer</string>
+    <string name="assistant_select_text">Select text</string>
+    <string name="assistant_answer_again">Answer again</string>
+    <string name="assistant_previous_answer">Previous answer</string>
+    <string name="assistant_next_answer">Next answer</string>
+    <string name="assistant_version">%1$d of %2$d</string>
+    <string name="assistant_open_explore">Open in Explore</string>
+    <string name="assistant_explore">Explore</string>
+    <string name="assistant_dashboard">Dashboard</string>
+    <string name="assistant_rendered_panel">Image of a panel</string>
+    <string name="assistant_web_title">Continue in the web version</string>
+    <string name="assistant_copy_request">Copy request</string>
+
+    <!-- Usage -->
+    <string name="assistant_usage">Usage</string>
+    <string name="assistant_tokens">%1$s tokens</string>
+    <string name="assistant_seconds">%1$s s</string>
+    <string name="assistant_usage_input">Input tokens</string>
+    <string name="assistant_usage_output">Output tokens</string>
+    <string name="assistant_usage_reasoning">Thinking tokens</string>
+    <string name="assistant_usage_context">Context</string>
+    <string name="assistant_usage_cost">Cost</string>
+    <string name="assistant_usage_speed">Speed</string>
+    <string name="assistant_usage_per_second">%1$d tokens/s</string>
+    <string name="assistant_usage_first">First token after</string>
+    <string name="assistant_usage_trimmed">Some older content was left out to fit the context.</string>
+
+    <!-- How an answer ended -->
+    <string name="assistant_stopped">You stopped this answer.</string>
+    <string name="assistant_interrupted">This answer was interrupted.</string>
+    <string name="assistant_cut_off">The answer reached the model\'s length limit.</string>
+    <string name="assistant_limit_reached">The assistant stopped after many steps.</string>
+    <string name="assistant_error_offline">Can\'t reach Grafana. Check your connection.</string>
+    <string name="assistant_error_lost">The connection was lost while answering.</string>
+    <string name="assistant_error_session">Your Grafana session has ended.</string>
+    <string name="assistant_error_empty">The model returned no answer.</string>
+    <string name="assistant_error_rate_limited">The AI provider is too busy. Wait a moment and try again.</string>
+    <string name="assistant_error_unknown">Something went wrong.</string>
+    <string name="assistant_retry_busy">The AI provider is busy. Trying again in %1$d s</string>
+    <string name="assistant_retry_down">The AI provider isn\'t responding. Trying again in %1$d s</string>
+    <string name="assistant_retry_offline">Can\'t reach Grafana. Trying again in %1$d s</string>
+
+    <!-- Problems -->
+    <string name="assistant_not_configured_title">Almost ready</string>
+    <string name="assistant_not_configured_admin">Add an AI provider key in the plugin\'s configuration.</string>
+    <string name="assistant_not_configured_user">A Grafana admin needs to add an AI provider key.</string>
+    <string name="assistant_missing_title">The assistant isn\'t installed</string>
+    <string name="assistant_missing_body">This server needs the Assistant BYOK plugin. A Grafana admin can install it.</string>
+    <string name="assistant_session_title">Session ended</string>
+    <string name="assistant_session_body">Sign in to Grafana again to go on. Your chats are kept.</string>
+    <string name="assistant_offline_title">Can\'t reach Grafana</string>
+    <string name="assistant_offline_body">Check your connection and try again.</string>
+    <string name="assistant_failed_title">The assistant didn\'t start</string>
+    <string name="assistant_tools_not_installed">Without the Grafana LLM app, the assistant can\'t read your data.</string>
+    <string name="assistant_tools_off">Grafana\'s tools are off, so the assistant can\'t read your data.</string>
+    <string name="assistant_tools_failed">Grafana\'s tools didn\'t load.</string>
+    <string name="assistant_model_replaced">Your model is no longer available. Using %1$s.</string>
+    <string name="assistant_not_saved">Saved on this phone only. Grafana couldn\'t be reached.</string>
+    <string name="assistant_storage_failed">Couldn\'t save the chat. The phone may be full.</string>
+
+    <!-- History -->
+    <string name="assistant_history_search">Search chats</string>
+    <string name="assistant_history_empty">Your chats will be listed here.</string>
+    <string name="assistant_history_no_match">No chats found.</string>
+    <string name="assistant_today">Today</string>
+    <string name="assistant_yesterday">Yesterday</string>
+    <string name="assistant_week">Previous 7 days</string>
+    <string name="assistant_untitled">Untitled chat</string>
+    <string name="assistant_answering">Answering…</string>
+    <string name="assistant_conversation_options">Options for %1$s</string>
+    <string name="assistant_rename_title">Rename chat</string>
+    <string name="assistant_name">Name</string>
+    <string name="assistant_deleted">Chat deleted</string>
+
+    <!-- Rules -->
+    <string name="assistant_rules_body">The assistant follows these in every chat, also in the web version.</string>
+    <string name="assistant_your_rules">Your rules</string>
+    <string name="assistant_org_rules">Organization rules</string>
+    <string name="assistant_rule">Rule</string>
+    <string name="assistant_rule_add">Add rule</string>
+    <string name="assistant_rule_edit">Edit rule</string>
+    <string name="assistant_rule_example">Show temperatures in Celsius</string>
+
+    <!-- Charts -->
+    <string name="assistant_chart_enlarge">Enlarge chart</string>
+    <string name="assistant_chart_latest">Latest</string>
+    <string name="assistant_chart_other">Other</string>
+    <string name="assistant_chart_series_summary">%1$s: latest %2$s, lowest %3$s, highest %4$s</string>
+    <string name="assistant_show_all">Show all %1$d</string>
+
+    <!-- Notifications -->
+    <string name="assistant_notify_ask">Get a notification when the answer is ready?</string>
+    <string name="assistant_notify_allow">Notify me</string>
+    <string name="assistant_answer_ready">Answer ready</string>
+    <string name="assistant_answer_failed">The answer didn\'t finish</string>
+    <string name="assistant_channel_running">Answer in progress</string>
+    <string name="assistant_channel_finished">Answer ready</string>
+
+    <!-- Tools -->
+    <string name="assistant_tool_search_dashboards">Searching dashboards|Searched dashboards|Couldn\'t search dashboards</string>
+    <string name="assistant_tool_search_folders">Searching folders|Searched folders|Couldn\'t search folders</string>
+    <string name="assistant_tool_read_dashboard">Reading dashboard|Read dashboard|Couldn\'t read dashboard</string>
+    <string name="assistant_tool_panel_queries">Reading panel queries|Read panel queries|Couldn\'t read panel queries</string>
+    <string name="assistant_tool_current">Looking at your dashboard|Looked at your dashboard|Couldn\'t read your dashboard</string>
+    <string name="assistant_tool_open_dashboard">Opening dashboard|Offered a dashboard|Couldn\'t open dashboard</string>
+    <string name="assistant_tool_open_explore">Opening Explore|Offered Explore|Couldn\'t open Explore</string>
+    <string name="assistant_tool_offer_web">Preparing the web version|Offered the web version|Couldn\'t offer the web version</string>
+    <string name="assistant_tool_chart">Drawing chart|Drew chart|Couldn\'t draw chart</string>
+    <string name="assistant_tool_panel_image">Rendering panel|Rendered panel|Couldn\'t render panel</string>
+    <string name="assistant_tool_datasources">Reading data sources|Read data sources|Couldn\'t read data sources</string>
+    <string name="assistant_tool_datasource_health">Checking data sources|Checked data sources|Couldn\'t check data sources</string>
+    <string name="assistant_tool_query_sql">Running SQL query|Ran SQL query|SQL query failed</string>
+    <string name="assistant_tool_sql_schema">Reading database tables|Read database tables|Couldn\'t read database tables</string>
+    <string name="assistant_tool_query_prometheus">Querying metrics|Queried metrics|Metric query failed</string>
+    <string name="assistant_tool_metrics">Listing metrics|Listed metrics|Couldn\'t list metrics</string>
+    <string name="assistant_tool_labels">Reading labels|Read labels|Couldn\'t read labels</string>
+    <string name="assistant_tool_logs">Reading logs|Read logs|Couldn\'t read logs</string>
+    <string name="assistant_tool_traces">Reading traces|Read traces|Couldn\'t read traces</string>
+    <string name="assistant_tool_cloudwatch">Querying CloudWatch|Queried CloudWatch|CloudWatch query failed</string>
+    <string name="assistant_tool_profiles">Reading profiles|Read profiles|Couldn\'t read profiles</string>
+    <string name="assistant_tool_alert_rules">Reading alerts|Read alerts|Couldn\'t read alerts</string>
+    <string name="assistant_tool_silences">Reading silences|Read silences|Couldn\'t read silences</string>
+    <string name="assistant_tool_routing">Reading notification settings|Read notification settings|Couldn\'t read notification settings</string>
+    <string name="assistant_tool_annotations">Reading annotations|Read annotations|Couldn\'t read annotations</string>
+    <string name="assistant_tool_snapshots">Reading snapshots|Read snapshots|Couldn\'t read snapshots</string>
+    <string name="assistant_tool_link">Making a link|Made a link|Couldn\'t make a link</string>
+    <string name="assistant_tool_docs">Reading documentation|Read documentation|Couldn\'t read documentation</string>
+    <string name="assistant_tool_people">Reading users and teams|Read users and teams|Couldn\'t read users and teams</string>
+    <string name="assistant_tool_compact">Summarizing older messages|Summarized older messages|Couldn\'t summarize older messages</string>
+    <string name="assistant_tool_other">Using %1$s|Used %1$s|%1$s failed</string>
+
+    <plurals name="assistant_chart_series">
+        <item quantity="one">%1$d series</item>
+        <item quantity="other">%1$d series</item>
+    </plurals>
+    <plurals name="assistant_steps">
+        <item quantity="one">%1$d step</item>
+        <item quantity="other">%1$d steps</item>
+    </plurals>
+    <plurals name="assistant_steps_failed">
+        <item quantity="one">%1$d failed</item>
+        <item quantity="other">%1$d failed</item>
+    </plurals>
+</resources>

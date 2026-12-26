@@ -1,0 +1,849 @@
+package io.github.yogevm15.grafana.assistant.state
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import io.github.yogevm15.grafana.assistant.AssistantLaunch
+import io.github.yogevm15.grafana.assistant.AssistantPageContext
+import io.github.yogevm15.grafana.assistant.data.Conversation
+import io.github.yogevm15.grafana.assistant.data.ConversationStore
+import io.github.yogevm15.grafana.assistant.data.ConversationSummary
+import io.github.yogevm15.grafana.assistant.data.Exchange
+import io.github.yogevm15.grafana.assistant.data.Failure
+import io.github.yogevm15.grafana.assistant.data.FailureKind
+import io.github.yogevm15.grafana.assistant.data.MAX_VERSIONS
+import io.github.yogevm15.grafana.assistant.data.Version
+import io.github.yogevm15.grafana.assistant.data.bare
+import io.github.yogevm15.grafana.assistant.data.titleFrom
+import io.github.yogevm15.grafana.assistant.engine.AgentDeps
+import io.github.yogevm15.grafana.assistant.engine.AgentOutcome
+import io.github.yogevm15.grafana.assistant.engine.AssistantMode
+import io.github.yogevm15.grafana.assistant.engine.COMPACT_AT
+import io.github.yogevm15.grafana.assistant.engine.COMPACT_STEP
+import io.github.yogevm15.grafana.assistant.engine.CONTEXT_MARKER
+import io.github.yogevm15.grafana.assistant.engine.ChartData
+import io.github.yogevm15.grafana.assistant.engine.ChartSpec
+import io.github.yogevm15.grafana.assistant.engine.ChatMessage
+import io.github.yogevm15.grafana.assistant.engine.Compaction
+import io.github.yogevm15.grafana.assistant.engine.ContextInfo
+import io.github.yogevm15.grafana.assistant.engine.EmptyAnswerException
+import io.github.yogevm15.grafana.assistant.engine.INTERRUPTED_NOTE
+import io.github.yogevm15.grafana.assistant.engine.KEEP_RECENT
+import io.github.yogevm15.grafana.assistant.engine.McpTool
+import io.github.yogevm15.grafana.assistant.engine.PromptInput
+import io.github.yogevm15.grafana.assistant.engine.Rule
+import io.github.yogevm15.grafana.assistant.engine.STOPPED_NOTE
+import io.github.yogevm15.grafana.assistant.engine.SUMMARIZER_PROMPT
+import io.github.yogevm15.grafana.assistant.engine.Step
+import io.github.yogevm15.grafana.assistant.engine.TokenEstimator
+import io.github.yogevm15.grafana.assistant.engine.ToolResult
+import io.github.yogevm15.grafana.assistant.engine.ToolSet
+import io.github.yogevm15.grafana.assistant.engine.ToolStatus
+import io.github.yogevm15.grafana.assistant.engine.Usage
+import io.github.yogevm15.grafana.assistant.engine.breakdown
+import io.github.yogevm15.grafana.assistant.engine.cleanRules
+import io.github.yogevm15.grafana.assistant.engine.closeAnswer
+import io.github.yogevm15.grafana.assistant.engine.compactionCut
+import io.github.yogevm15.grafana.assistant.engine.contextForPrompt
+import io.github.yogevm15.grafana.assistant.engine.contextOptions
+import io.github.yogevm15.grafana.assistant.engine.definition
+import io.github.yogevm15.grafana.assistant.engine.int
+import io.github.yogevm15.grafana.assistant.engine.isAvailable
+import io.github.yogevm15.grafana.assistant.engine.isReadOnlyTool
+import io.github.yogevm15.grafana.assistant.engine.modelHistory
+import io.github.yogevm15.grafana.assistant.engine.obj
+import io.github.yogevm15.grafana.assistant.engine.arr
+import io.github.yogevm15.grafana.assistant.engine.objects
+import io.github.yogevm15.grafana.assistant.engine.outputReserve
+import io.github.yogevm15.grafana.assistant.engine.parseObject
+import io.github.yogevm15.grafana.assistant.engine.parseRules
+import io.github.yogevm15.grafana.assistant.engine.rulesForPrompt
+import io.github.yogevm15.grafana.assistant.engine.rulesToJson
+import io.github.yogevm15.grafana.assistant.engine.runAgent
+import io.github.yogevm15.grafana.assistant.engine.str
+import io.github.yogevm15.grafana.assistant.engine.systemPrompt
+import io.github.yogevm15.grafana.assistant.engine.transcript
+import io.github.yogevm15.grafana.assistant.net.AssistantBackend
+import io.github.yogevm15.grafana.assistant.net.CompletionRequest
+import io.github.yogevm15.grafana.assistant.net.GrafanaInfo
+import io.github.yogevm15.grafana.assistant.net.LostConnectionException
+import io.github.yogevm15.grafana.assistant.net.McpAvailability
+import io.github.yogevm15.grafana.assistant.net.McpClient
+import io.github.yogevm15.grafana.assistant.net.OfflineException
+import io.github.yogevm15.grafana.assistant.net.PluginMissingException
+import io.github.yogevm15.grafana.assistant.net.ProviderException
+import io.github.yogevm15.grafana.assistant.net.UserStorage
+import io.github.yogevm15.grafana.assistant.net.get
+import io.github.yogevm15.grafana.assistant.tools.AppTools
+import io.github.yogevm15.grafana.assistant.tools.CHART_TOOL
+import io.github.yogevm15.grafana.assistant.tools.ToolEnv
+import io.github.yogevm15.grafana.assistant.tools.runChart
+import io.github.yogevm15.grafana.data.GrafanaSession
+import io.github.yogevm15.grafana.data.UnauthorizedException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.net.URLEncoder
+import java.time.Instant
+import java.time.ZoneId
+
+/**
+ * The assistant for one user on one server. It outlives the screen: answers go
+ * on while the user is elsewhere. All work happens on one background thread at
+ * a time ([dispatcher]); the UI reads [state] and calls the functions, which
+ * return at once.
+ */
+class AssistantController(
+    session: GrafanaSession,
+    private val store: ConversationStore,
+    dispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
+    /** Scales the waits between attempts; tests set it to 0. */
+    backoff: Double = 1.0,
+) {
+    @Volatile
+    var session: GrafanaSession = session
+        private set
+
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    private val backend = AssistantBackend({ this.session }, backoff)
+    private val mcp = McpClient { this.session }
+    private val userStorage = UserStorage({ this.session })
+    private val estimator = TokenEstimator()
+
+    private val _state = MutableStateFlow(ChatState())
+    val state: StateFlow<ChatState> = _state
+    private val _events = MutableSharedFlow<AssistantEvent>(extraBufferCapacity = 16)
+    val events: SharedFlow<AssistantEvent> = _events
+
+    /** The composer's text; it survives leaving the screen. */
+    var input by mutableStateOf(TextFieldValue())
+
+    /** The chat is on screen, so the assistant may open pages itself. */
+    @Volatile
+    var visible: Boolean = false
+
+    private var info: GrafanaInfo? = null
+    private var infoAt = 0L
+    private var mcpTools: List<McpTool>? = null
+    private var mcpToolsAt = 0L
+    private var configAt = 0L
+    private var preferences = JSONObject()
+    private var loading: Job? = null
+
+    /** The answer or summary being worked on. */
+    private var work: Job? = null
+
+    /** The conversation being answered, as last saved. */
+    private var running: Conversation? = null
+    private var draftBeforeEdit = TextFieldValue()
+    private var handledLaunch: Long? = null
+    private var replacedModel: String? = null
+    private val charts = object : LinkedHashMap<ChartSpec, ChartData>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: Map.Entry<ChartSpec, ChartData>) = size > 24
+    }
+
+    init {
+        scope.launch {
+            val saved = store.settings()
+            preferences = saved.obj("preferences") ?: JSONObject()
+            val list = store.list()
+            // The conversation that was on screen continues, if it was used recently.
+            val active = saved.str("active")?.let(store::load)
+                ?.takeIf { System.currentTimeMillis() - it.updatedAt < RESUME_WITHIN_MS }
+            set { copy(conversations = list, current = active ?: current, userRules = parseRules(saved.opt("rules")), mode = AssistantMode.of(saved.str("mode"))) }
+            saved.str("draft")?.takeIf { it.isNotEmpty() && input.text.isEmpty() }?.let(::type)
+        }
+        refresh()
+    }
+
+    private inline fun set(change: ChatState.() -> ChatState) = _state.update { it.change() }
+    private val now: ChatState get() = _state.value
+    private fun type(text: String) {
+        input = TextFieldValue(text, TextRange(text.length))
+    }
+
+    private inline fun keep(write: () -> Unit) = try {
+        write()
+    } catch (_: IOException) {
+        _events.tryEmit(AssistantEvent.StorageFailed)
+        Unit
+    }
+
+    /** Uses a new session of the same user, e.g. after they signed in again. */
+    fun useSession(next: GrafanaSession) {
+        if (next === session) return
+        session = next
+        val health = now.health
+        if (health != Health.Ready && health != Health.Loading) refresh()
+    }
+
+    /** Ends everything; the conversations stay on the phone. */
+    fun close() = scope.cancel()
+
+    // --- loading ---------------------------------------------------------------
+
+    /** Reads the configuration, tools, rules and preferences again. */
+    fun refresh() {
+        scope.launch {
+            loading?.cancel()
+            if (now.config == null) set { copy(health = Health.Loading) }
+            loading = scope.launch { load() }
+        }
+    }
+
+    /** The chat came on screen: picks up what an admin changed in the meantime. */
+    fun onShown() {
+        visible = true
+        scope.launch {
+            val stale = System.currentTimeMillis() - configAt > CONFIG_TTL_MS
+            if (loading?.isActive != true && (stale || now.health != Health.Ready)) refresh()
+        }
+    }
+
+    fun onHidden() {
+        visible = false
+        val draft = if (now.editing) draftBeforeEdit.text else input.text
+        scope.launch { keep { store.setSetting("draft", draft) } }
+    }
+
+    private suspend fun load() = coroutineScope {
+        launch {
+            val health = try {
+                val config = backend.config()
+                configAt = System.currentTimeMillis()
+                set { copy(config = config) }
+                applyPreferences()
+                if (config.configured) Health.Ready else Health.NotConfigured(config.isAdmin)
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+                when (e) {
+                    is PluginMissingException -> Health.PluginMissing
+                    is UnauthorizedException -> Health.SessionEnded
+                    // With a configuration from before, sending says what is wrong.
+                    is IOException -> if (now.config != null) now.health else Health.Offline
+                    else -> if (now.config != null) now.health else Health.Failed(e.message.orEmpty())
+                }
+            }
+            set { copy(health = health) }
+        }
+        launch {
+            grafanaInfo()?.let { loadUserStorage(it) }
+            toolSet(now.model)
+        }
+        Unit
+    }
+
+    /** What Grafana says about itself; the last answer when it can't be reached. */
+    private suspend fun grafanaInfo(): GrafanaInfo? {
+        if (info == null || System.currentTimeMillis() - infoAt > INFO_TTL_MS) {
+            try {
+                info = GrafanaInfo.load(session)
+                infoAt = System.currentTimeMillis()
+                set { copy(datasources = info!!.datasources) }
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+            }
+        }
+        return info
+    }
+
+    private suspend fun loadUserStorage(info: GrafanaInfo) {
+        try {
+            val data = userStorage.read(info).orEmpty()
+            val rules = parseRules(data["rules"] ?: "")
+            set { copy(userRules = rules) }
+            data["preferences"]?.let(::parseObject)?.let { preferences = it }
+            applyPreferences()
+            keep {
+                store.setSetting("rules", rulesToJson(rules))
+                store.setSetting("preferences", preferences)
+            }
+        } catch (_: Exception) {
+            // The rules and preferences last seen on this phone are used.
+            currentCoroutineContext().ensureActive()
+        }
+    }
+
+    /** Uses the user's saved choices, as far as the admin still offers them. */
+    private fun applyPreferences() {
+        val config = now.config ?: return
+        val wanted = preferences.str("model")
+        val model = config.model(wanted) ?: config.model(config.defaultModel) ?: config.models.firstOrNull()
+        val effort = preferences.str("effort")?.takeIf { it in config.efforts } ?: config.defaultEffort
+        set { copy(model = model?.id, effort = effort, contextSize = chosenSize(model?.id)) }
+        if (wanted != null && model != null && model.id != wanted && replacedModel != wanted) {
+            replacedModel = wanted
+            _events.tryEmit(AssistantEvent.ModelReplaced(model.label))
+        }
+    }
+
+    private fun chosenSize(model: String?): Int? = model?.let { preferences.obj("contextSizes")?.int(it) }
+
+    private fun savePreferences(change: JSONObject.() -> Unit) = scope.launch {
+        preferences = (parseObject(preferences.toString()) ?: JSONObject()).apply(change)
+        applyPreferences()
+        keep { store.setSetting("preferences", preferences) }
+        saveUserStorage("preferences", preferences.toString())
+    }
+
+    private suspend fun saveUserStorage(key: String, value: String): Boolean {
+        val saved = try {
+            grafanaInfo()?.let { userStorage.write(it, key, value) } != null
+        } catch (_: Exception) {
+            currentCoroutineContext().ensureActive()
+            false
+        }
+        if (!saved) _events.tryEmit(AssistantEvent.SettingsNotSaved)
+        return saved
+    }
+
+    fun setModel(id: String) = savePreferences { put("model", id) }
+    fun setEffort(id: String) = savePreferences { put("effort", id) }
+
+    fun setContextSize(size: Int) = savePreferences {
+        val model = now.model ?: return@savePreferences
+        put("contextSizes", (obj("contextSizes") ?: JSONObject()).put(model, size))
+    }
+
+    fun setMode(mode: AssistantMode) = scope.launch {
+        set { copy(mode = mode) }
+        keep { store.setSetting("mode", mode.id) }
+    }
+
+    fun saveRules(rules: List<Rule>) = scope.launch {
+        val clean = cleanRules(rules)
+        set { copy(userRules = clean) }
+        val json = rulesToJson(clean)
+        keep { store.setSetting("rules", json) }
+        saveUserStorage("rules", json)
+    }
+
+    // --- tools -------------------------------------------------------------------
+
+    /** The tools offered for this model: the app's own, and Grafana's that only read and fit its data sources. */
+    private suspend fun toolSet(model: String?): ToolSet {
+        val grafana = grafanaTools()
+        val vision = now.config?.model(model)?.vision == true
+        val known = info
+        val types = known?.datasources?.mapTo(HashSet()) { it.type }
+        val offered = grafana.filter { t ->
+            isReadOnlyTool(t) &&
+                t.name !in AppTools.names &&
+                (t.name != "get_panel_image" || (vision && known?.rendererAvailable == true)) &&
+                (types == null || isAvailable(t.name, types, known.apps))
+        }
+        val definitions = JSONArray(AppTools.definitions + offered.map { it.definition() })
+        return ToolSet(definitions, AppTools.names + offered.map { it.name }).also { set { copy(toolChars = it.chars) } }
+    }
+
+    private suspend fun grafanaTools(): List<McpTool> {
+        mcpTools?.takeIf { System.currentTimeMillis() - mcpToolsAt < TOOLS_TTL_MS }?.let { return it }
+        val state = try {
+            when (mcp.availability()) {
+                McpAvailability.NotInstalled -> GrafanaTools.NotInstalled
+                McpAvailability.Off -> GrafanaTools.Off
+                McpAvailability.Ready -> {
+                    mcpTools = mcp.listTools()
+                    mcpToolsAt = System.currentTimeMillis()
+                    set { copy(tools = GrafanaTools.Ready) }
+                    return mcpTools!!
+                }
+            }
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            GrafanaTools.Failed(e.message.orEmpty())
+        }
+        mcpTools = null
+        set { copy(tools = state) }
+        return emptyList()
+    }
+
+    /** A chart's data: from when it was made, or by running its queries again. */
+    suspend fun chartData(spec: ChartSpec, fresh: Boolean = false): ChartData {
+        if (!fresh) synchronized(charts) { charts[spec] }?.let { return it }
+        return runChart(session, spec).also { synchronized(charts) { charts[spec] = it } }
+    }
+
+    // --- conversations -------------------------------------------------------------
+
+    fun newChat() = scope.launch {
+        endEdit()
+        show(Conversation.new())
+    }
+
+    fun select(id: String) = scope.launch {
+        if (id == now.current.id) return@launch
+        val c = running?.takeIf { it.id == id } ?: store.load(id) ?: return@launch
+        endEdit()
+        show(c)
+    }
+
+    private fun show(c: Conversation) {
+        set { copy(current = c) }
+        keep { store.setSetting("active", c.id.takeIf { c.exchanges.isNotEmpty() }) }
+    }
+
+    /** Deletes a conversation and hands it to [removed], for undo. The one being answered can't be deleted. */
+    fun delete(id: String, removed: (Conversation) -> Unit) = scope.launch {
+        if (running?.id == id) return@launch
+        val c = store.load(id)
+        set { copy(conversations = store.delete(id)) }
+        if (now.current.id == id) {
+            endEdit()
+            show(Conversation.new())
+        }
+        c?.let(removed)
+    }
+
+    fun restore(c: Conversation) = scope.launch { save(c) }
+
+    fun rename(id: String, title: String) = scope.launch {
+        val name = title.replace(Regex("\\s+"), " ").trim()
+        if (name.isEmpty()) return@launch
+        // The one being answered is saved again soon, with this title.
+        running?.takeIf { it.id == id }?.let { running = it.copy(title = name) }
+        val c = store.load(id) ?: return@launch
+        save(c.copy(title = name))
+        if (now.current.id == id) set { copy(current = current.copy(title = name)) }
+    }
+
+    suspend fun search(query: String): List<ConversationSummary> =
+        withContext(scope.coroutineContext.minusKey(Job)) { store.search(query) }
+
+    private fun save(c: Conversation) = keep {
+        val list = store.save(c)
+        set { copy(conversations = list) }
+    }
+
+    /** Puts the last message in the composer to change it and ask again. */
+    fun startEdit() {
+        val last = now.lastExchange ?: return
+        if (now.busy) return
+        if (!now.editing) draftBeforeEdit = input
+        set { copy(editing = true) }
+        type(last.user)
+    }
+
+    fun cancelEdit() = endEdit()
+
+    private fun endEdit() {
+        if (!now.editing) return
+        set { copy(editing = false) }
+        input = draftBeforeEdit
+    }
+
+    /** Shows another answer to the last message. */
+    fun showVersion(index: Int) = scope.launch {
+        val c = now.current
+        val last = c.exchanges.lastOrNull() ?: return@launch
+        val v = last.versions.getOrNull(index)
+        if (v == null || now.busy) return@launch
+        val next = c.copy(
+            exchanges = c.exchanges.dropLast(1) + v.exchange.copy(versions = last.versions, version = index),
+            messages = c.messages.take(last.messagesBefore) + v.messages,
+        )
+        save(next)
+        set { copy(current = next) }
+    }
+
+    fun dismissContext() = scope.launch { set { copy(context = null, panelTitle = null) } }
+
+    private fun attach(context: AssistantPageContext) {
+        set { copy(context = context, panelTitle = null) }
+        val panel = context.panelId ?: return
+        scope.launch {
+            val title = runCatching { panelTitle(context.dashboardUid, panel) }.getOrNull() ?: return@launch
+            set { if (this.context == context) copy(panelTitle = title) else this }
+        }
+    }
+
+    private suspend fun panelTitle(uid: String, panelId: String): String? {
+        val res = session.get("api/dashboards/uid/${URLEncoder.encode(uid, "UTF-8")}")
+        val id = panelId.removePrefix("panel-")
+        fun find(panels: List<JSONObject>): String? = panels.firstNotNullOfOrNull { p ->
+            p.str("title")?.takeIf { p.opt("id")?.toString() == id && it.isNotEmpty() } ?: p.arr("panels")?.objects()?.let(::find)
+        }
+        return parseObject(res.body)?.obj("dashboard")?.arr("panels")?.objects()?.let(::find)
+    }
+
+    /** Handles a request to open the assistant; each id once. */
+    fun handle(launch: AssistantLaunch) = scope.launch {
+        if (handledLaunch == launch.id) return@launch
+        handledLaunch = launch.id
+        if (launch.newConversation && now.current.exchanges.isNotEmpty()) {
+            endEdit()
+            show(Conversation.new())
+        }
+        launch.context?.let(::attach)
+        val prompt = launch.prompt?.trim().orEmpty()
+        if (prompt.isEmpty()) return@launch
+        endEdit()
+        if (launch.autoSend) {
+            withTimeoutOrNull(LOAD_TIMEOUT_MS) { state.first { it.health != Health.Loading } }
+            if (now.health == Health.Ready && !now.busy) {
+                answer(prompt, retry = false)
+                return@launch
+            }
+        }
+        type(prompt)
+    }
+
+    // --- answering -------------------------------------------------------------------
+
+    /** Sends what is in the composer. */
+    fun sendInput() {
+        val text = input.text.trim()
+        val s = now
+        if (text.isEmpty() || s.busy || s.health != Health.Ready) return
+        val retry = s.editing
+        input = if (retry) draftBeforeEdit else TextFieldValue()
+        set { copy(editing = false) }
+        scope.launch { answer(text, retry) }
+    }
+
+    /** Sends a suggestion; the composer keeps its draft. */
+    fun send(text: String) = scope.launch { if (now.health == Health.Ready) answer(text, retry = false) }
+
+    /** Asks the last message again; the answers so far stay available. */
+    fun retry() = scope.launch {
+        endEdit()
+        now.lastExchange?.let { answer(it.user, retry = true) }
+    }
+
+    fun stop() = scope.launch { work?.cancel() }
+
+    private suspend fun answer(text: String, retry: Boolean) {
+        val content = text.trim()
+        if (content.isEmpty() || now.busy) return
+        val s = now
+        val last = if (retry) s.current.exchanges.lastOrNull() else null
+        var base = s.current
+        var versions = emptyList<Version>()
+        // Asking again uses the first attempt's context, whatever is attached now.
+        var context = s.context?.let { contextForPrompt(it, s.panelTitle) }
+        if (last != null) {
+            val before = last.messagesBefore.coerceAtMost(base.messages.size)
+            context = (base.messages.getOrNull(before) as? ChatMessage.User)?.content
+                ?.substringAfter(CONTEXT_MARKER, "")?.ifEmpty { null }
+            versions = last.versions.ifEmpty { listOf(Version(last.bare(), base.messages.drop(before))) }
+                .filter { it.exchange.steps.isNotEmpty() }
+            base = base.copy(
+                messages = base.messages.take(before),
+                exchanges = base.exchanges.dropLast(1),
+                compaction = base.compaction?.takeIf { it.upTo <= before },
+            )
+        }
+        val question = ChatMessage.User(if (context == null) content else content + CONTEXT_MARKER + context)
+        val run = AnswerRun(
+            base = base,
+            question = question,
+            versions = versions,
+            exchange = Exchange(
+                user = content,
+                context = if (last != null) last.context else s.context,
+                panelTitle = if (last != null) last.panelTitle else s.panelTitle,
+                messagesBefore = base.messages.size,
+                model = s.model,
+                pending = true,
+            ),
+        )
+        running = base.copy(title = base.title.ifEmpty { titleFrom(content) })
+        // Saved at once and after every round, so a crash doesn't lose the question or the work.
+        run.checkpoint(emptyList())
+        set { copy(live = LiveAnswer(base.id, emptyList())) }
+        _events.tryEmit(AssistantEvent.ConversationSent)
+        var outcome: AgentOutcome? = null
+        val job = scope.launch { outcome = run.run() }
+        work = job
+        job.join()
+        run.finish(outcome)
+    }
+
+    /** One answer from the question to the saved result. */
+    private inner class AnswerRun(
+        private val base: Conversation,
+        private val question: ChatMessage.User,
+        private val versions: List<Version>,
+        private var exchange: Exchange,
+    ) {
+        private var steps = emptyList<Step>()
+        private var compaction = base.compaction
+        private var draw: Job? = null
+
+        /** Tokens arrive faster than the screen needs them: draw at most every [DRAW_MS]. */
+        private fun show(next: List<Step>) {
+            steps = next
+            if (draw?.isActive != true) {
+                draw = scope.launch {
+                    delay(DRAW_MS)
+                    set { copy(live = live?.copy(steps = steps)) }
+                }
+            }
+        }
+
+        fun checkpoint(added: List<ChatMessage>) {
+            val kept = closeAnswer(added, "", INTERRUPTED_NOTE, "Not run: interrupted.")
+            store(
+                exchange.copy(steps = steps.filterNot { it is Step.Tool && it.status == ToolStatus.Running }),
+                listOf(question) + kept,
+                pending = true,
+            )
+        }
+
+        private fun store(e: Exchange, messages: List<ChatMessage>, pending: Boolean) {
+            val shown = if (versions.isEmpty()) e else {
+                val all = (versions + Version(e.bare(), messages)).takeLast(MAX_VERSIONS)
+                // While it runs, only the finished answers are versions.
+                if (pending) e.copy(versions = versions, version = versions.size) else e.copy(versions = all, version = all.lastIndex)
+            }
+            val next = (running ?: base).copy(
+                updatedAt = System.currentTimeMillis(),
+                messages = base.messages + messages,
+                exchanges = base.exchanges + shown,
+                compaction = compaction,
+            )
+            running = next
+            save(next)
+            if (now.current.id == next.id) {
+                set { copy(current = next) }
+                keep { store.setSetting("active", next.id) }
+            }
+        }
+
+        suspend fun run(): AgentOutcome {
+            val compacted = compactIfNeeded()
+            val s = now
+            val tools = toolSet(s.model)
+            val size = s.config?.model(s.model).let { it?.contextSize(s.contextSize) ?: 65536 }
+            val prompt = prompt(s, info)
+            val fixed = estimator.of(prompt) + estimator.ofLength(tools.chars) +
+                estimator.of(rulesForPrompt(s.config?.orgRules.orEmpty()))
+            val env = ToolEnv(session, info, exchange.context ?: base.exchanges.lastOrNull { it.context != null }?.context, ::openPage) { spec, data ->
+                synchronized(charts) { charts[spec] = data }
+            }
+            val deps = AgentDeps(
+                complete = { messages, noTools, onUpdate ->
+                    val fit = estimator.fit(messages, maxOf(1000, size - fixed - outputReserve(size)))
+                    val estimated = fixed + estimator.of(fit.messages)
+                    val turn = backend.complete(
+                        CompletionRequest(
+                            s.model,
+                            s.effort,
+                            listOf(ChatMessage.System(prompt)) + fit.messages,
+                            if (noTools) null else tools.definitions,
+                        ),
+                        onUpdate,
+                    ) { retry -> set { copy(retry = retry?.let { RetryNotice(it.status, System.currentTimeMillis() + it.delayMs) }) } }
+                    val usage = turn.usage
+                    if (usage != null) estimator.calibrate(estimated, usage.promptTokens)
+                    turn.copy(usage = usage?.copy(contextSize = size, dropped = fit.dropped, shortened = fit.shortened))
+                },
+                // Grafana's own tools only read; the app's act on the screen, one after another.
+                canRunTogether = { it in tools.names && (it !in AppTools.names || it == CHART_TOOL) },
+                callTool = { name, args ->
+                    when (name) {
+                        !in tools.names -> ToolResult(
+                            "There is no tool \"$name\" here. Use the tools you were given; anything that saves is done by the user in Grafana.",
+                            isError = true,
+                        )
+                        in AppTools.names -> AppTools.run(name, args, env)
+                        else -> mcp.callTool(name, args)
+                    }
+                },
+            )
+            return runAgent(
+                modelHistory(base.messages, compaction) + question,
+                deps,
+                onSteps = { show(compacted + it) },
+                onRound = ::checkpoint,
+            )
+        }
+
+        /** Summarizes older messages when the context is getting full. A failure isn't fatal: requests are still trimmed. */
+        private suspend fun compactIfNeeded(): List<Step> {
+            val step = Step.Tool("compact", COMPACT_STEP, "{}", ToolStatus.Running)
+            return try {
+                val next = compact(base, force = false, next = question) { show(listOf(step)) } ?: return emptyList()
+                compaction = next
+                val done = listOf(step.copy(status = ToolStatus.Done, result = next.summary))
+                show(done)
+                checkpoint(emptyList())
+                done
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+                emptyList<Step>().also(::show)
+            }
+        }
+
+        fun finish(outcome: AgentOutcome?) {
+            draw?.cancel()
+            work = null
+            // Cancelled before the model was asked.
+            val end = outcome ?: AgentOutcome(closeAnswer(emptyList(), "", STOPPED_NOTE, ""), Usage(), stopped = true)
+            // Nothing is running any more, whatever the steps said when it ended.
+            steps = steps.map { if (it is Step.Tool && it.status == ToolStatus.Running) it.copy(status = ToolStatus.Error) else it }
+            exchange = exchange.copy(
+                steps = steps,
+                pending = false,
+                usage = end.usage.takeUnless { it.isEmpty },
+                limitReached = end.limitReached,
+                cutOff = end.cutOff,
+                failure = if (end.stopped) Failure(FailureKind.Stopped) else end.failure?.let(::failureOf),
+            )
+            store(exchange, listOf(question) + end.added, pending = false)
+            val finished = running!!
+            running = null
+            val ended = end.failure is UnauthorizedException
+            set { copy(live = null, retry = null, health = if (ended) Health.SessionEnded else health) }
+            _events.tryEmit(AssistantEvent.Finished(finished.id, finished.title, finished.exchanges.last()))
+            // The model may have been removed since the configuration was read.
+            if ((end.failure as? ProviderException)?.status == 400) refresh()
+        }
+    }
+
+    private fun failureOf(e: Throwable): Failure = when (e) {
+        is UnauthorizedException -> Failure(FailureKind.SessionEnded)
+        is EmptyAnswerException -> Failure(FailureKind.Empty)
+        is LostConnectionException -> Failure(FailureKind.Lost)
+        is OfflineException, is IOException -> Failure(FailureKind.Offline)
+        is ProviderException -> Failure(if (e.status == 429) FailureKind.RateLimited else FailureKind.Provider, e.message.orEmpty())
+        else -> Failure(FailureKind.Provider, e.message ?: e.javaClass.simpleName)
+    }
+
+    private suspend fun openPage(path: String): Boolean {
+        if (!visible) return false
+        _events.emit(AssistantEvent.OpenPage(path))
+        return true
+    }
+
+    private fun prompt(s: ChatState, info: GrafanaInfo?): String {
+        val user = session.user
+        return systemPrompt(
+            PromptInput(
+                userName = user.displayName,
+                userRole = user.role,
+                timezone = (info?.zone ?: ZoneId.systemDefault()).id,
+                now = Instant.now(),
+                mode = s.mode,
+                userRules = rulesForPrompt(s.userRules),
+                grafanaTools = s.tools == GrafanaTools.Ready || s.tools == GrafanaTools.Loading,
+            ),
+        )
+    }
+
+    // --- context ---------------------------------------------------------------------
+
+    /**
+     * Summarizes the older messages when the conversation (plus [next]) gets
+     * close to the context size, or always with [force]. Null: nothing to do.
+     */
+    private suspend fun compact(c: Conversation, force: Boolean, next: ChatMessage?, onStart: () -> Unit = {}): Compaction? {
+        val s = now
+        val size = s.config?.model(s.model)?.contextSize(s.contextSize) ?: return null
+        val budget = size - outputReserve(size)
+        val fixed = estimator.ofLength(s.toolChars) + estimator.of(prompt(s, info)) + estimator.of(rulesForPrompt(s.config.orgRules))
+        val history = modelHistory(c.messages, c.compaction)
+        val total = fixed + estimator.of(history) + (next?.let(estimator::of) ?: 0)
+        if (!force && total <= COMPACT_AT * budget) return null
+        val from = c.compaction?.upTo ?: 0
+        val cut = compactionCut(estimator, c.messages, from, if (force) 0 else maxOf(2000, (KEEP_RECENT * budget - fixed).toInt()))
+        if (cut <= from) return null
+        onStart()
+        val input = listOfNotNull(
+            c.compaction?.let { "Earlier summary:\n${it.summary}" },
+            transcript(c.messages.subList(from, cut)),
+        ).joinToString("\n\n---\n\n")
+        val turn = backend.complete(
+            CompletionRequest(s.model, "none", listOf(ChatMessage.System(SUMMARIZER_PROMPT), ChatMessage.User(input))),
+            onUpdate = {},
+        )
+        val summary = turn.content.trim().ifEmpty { return null }
+        return Compaction(summary, cut, System.currentTimeMillis(), estimator.of(c.messages.subList(0, cut)))
+    }
+
+    /** Summarizes the older messages now, because the user asked for it. */
+    fun compactNow() = scope.launch {
+        if (now.busy) return@launch
+        val c = now.current
+        set { copy(compacting = true) }
+        var event: AssistantEvent? = null
+        val job = scope.launch {
+            event = try {
+                compact(c, force = true, next = null)?.let { done ->
+                    val next = c.copy(compaction = done, updatedAt = System.currentTimeMillis())
+                    save(next)
+                    set { if (current.id == next.id) copy(current = next) else this }
+                    AssistantEvent.Compacted
+                } ?: AssistantEvent.CompactFailed
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                AssistantEvent.CompactFailed
+            }
+        }
+        work = job
+        job.join()
+        work = null
+        set { copy(compacting = false, retry = null) }
+        event?.let(_events::tryEmit)
+    }
+
+    /** What the next request's context holds. Some work, so not for the main thread. */
+    fun contextInfo(s: ChatState, draft: String): ContextInfo? {
+        val model = s.config?.model(s.model) ?: return null
+        val size = model.contextSize(s.contextSize)
+        val c = s.current
+        val last = c.exchanges.lastOrNull { it.usage?.contextTokens != null }?.usage
+        val from = c.compaction?.upTo ?: 0
+        return ContextInfo(
+            parts = breakdown(
+                estimator,
+                instructions = prompt(s.copy(userRules = emptyList()), info),
+                orgRules = rulesForPrompt(s.config.orgRules),
+                userRules = rulesForPrompt(s.userRules),
+                toolChars = s.toolChars,
+                messages = modelHistory(c.messages, c.compaction),
+                pageContext = s.context?.let { contextForPrompt(it, s.panelTitle) }.orEmpty(),
+                draft = draft,
+            ),
+            size = size,
+            contextLength = model.contextLength ?: size,
+            options = contextOptions(model.contextLength ?: size, size),
+            lastActual = last?.contextTokens,
+            lastTrimmed = last != null && last.dropped + last.shortened > 0,
+            compactedTokens = c.compaction?.tokensBefore,
+            canCompact = compactionCut(estimator, c.messages, from, 0) > from,
+        )
+    }
+
+    private companion object {
+        const val DRAW_MS = 40L
+        const val CONFIG_TTL_MS = 5 * 60_000L
+        const val INFO_TTL_MS = 60_000L
+        const val TOOLS_TTL_MS = 60_000L
+        const val LOAD_TIMEOUT_MS = 20_000L
+        const val RESUME_WITHIN_MS = 6 * 3600_000L
+    }
+}
