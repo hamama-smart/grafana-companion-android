@@ -1,0 +1,373 @@
+#!/usr/bin/env python3
+"""Uses the installed app on a phone or emulator like a person would.
+
+  pip install uiautomator2
+  e2e/server.sh <mock-provider.mjs>      # Grafana at http://10.0.2.2:3000 for an emulator
+  python3 e2e/device_test.py shots [--start-only]
+
+Works on any build, also a minified one: it only sees what is on the screen.
+Every step leaves a screenshot in the given folder. A failed step doesn't stop
+the later ones; the exit code says whether everything passed. --start-only is
+for old Android versions, whose WebView can't show Grafana's sign-in page.
+"""
+import pathlib
+import re
+import subprocess
+import sys
+import time
+
+import uiautomator2 as u2
+
+APP = "io.github.yogevm15.grafana"
+SERVER = "http://10.0.2.2:3000"
+USER, PASSWORD = "admin", "admin-dev"
+
+shots = pathlib.Path(sys.argv[1])
+shots.mkdir(parents=True, exist_ok=True)
+d = u2.connect()
+results = []
+
+
+def sh(*args):
+    return subprocess.run(["adb", "shell", *args], capture_output=True, text=True, timeout=60).stdout
+
+
+def shot(name):
+    d.screenshot(str(shots / f"{name}.png"))
+
+
+def on_screen(text=None, desc=None, contains=False):
+    key = ("text" if text else "description") + ("Contains" if contains else "")
+    return d(**{key: text or desc})
+
+
+def see(text=None, desc=None, contains=False, timeout=20):
+    element = on_screen(text, desc, contains)
+    assert element.wait(timeout=timeout), f"not on the screen: {text or desc}"
+    return element
+
+
+def gone(text=None, desc=None, contains=False, timeout=20):
+    assert on_screen(text, desc, contains).wait_gone(timeout=timeout), f"still on the screen: {text or desc}"
+
+
+def tap(text=None, desc=None, contains=False, timeout=20):
+    see(text, desc, contains, timeout).click()
+
+
+def write(field, text):
+    field.click()
+    time.sleep(1)
+    sh("input", "text", text.replace(" ", "%s").replace("'", ""))
+    time.sleep(0.5)
+
+
+def keyboard():
+    return "mInputShown=true" in sh("dumpsys", "input_method")
+
+
+def ask(question):
+    write(d(className="android.widget.EditText"), question)
+    tap(desc="Send")
+
+
+def tab(name):
+    # The tab's label, not a title further up with the same text.
+    height = d.info["displayHeight"]
+    see(name)
+    labels = [e for e in d(text=name) if e.info["bounds"]["top"] > height * 0.8]
+    assert labels, f"no tab {name}"
+    labels[-1].click()
+    time.sleep(1)
+
+
+def in_app():
+    return d.app_current()["package"] == APP
+
+
+def step(function):
+    name = function.__name__.replace("_", " ")
+    number = f"{len(results) + 1:02d}"
+    started = time.time()
+    try:
+        function()
+        error = None
+    except Exception as e:  # noqa: BLE001 - any failure is a result
+        error = f"{type(e).__name__}: {e}"
+        (shots / f"{number}-failed.xml").write_text(d.dump_hierarchy())
+    try:
+        shot(f"{number}-{name.replace(' ', '-')}")
+    except Exception as e:  # noqa: BLE001
+        error = error or f"no screenshot: {e}"
+    results.append((name, error))
+    print(f"{'FAIL' if error else 'ok  '} {number} {name} ({time.time() - started:.0f} s) {error or ''}", flush=True)
+
+
+# --- The steps, in order -------------------------------------------------
+
+
+def start():
+    d.app_start(APP, stop=True)
+    see("Connect to Grafana", timeout=60)
+
+
+def refuse_plain_http_on_the_internet():
+    write(d(className="android.widget.EditText"), "http://example.com")
+    tap("Connect")
+    see("needs https://", contains=True)
+    d(className="android.widget.EditText").clear_text()
+
+
+def connect():
+    field = d(className="android.widget.EditText")
+    field.clear_text()
+    write(field, SERVER)
+    tap("Connect")
+    # Grafana's own page
+    assert d(className="android.widget.EditText", instance=1).wait(timeout=90), "no sign-in form"
+
+
+def sign_in():
+    write(d(className="android.widget.EditText", instance=0), USER)
+    write(d(className="android.widget.EditText", instance=1), PASSWORD)
+    sh("input", "keyevent", "KEYCODE_ENTER")
+    see("Hi, admin", timeout=60)
+
+
+def home():
+    see("Disk almost full", timeout=40)
+    see("Server health")
+
+
+def browse_and_search():
+    tab("Browse")
+    see("Ops")
+    write(d(className="android.widget.EditText"), "health")
+    see("Server health")
+    gone("Ops", timeout=10)
+
+
+def open_dashboard():
+    see("Server health").click()
+    see("Last 15 minutes", timeout=40)
+    see("Goroutines", contains=True, timeout=60)
+    time.sleep(3)
+
+
+def change_the_time_range():
+    tap("Last 15 minutes")
+    see("Time range")
+    tap("1 hour", contains=True)
+    see("Last 1 hour", timeout=20)
+
+
+def back_from_dashboard():
+    d.press("back")
+    see(desc="Clear search")
+    d(className="android.widget.EditText", text="health").wait(timeout=5)
+
+
+def assistant_welcome():
+    if keyboard():
+        d.press("back")
+    tab("Assistant")
+    see("What do you want to know?", timeout=40)
+
+
+def keyboard_does_not_cover_the_message_box():
+    field = d(className="android.widget.EditText")
+    field.click()
+    time.sleep(2)
+    assert keyboard(), "no keyboard"
+    top = re.search(r"mFrame=\[0,(\d+)\]", sh("dumpsys", "window", "InputMethod"))
+    send = see(desc="Send").info["bounds"]
+    if top and int(top[1]) > d.info["displayHeight"] * 0.3:
+        assert send["bottom"] <= int(top[1]), f"the keyboard starts at {top[1]}, Send ends at {send['bottom']}"
+    see(desc="Chats")
+
+
+def ask_for_a_chart():
+    ask("Show me a chart of Prometheus memory")
+    see("levels off", contains=True, timeout=60)
+    see(desc="Enlarge chart", timeout=10)
+
+
+def steps_of_the_answer():
+    d(scrollable=True).scroll.vert.toBeginning()
+    time.sleep(1)
+    see("Drew chart", contains=True)
+
+
+def enlarge_the_chart():
+    tap(desc="Enlarge chart")
+    see(desc="Close")
+    time.sleep(1)
+    shot("chart-enlarged")
+    d.press("back")
+    see(desc="Chats")
+
+
+def ask_with_real_data():
+    ask("How much memory does Prometheus use")
+    see("no sign of a leak", contains=True, timeout=60)
+
+
+def turn_the_phone():
+    d.orientation = "l"
+    time.sleep(3)
+    see(desc="Send")
+    shot("sideways")
+    d.orientation = "n"
+    time.sleep(2)
+    see("no sign of a leak", contains=True)
+
+
+def pick_a_model():
+    tap(desc="Model and mode", contains=True)
+    see("Answer options")
+    tap("Mock Large")
+    write(see("Search models"), "Mock Small")
+    tap("Mock Small", timeout=20) if not d(className="android.widget.RadioButton", text="Mock Small").exists else d(className="android.widget.RadioButton", text="Mock Small").click()
+    time.sleep(1)
+    shot("model-picked")
+    while not on_screen(desc="Chats").exists and in_app():
+        d.press("back")
+        time.sleep(1)
+
+
+def answer_while_in_the_background():
+    ask("Give me a slow answer")
+    see("word word", contains=True, timeout=30)
+    if on_screen("Notify me").exists:
+        tap("Notify me")
+        allow = d(textMatches="(?i)allow")
+        allow.wait(timeout=10) and allow.click()
+    else:
+        sh("pm", "grant", APP, "android.permission.POST_NOTIFICATIONS")
+    d.press("home")
+    time.sleep(3)
+    assert "AnswerService" in sh("dumpsys", "activity", "services", APP), "nothing keeps the answer going"
+    d.open_notification()
+    time.sleep(1)
+    shot("answering-notification")
+    assert d(text="Answer ready").wait(timeout=120), "no notification"
+    time.sleep(1)
+    shot("ready-notification")
+    d(text="Answer ready").click()
+    see(desc="Chats", timeout=20)
+    assert not d(text="This answer was interrupted.").exists
+
+
+def stop_an_answer():
+    ask("Another slow answer")
+    see("word word", contains=True, timeout=30)
+    tap(desc="Stop")
+    see("You stopped this answer.", timeout=10)
+
+
+def error_from_the_provider():
+    tap(desc="New chat")
+    ask("Give me error 402")
+    d(textContains="402").wait(timeout=20)
+    see(desc="Answer again") if on_screen(desc="Answer again").exists else see("Try again")
+
+
+def chats_after_a_restart():
+    d.app_stop(APP)
+    d.app_start(APP)
+    see("Hi, admin", timeout=40)
+    tab("Assistant")
+    tap(desc="Chats")
+    see("chart of Prometheus memory", contains=True)
+    tap("chart of Prometheus memory", contains=True)
+    see(desc="Chats")
+
+
+def hebrew():
+    sh("cmd", "locale", "set-app-locales", APP, "--locales", "iw")
+    time.sleep(3)
+    d.app_start(APP)
+    see(desc="שליחה")
+    write(d(className="android.widget.EditText"), "hebrew")
+    tap(desc="שליחה")
+    see("אין סימן לדליפה", contains=True, timeout=30)
+    shot("hebrew-answer")
+    sh("cmd", "locale", "set-app-locales", APP, "--locales", "en")
+    time.sleep(3)
+    see(desc="Send")
+
+
+def dark():
+    sh("cmd", "uimode", "night", "yes")
+    time.sleep(3)
+    see(desc="Send")
+    shot("dark-assistant")
+    d.press("back")
+    see("Hi, admin")
+    see("Server health").click()
+    see("Goroutines", contains=True, timeout=60)
+    time.sleep(3)
+    shot("dark-dashboard")
+    d.press("back")
+    see("Hi, admin")
+    sh("cmd", "uimode", "night", "no")
+    time.sleep(2)
+
+
+def ask_about_an_alert():
+    tap(desc="Ask why Disk almost full is firing", contains=True)
+    see("Disk almost full", contains=True, timeout=30)
+    see("You said", contains=True, timeout=40)
+    d.press("back")
+    see("Hi, admin")
+
+
+def back_leaves_the_app():
+    d.press("back")
+    time.sleep(2)
+    assert not in_app(), "still in the app"
+    d.app_start(APP)
+    see("Hi, admin", timeout=30)
+
+
+def sign_out():
+    tab("Settings")
+    tap("Sign out")
+    see("Sign out?")
+    tap("Also delete", contains=True)
+    d(text="Sign out")[-1].click()
+    assert d(className="android.widget.EditText", instance=1).wait(timeout=60), "no sign-in form"
+
+
+def no_crash():
+    log = sh("logcat", "-d", "-b", "crash")
+    (shots / "crash.log").write_text(log)
+    assert APP not in log, "the app crashed, see crash.log"
+    assert f"ANR in {APP}" not in sh("logcat", "-d", "-b", "main,system"), "the app stopped answering"
+
+
+def start_again():
+    d.app_start(APP, stop=True)
+    see("Server address", timeout=30)
+
+
+sh("logcat", "-c")
+sh("settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
+d.implicitly_wait(3)
+if "--start-only" in sys.argv:
+    STEPS = [start, refuse_plain_http_on_the_internet, start_again, no_crash]
+else:
+    STEPS = [
+        start, refuse_plain_http_on_the_internet, connect, sign_in, home, browse_and_search, open_dashboard,
+        change_the_time_range, back_from_dashboard, assistant_welcome, keyboard_does_not_cover_the_message_box,
+        ask_for_a_chart, steps_of_the_answer, enlarge_the_chart, ask_with_real_data, turn_the_phone, pick_a_model,
+        answer_while_in_the_background, stop_an_answer, error_from_the_provider, chats_after_a_restart, hebrew, dark,
+        ask_about_an_alert, back_leaves_the_app, sign_out, no_crash,
+    ]
+for s in STEPS:
+    step(s)
+failed = [name for name, error in results if error]
+(shots / "app.log").write_text("\n".join(
+    line for line in sh("logcat", "-d").splitlines() if APP in line or "AndroidRuntime" in line or "Assistant" in line))
+print(f"{len(results) - len(failed)} of {len(results)} steps passed")
+sys.exit(1 if failed else 0)

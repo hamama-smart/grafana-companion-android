@@ -1,0 +1,80 @@
+name: Android
+on:
+  push:
+    branches: [main, next]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v5
+      - run: ./gradlew assembleRelease
+      # Installable for the device test; published versions are signed with the real key.
+      - name: Sign for testing
+        run: |
+          keytool -genkeypair -keystore test.p12 -storepass android -alias test -keyalg RSA -validity 30 -dname CN=test
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" sign --ks test.p12 --ks-pass pass:android --out app-test.apk app/build/outputs/apk/release/app-release-unsigned.apk
+      - uses: actions/upload-artifact@v6
+        with: { name: app-test, path: app-test.apk }
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v5
+      - run: ./gradlew testDebugUnitTest lintDebug
+      - if: failure()
+        uses: actions/upload-artifact@v6
+        with: { name: reports, path: app/build/reports }
+  device:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: 36, target: google_apis, options: '' }
+          - { api: 26, target: google_apis, options: '--start-only' }
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        if: matrix.options == ''
+        with: { repository: yogevm15/grafana-assistant-byok, ref: v1.5.1, path: plugin, sparse-checkout: dev }
+      - uses: actions/download-artifact@v7
+        with: { name: app-test }
+      - name: Allow hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - if: matrix.options == ''
+        run: e2e/server.sh plugin/dev/mock-provider.mjs
+      - run: pip install uiautomator2==3.*
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: false
+          script: |
+            adb install app-test.apk
+            python3 e2e/device_test.py shots ${{ matrix.options }}
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with: { name: 'shots-${{ matrix.api }}', path: shots }
