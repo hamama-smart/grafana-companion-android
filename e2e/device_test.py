@@ -39,8 +39,9 @@ def shot(name):
 
 
 def on_screen(text=None, desc=None, contains=False):
-    key = ("text" if text else "description") + ("Contains" if contains else "")
-    return d(**{key: text or desc})
+    # Reads the whole screen: the faster selectors miss things while a web page loads.
+    name, value = ("@text", text) if text else ("@content-desc", desc)
+    return d.xpath(f'//*[contains({name}, "{value}")]' if contains else f'//*[{name}="{value}"]')
 
 
 def see(text=None, desc=None, contains=False, timeout=20):
@@ -58,7 +59,13 @@ def tap(text=None, desc=None, contains=False, timeout=20):
 
 
 def field():
-    return d(className="android.widget.EditText")
+    return d.xpath("//android.widget.EditText")
+
+
+def clear(target):
+    target.click()
+    sh("input", "keyevent", "KEYCODE_MOVE_END", *["KEYCODE_DEL"] * 40)
+    time.sleep(1)
 
 
 def write(target, text):
@@ -89,6 +96,8 @@ def keyboard():
 
 
 def ask(question):
+    if not on_screen(desc="Send").exists:
+        tab("Assistant")
     write(field(), question)
     tap(desc="Send")
 
@@ -114,7 +123,7 @@ def tab(name):
     # The tab's label, not a title further up with the same text.
     height = d.info["displayHeight"]
     see(name)
-    labels = [e for e in d(text=name) if e.info["bounds"]["top"] > height * 0.8]
+    labels = [e for e in on_screen(name).all() if e.bounds[1] > height * 0.8]
     assert labels, f"no tab {name}"
     labels[-1].click()
     time.sleep(1)
@@ -128,17 +137,24 @@ def step(function):
     name = function.__name__.replace("_", " ")
     number = f"{len(results) + 1:02d}"
     started = time.time()
+    broken = False
     try:
         function()
         error = None
     except Exception as e:  # noqa: BLE001 - any failure is a result
         error = f"{type(e).__name__}: {e}"
         (shots / f"{number}-failed.xml").write_text(d.dump_hierarchy())
+        broken = True
     try:
         shot(f"{number}-{name.replace(' ', '-')}")
     except Exception as e:  # noqa: BLE001
         error = error or f"no screenshot: {e}"
     results.append((name, error))
+    if broken:
+        # The next step starts from a known place.
+        d.orientation = "n"
+        d.app_start(APP, stop=True)
+        time.sleep(3)
     print(f"{'FAIL' if error else 'ok  '} {number} {name} ({time.time() - started:.0f} s) {error or ''}", flush=True)
 
 
@@ -155,12 +171,11 @@ def refuse_plain_http_on_the_internet():
     write(field(), "http://example.com")
     tap("Connect")
     see("needs https://", contains=True)
-    field().clear_text()
-    time.sleep(1)
+    clear(field())
 
 
 def connect():
-    field().clear_text()
+    clear(field())
     write(field(), SERVER)
     tap("Connect")
     # Grafana's own page
@@ -197,14 +212,15 @@ def open_dashboard():
 def change_the_time_range():
     tap("Last 15 minutes")
     see("Time range")
-    tap("1 hour", contains=True)
-    see("Last 1 hour", timeout=20)
+    tap("1 h")
+    gone("Time range")
+    see("Last hour")
 
 
 def back_from_dashboard():
     d.press("back")
     see(desc="Clear search")
-    d(className="android.widget.EditText", text="health").wait(timeout=5)
+    see("health")
 
 
 def assistant_welcome():
@@ -214,13 +230,15 @@ def assistant_welcome():
 
 
 def keyboard_does_not_cover_the_message_box():
+    if not on_screen(desc="Send").exists:
+        tab("Assistant")
     field().click()
     time.sleep(2)
     assert keyboard(), "no keyboard"
     top = re.search(r"mFrame=\[0,(\d+)\]", sh("dumpsys", "window", "InputMethod"))
-    send = see(desc="Send").info["bounds"]
+    send = see(desc="Send").get().bounds
     if top and int(top[1]) > d.info["displayHeight"] * 0.3:
-        assert send["bottom"] <= int(top[1]), f"the keyboard starts at {top[1]}, Send ends at {send['bottom']}"
+        assert send[3] <= int(top[1]), f"the keyboard starts at {top[1]}, Send ends at {send[3]}"
     see(desc="Chats")
 
 
@@ -289,12 +307,12 @@ def answer_while_in_the_background():
     d.open_notification()
     time.sleep(1)
     shot("answering-notification")
-    assert d(text="Answer ready").wait(timeout=120), "no notification"
+    see("Answer ready", timeout=120)
     time.sleep(1)
     shot("ready-notification")
-    d(text="Answer ready").click()
+    tap("Answer ready")
     see(desc="Chats", timeout=20)
-    assert not d(text="This answer was interrupted.").exists
+    assert not on_screen("This answer was interrupted.").exists
 
 
 def stop_an_answer():
@@ -307,14 +325,15 @@ def stop_an_answer():
 def error_from_the_provider():
     tap(desc="New chat")
     ask("Give me error 402")
-    d(textContains="402").wait(timeout=20)
-    see(desc="Answer again") if on_screen(desc="Answer again").exists else see("Try again")
+    see("out of credit (402)", contains=True)
+    see("Try again")
 
 
 def chats_after_a_restart():
     d.app_stop(APP)
     d.app_start(APP)
     see("Hi, admin", timeout=40)
+    time.sleep(1)
     shot("reopened")
     tab("Assistant")
     tap(desc="Chats")
@@ -378,7 +397,7 @@ def sign_out():
     tap("Sign out")
     see("Sign out?")
     tap("Also delete", contains=True)
-    d(text="Sign out")[-1].click()
+    on_screen("Sign out").all()[-1].click()
     web_fields(60)
 
 

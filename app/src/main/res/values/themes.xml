@@ -15,4 +15,9 @@
         <item name="android:windowLightStatusBar">@bool/window_is_light</item>
         <item name="postSplashScreenTheme">@style/Theme.GrafanaCompanion</item>
     </style>
+
+    <!-- When the wallpaper's colors are turned off in the app. -->
+    <style name="Theme.GrafanaCompanion.Starting.Brand">
+        <item name="windowSplashScreenBackground">@color/brand_background</item>
+    </style>
 </resources>

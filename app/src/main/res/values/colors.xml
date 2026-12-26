@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="window_light">#FFF8F6</color>
-    <color name="window_dark">#161311</color>
+    <!-- What is behind the first frame: the surface color of the app's theme. -->
+    <color name="brand_light">#FFF8F6</color>
+    <color name="brand_dark">#161311</color>
+    <color name="brand_background">@color/brand_light</color>
+    <!-- With the wallpaper's colors, where Android has them. -->
+    <color name="window_light">@color/brand_light</color>
+    <color name="window_dark">@color/brand_dark</color>
     <color name="window_background">@color/window_light</color>
 </resources>

@@ -3,6 +3,7 @@ package io.github.yogevm15.grafana
 import android.app.UiModeManager
 import android.content.Intent
 import android.content.res.Configuration
+import android.content.res.Resources
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -39,14 +40,14 @@ class MainActivity : ComponentActivity() {
             ThemeMode.DARK -> true
             ThemeMode.LIGHT -> false
         }
-        setUpSystemBars(isDark)
+        setUpSystemBars(isDark, viewModel.state.value.wallpaperColors)
         // Reopened from the recent apps, the app gets the intent of back then once more.
         val isOld = savedInstanceState != null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         if (!isOld) handle(intent)
         setContent {
             val state by viewModel.state.collectAsStateWithLifecycle()
             val dark = isDarkTheme(state.themeMode)
-            LaunchedEffect(dark) { setUpSystemBars(dark) }
+            LaunchedEffect(dark, state.wallpaperColors) { setUpSystemBars(dark, state.wallpaperColors) }
             LaunchedEffect(state.themeMode) { applyNightMode(state.themeMode) }
             GrafanaCompanionApp(viewModel, state, dark)
         }
@@ -69,11 +70,19 @@ class MainActivity : ComponentActivity() {
     }
 
     /** The icons in the system's bars follow the app's theme, which may differ from the phone's. */
-    private fun setUpSystemBars(dark: Boolean) {
+    private fun setUpSystemBars(dark: Boolean, wallpaperColors: Boolean) {
         val style = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
         enableEdgeToEdge(style, style)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
-        window.setBackgroundDrawable(getColor(if (dark) R.color.window_dark else R.color.window_light).toDrawable())
+        val background = when {
+            wallpaperColors -> if (dark) R.color.window_dark else R.color.window_light
+            else -> if (dark) R.color.brand_dark else R.color.brand_light
+        }
+        window.setBackgroundDrawable(getColor(background).toDrawable())
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            // For the next start.
+            splashScreen.setSplashScreenTheme(if (wallpaperColors) Resources.ID_NULL else R.style.Theme_GrafanaCompanion_Starting_Brand)
+        }
     }
 
     /** So that the splash screen and the pop-ups of web pages use the chosen theme too. */
