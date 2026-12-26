@@ -1,0 +1,229 @@
+package io.github.yogevm15.grafana.data
+
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import okhttp3.HttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Test
+
+private const val ROTATE = "/grafana/api/user/auth-tokens/rotate"
+private const val NEEDS_ROTATION = """{"message":"Token needs to be rotated","messageId":"session.token.rotate","statusCode":401}"""
+private const val REVOKED = """{"message":"Unauthorized","messageId":"session.token.not-found","statusCode":401}"""
+
+class SessionHttpTest {
+    private val server = MockWebServer()
+    private val cookies = RecordingCookies("grafana_session=old")
+    private lateinit var base: HttpUrl
+    private lateinit var session: GrafanaSession
+
+    /** Remembers the raw headers on top of a simple store. */
+    private class RecordingCookies(header: String) : SessionCookieStore {
+        private val store = MemoryCookieStore(header)
+        val received = mutableListOf<String>()
+        override fun getCookieHeader(url: String) = store.getCookieHeader(url)
+        override fun setCookie(url: String, setCookieHeader: String) {
+            synchronized(received) { received += setCookieHeader }
+            store.setCookie(url, setCookieHeader)
+        }
+        override fun flush() = Unit
+        override suspend fun clearAll() = store.clearAll()
+    }
+
+    @Before
+    fun setUp() {
+        server.start()
+        base = server.url("/grafana/")
+        val client = OkHttpClient.Builder().readTimeout(5, TimeUnit.SECONDS).build()
+        session = CookieGrafanaSession(base, GrafanaUser(1, 1, "viewer", "", "", "Viewer", false), SessionHttp(cookies, client))
+    }
+
+    @After
+    fun tearDown() = server.shutdown()
+
+    private fun answer(handler: (RecordedRequest) -> MockResponse) {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = handler(request)
+        }
+    }
+
+    private suspend fun get(path: String) = session.open(session.request(path).build()).use { it.readText() }
+
+    @Test
+    fun `sends the shared cookie to the sub-path`() = runBlocking {
+        answer { MockResponse().setBody("ok") }
+        assertEquals("ok", get("api/user"))
+        val request = server.takeRequest()
+        assertEquals("/grafana/api/user", request.path)
+        assertEquals("grafana_session=old", request.getHeader("Cookie"))
+    }
+
+    @Test
+    fun `renews the token once and repeats the request`() = runBlocking {
+        val setCookie = "grafana_session=new; Path=/grafana; Max-Age=2592000; HttpOnly; Secure; SameSite=None"
+        answer { request ->
+            when {
+                request.path == ROTATE -> MockResponse().addHeader("Set-Cookie", setCookie).setBody("{}")
+                request.getHeader("Cookie") == "grafana_session=new" -> MockResponse().setBody("ok")
+                else -> MockResponse().setResponseCode(401).setBody(NEEDS_ROTATION)
+            }
+        }
+        assertEquals("ok", get("api/user"))
+        assertEquals(3, server.requestCount)
+        assertEquals("the cookie keeps every attribute", listOf(setCookie), cookies.received)
+    }
+
+    @Test
+    fun `many requests share one renewal`() = runBlocking {
+        val rotations = AtomicInteger()
+        answer { request ->
+            when {
+                request.path == ROTATE -> {
+                    rotations.incrementAndGet()
+                    MockResponse().setBodyDelay(150, TimeUnit.MILLISECONDS)
+                        .addHeader("Set-Cookie", "grafana_session=new; Path=/").setBody("{}")
+                }
+                request.getHeader("Cookie") == "grafana_session=new" -> MockResponse().setBody("ok")
+                else -> MockResponse().setResponseCode(401).setBody(NEEDS_ROTATION)
+            }
+        }
+        withContext(Dispatchers.Default) {
+            assertEquals(List(8) { "ok" }, List(8) { async { get("api/search?n=$it") } }.awaitAll())
+        }
+        assertEquals(1, rotations.get())
+    }
+
+    @Test
+    fun `a renewal without a new cookie still repeats the request`() = runBlocking {
+        val asked = AtomicInteger()
+        answer { request ->
+            when {
+                request.path == ROTATE -> MockResponse().setBody("{}")
+                asked.incrementAndGet() > 1 -> MockResponse().setBody("ok")
+                else -> MockResponse().setResponseCode(401).setBody(NEEDS_ROTATION)
+            }
+        }
+        assertEquals("ok", get("api/user"))
+    }
+
+    @Test
+    fun `a revoked session is unauthorized`() = runBlocking {
+        answer { MockResponse().setResponseCode(401).setBody(REVOKED) }
+        assertThrows<UnauthorizedException> { get("api/user") }
+        assertEquals("nothing to renew", 1, server.requestCount)
+    }
+
+    @Test
+    fun `a refused renewal is unauthorized`() = runBlocking {
+        answer { MockResponse().setResponseCode(401).setBody(if (it.path == ROTATE) REVOKED else NEEDS_ROTATION) }
+        assertThrows<UnauthorizedException> { get("api/user") }
+    }
+
+    @Test
+    fun `a renewal that can't be asked for does not end the session`() = runBlocking {
+        answer { request ->
+            if (request.path == ROTATE) MockResponse().setResponseCode(503) else MockResponse().setResponseCode(401).setBody(NEEDS_ROTATION)
+        }
+        assertThrows<IOException> { get("api/user") }
+
+        answer { request ->
+            if (request.path == ROTATE) {
+                MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+            } else {
+                MockResponse().setResponseCode(401).setBody(NEEDS_ROTATION)
+            }
+        }
+        assertThrows<IOException> { get("api/user") }
+        assertEquals("grafana_session=old", cookies.getCookieHeader(""))
+    }
+
+    @Test
+    fun `a late 401 doesn't erase a newer cookie`() = runBlocking {
+        answer { request ->
+            if (request.getHeader("Cookie") == "grafana_session=newer") {
+                MockResponse().setBody("ok")
+            } else {
+                // The WebView signs in again while this answer is on its way.
+                cookies.setCookie("", "grafana_session=newer; Path=/")
+                MockResponse().setResponseCode(401).setBody(REVOKED).addHeader("Set-Cookie", "grafana_session=; Path=/; Max-Age=0")
+            }
+        }
+        assertEquals("ok", get("api/user"))
+        assertEquals("grafana_session=newer", cookies.getCookieHeader(""))
+    }
+
+    @Test
+    fun `other statuses are returned as they are`() = runBlocking {
+        answer { MockResponse().setResponseCode(403).setBody("no") }
+        session.open(session.request("api/admin").build()).use { assertEquals(403, it.code) }
+    }
+
+    @Test
+    fun `a stream may be quiet for longer than an ordinary answer`() = runBlocking {
+        val http = SessionHttp(cookies, OkHttpClient.Builder().readTimeout(300, TimeUnit.MILLISECONDS).build())
+        session = CookieGrafanaSession(base, session.user, http)
+        answer { MockResponse().setHeader("Content-Type", "text/event-stream").setBody("data: hello\n\n").setBodyDelay(900, TimeUnit.MILLISECONDS) }
+        val stream = session.request("stream").header("Accept", "text/event-stream").build()
+        session.open(stream).use { assertEquals("data: hello\n\n", it.readText()) }
+        assertThrows<IOException> { get("plain") }
+    }
+
+    @Test
+    fun `cancelling while waiting for the answer cancels the call`() = runBlocking {
+        answer { MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE) }
+        val job = launch(Dispatchers.Default) { get("slow") }
+        withContext(Dispatchers.IO) { server.takeRequest(5, TimeUnit.SECONDS) }
+        withTimeout(2.seconds) { job.cancelAndJoin() }
+    }
+
+    @Test
+    fun `cancelling while reading a stream cancels the call`() = runBlocking {
+        answer {
+            MockResponse().setHeader("Content-Type", "text/event-stream").setBody("data: first\n\n" + "x".repeat(200_000))
+                .throttleBody(13, 60, TimeUnit.SECONDS)
+        }
+        val gotFirst = CompletableDeferred<Unit>()
+        val job = launch(Dispatchers.IO) {
+            session.open(session.request("stream").header("Accept", "text/event-stream").build()).use { response ->
+                assertEquals("data: first", response.body.source().readUtf8Line())
+                gotFirst.complete(Unit)
+                response.body.source().readUtf8()
+            }
+        }
+        withTimeout(5.seconds) { gotFirst.await() }
+        delay(100)
+        withTimeout(2.seconds) { job.cancelAndJoin() }
+    }
+
+    private inline fun <reified T : Throwable> assertThrows(block: () -> Unit) {
+        try {
+            block()
+        } catch (e: Throwable) {
+            assertTrue("Expected ${T::class.simpleName} but got $e", e is T)
+            return
+        }
+        fail("Expected ${T::class.simpleName}")
+    }
+}

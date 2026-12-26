@@ -1,0 +1,37 @@
+package io.github.yogevm15.grafana.ui
+
+import java.util.concurrent.TimeUnit
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.RecordedRequest
+
+/** Answers like a small Grafana with one user and two dashboards. */
+class FakeGrafana : Dispatcher() {
+    @Volatile var isSignedIn = true
+    @Volatile var userId = 1
+    @Volatile var starAnswer = 200
+    @Volatile var starredOnServer = false
+    @Volatile var searchDelayMs = 0L
+
+    override fun dispatch(request: RecordedRequest): MockResponse {
+        val path = request.path!!
+        val signedIn = isSignedIn && request.getHeader("Cookie")?.contains("grafana_session=ok") == true
+        return when {
+            path == "/api/health" -> json("""{"database":"ok","version":"13.4.0"}""")
+            path == "/logout" -> MockResponse().setResponseCode(302).addHeader("Location", "/login")
+            !signedIn -> json("""{"message":"Unauthorized"}""").setResponseCode(401)
+            path == "/api/user" -> json("""{"id":$userId,"login":"sam","orgId":1}""")
+            path == "/api/user/orgs" -> json("""[{"orgId":1,"name":"Main","role":"Viewer"}]""")
+            path.startsWith("/api/user/stars") -> json("{}").setResponseCode(starAnswer)
+            path.contains("dash-folder") -> json("""[{"uid":"ops","title":"Ops"}]""")
+            path.contains("dash-db") -> json(
+                """[{"uid":"a","title":"Web servers","folderUid":"ops","isStarred":$starredOnServer},{"uid":"b","title":"Orders"}]""",
+            ).setHeadersDelay(searchDelayMs, TimeUnit.MILLISECONDS)
+            path.contains("alertmanager") -> json("[]")
+            path.contains("grafana-assistant-app") -> json("""{"configured":true,"defaultModel":"m","models":[]}""")
+            else -> MockResponse().setResponseCode(404)
+        }
+    }
+
+    private fun json(body: String) = MockResponse().setBody(body)
+}
