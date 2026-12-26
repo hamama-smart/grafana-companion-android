@@ -7,7 +7,8 @@
 
 Works on any build, also a minified one: it only sees what is on the screen.
 Every step leaves a screenshot in the given folder. A failed step doesn't stop
-the later ones; the exit code says whether everything passed. --start-only is
+the later ones, except when it leaves no way into the app; the exit code says
+whether everything passed. --start-only is
 for old Android versions, whose WebView can't show Grafana's sign-in page.
 """
 import pathlib
@@ -366,6 +367,9 @@ else:
     ]
 for s in STEPS:
     step(s)
+    if results[-1][1] and s in (start, connect, sign_in):
+        step(no_crash)
+        break
 failed = [name for name, error in results if error]
 (shots / "app.log").write_text("\n".join(
     line for line in sh("logcat", "-d").splitlines() if APP in line or "AndroidRuntime" in line or "Assistant" in line))
