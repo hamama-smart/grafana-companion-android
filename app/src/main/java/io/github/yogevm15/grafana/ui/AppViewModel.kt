@@ -1,376 +1,676 @@
 package io.github.yogevm15.grafana.ui
 
+import android.app.Activity
 import android.app.Application
+import android.os.Bundle
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import io.github.yogevm15.grafana.R
+import io.github.yogevm15.grafana.assistant.AssistantLaunch
+import io.github.yogevm15.grafana.assistant.AssistantPageContext
 import io.github.yogevm15.grafana.data.AppPreferences
 import io.github.yogevm15.grafana.data.AssistantStatus
+import io.github.yogevm15.grafana.data.BrowseFilter
+import io.github.yogevm15.grafana.data.BrowseIndex
+import io.github.yogevm15.grafana.data.BrowseResult
+import io.github.yogevm15.grafana.data.BrowseSort
+import io.github.yogevm15.grafana.data.CachedSession
+import io.github.yogevm15.grafana.data.ConnectProblem
 import io.github.yogevm15.grafana.data.DashboardSummary
 import io.github.yogevm15.grafana.data.GrafanaApiClient
 import io.github.yogevm15.grafana.data.GrafanaApiException
-import io.github.yogevm15.grafana.data.GrafanaFolder
-import io.github.yogevm15.grafana.data.GrafanaHealth
 import io.github.yogevm15.grafana.data.GrafanaUser
+import io.github.yogevm15.grafana.data.MemoryCookieStore
+import io.github.yogevm15.grafana.data.ProbeResult
+import io.github.yogevm15.grafana.data.RecentDashboard
+import io.github.yogevm15.grafana.data.ServerProbe
+import io.github.yogevm15.grafana.data.SessionCache
+import io.github.yogevm15.grafana.data.SessionHttp
 import io.github.yogevm15.grafana.data.ThemeMode
 import io.github.yogevm15.grafana.data.UnauthorizedException
 import io.github.yogevm15.grafana.data.WebViewCookieStore
-import io.github.yogevm15.grafana.util.UrlUtils
+import io.github.yogevm15.grafana.ui.nav.BackStack
+import io.github.yogevm15.grafana.ui.nav.Destination
+import io.github.yogevm15.grafana.ui.nav.PageState
+import io.github.yogevm15.grafana.ui.nav.Tab
+import io.github.yogevm15.grafana.util.GrafanaUrls
+import io.github.yogevm15.grafana.web.Downloads
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.HttpUrl
 
-enum class MainTab(val label: String) {
-    HOME("Home"),
-    BROWSE("Browse"),
-    ASSISTANT("Assistant"),
-    SETTINGS("Settings"),
-}
+data class BrowseState(
+    val filter: BrowseFilter = BrowseFilter(),
+    val index: BrowseIndex? = null,
+    val result: BrowseResult? = null,
+)
 
-sealed interface AppScreen {
-    data object Booting : AppScreen
-    data object Connect : AppScreen
-    data object Login : AppScreen
-    data object Main : AppScreen
-    data class Dashboard(
-        val summary: DashboardSummary,
-        val openAssistantOnLoad: Boolean = false,
-    ) : AppScreen
-}
-
-data class AppUiState(
-    val screen: AppScreen = AppScreen.Booting,
-    val selectedTab: MainTab = MainTab.HOME,
-    val serverUrl: String = "",
-    val health: GrafanaHealth? = null,
-    val user: GrafanaUser? = null,
-    val assistantStatus: AssistantStatus = AssistantStatus.Unknown,
-    val dashboards: List<DashboardSummary> = emptyList(),
-    val folders: List<GrafanaFolder> = emptyList(),
-    val recentUids: List<String> = emptyList(),
-    val selectedFolderUid: String? = null,
-    val searchQuery: String = "",
-    val themeMode: ThemeMode = ThemeMode.DARK,
-    val isConnecting: Boolean = false,
-    val isRefreshing: Boolean = false,
-    val errorMessage: String? = null,
-    val statusBanner: String? = null,
-) {
-    val starredDashboards: List<DashboardSummary>
-        get() = dashboards.filter { it.isStarred }
-
-    val recentDashboards: List<DashboardSummary>
-        get() {
-            val byUid = dashboards.associateBy { it.uid }
-            return recentUids.mapNotNull { byUid[it] }
-        }
-
-    val filteredDashboards: List<DashboardSummary>
-        get() {
-            val q = searchQuery.trim().lowercase()
-            return dashboards.filter { d ->
-                val matchesFolder = selectedFolderUid == null || d.folderUid == selectedFolderUid
-                val matchesQuery = q.isEmpty() ||
-                    d.title.lowercase().contains(q) ||
-                    (d.folderTitle?.lowercase()?.contains(q) == true) ||
-                    d.tags.any { it.lowercase().contains(q) }
-                matchesFolder && matchesQuery
-            }
-        }
-}
-
-class AppViewModel(application: Application) : AndroidViewModel(application) {
+@OptIn(ExperimentalCoroutinesApi::class)
+class AppViewModel(
+    application: Application,
+    saved: SavedStateHandle,
+    private val api: GrafanaApiClient,
+) : AndroidViewModel(application) {
     private val prefs = AppPreferences(application)
-    private val cookieStore = WebViewCookieStore()
-    private val api = GrafanaApiClient(cookieStore)
+    private val cache = SessionCache(application.filesDir)
+    private val probe = ServerProbe(api.http)
 
     private val _state = MutableStateFlow(
-        AppUiState(
-            serverUrl = prefs.serverUrl.orEmpty(),
-            themeMode = prefs.themeMode,
-            recentUids = prefs.recentDashboardUids,
-        )
+        AppState(themeMode = prefs.themeMode, wallpaperColors = prefs.wallpaperColors),
     )
-    val state: StateFlow<AppUiState> = _state.asStateFlow()
+    val state: StateFlow<AppState> = _state.asStateFlow()
+
+    private val restored = saved.get<Bundle>(SAVED_KEY)
+    private val _backStack = MutableStateFlow(BackStack.fromJson(restored?.getString("back_stack")))
+    val backStack: StateFlow<BackStack> = _backStack.asStateFlow()
+
+    private val noticeChannel = Channel<Notice>(Channel.BUFFERED)
+    val notices: Flow<Notice> = noticeChannel.receiveAsFlow()
+
+    private val _assistantLaunch = MutableStateFlow<AssistantLaunch?>(null)
+    val assistantLaunch: StateFlow<AssistantLaunch?> = _assistantLaunch.asStateFlow()
+
+    /** The search box in Browse. */
+    val searchText = TextFieldState(restored?.getString("search").orEmpty())
+    private val filter = MutableStateFlow(BrowseFilter(folderUid = restored?.getString("folder"), sort = prefs.browseSort))
+
+    val browse: StateFlow<BrowseState> = run {
+        val index = _state.map { it.library }.distinctUntilChanged { a, b -> a === b }.map { it?.let(::BrowseIndex) }
+        val query = snapshotFlow { searchText.text.toString() }
+        val recents = _state.map { it.recents }.distinctUntilChanged()
+        combine(index, query, filter, recents) { currentIndex, text, currentFilter, opened ->
+            val full = currentFilter.copy(query = text)
+            BrowseState(full, currentIndex, currentIndex?.browse(full, opened))
+        }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BrowseState())
+    }
+
+    /** Changes with every sign-in, sign-out and server change, so that late answers can be told apart. */
+    private var epoch = 0
+    private var refreshJob: Job? = null
+    private var sessionJob: Job? = null
+    private var lastRefresh = 0L
+    private var pendingLink: String? = null
+
+    /** Stars set here that a list loaded at the same time may not have yet. */
+    private val starChanges = mutableMapOf<String, StarChange>()
+    private val starRequests = Mutex()
+
+    private class StarChange(val starred: Boolean, var isSaved: Boolean = false)
 
     init {
-        bootstrap()
+        saved.setSavedStateProvider(SAVED_KEY) {
+            Bundle().apply {
+                putString("back_stack", _backStack.value.toJson())
+                putString("search", searchText.text.toString())
+                putString("folder", filter.value.folderUid)
+            }
+        }
+        start()
     }
 
-    private fun bootstrap() {
-        val saved = prefs.serverUrl
-        if (saved.isNullOrBlank()) {
-            _state.update { it.copy(screen = AppScreen.Connect) }
+    // Session
+
+    private fun start() {
+        val urls = prefs.serverUrl?.let(GrafanaUrls::of)
+        if (urls == null) {
+            _state.update { it.copy(phase = Phase.CONNECT) }
             return
         }
-        viewModelScope.launch {
-            _state.update { it.copy(serverUrl = saved, isConnecting = true, errorMessage = null) }
-            try {
-                val health = api.health(saved)
-                val user = api.currentUser(saved)
+        _state.update { it.copy(urls = urls) }
+        sessionJob = viewModelScope.launch {
+            val cached = cache.read()?.takeIf { it.serverUrl == urls.base.toString() }
+            if (cached != null) {
                 _state.update {
                     it.copy(
-                        health = health,
-                        user = user,
-                        screen = AppScreen.Main,
-                        isConnecting = false,
+                        phase = Phase.READY,
+                        version = cached.version,
+                        session = api.session(urls.base, cached.user),
+                        library = cached.library,
+                        recents = cached.recents,
+                        assistant = cached.assistant,
                     )
                 }
-                refreshContent()
-            } catch (_: UnauthorizedException) {
-                _state.update { it.copy(screen = AppScreen.Login, isConnecting = false) }
-            } catch (e: Exception) {
-                _state.update {
-                    it.copy(
-                        screen = AppScreen.Connect,
-                        isConnecting = false,
-                        errorMessage = e.message ?: "Could not reach Grafana server.",
-                    )
-                }
-            }
-        }
-    }
-
-    fun connectToServer(rawUrl: String) {
-        val normalized = UrlUtils.normalizeServerUrl(rawUrl).getOrElse { err ->
-            _state.update { it.copy(errorMessage = err.message) }
-            return
-        }
-        viewModelScope.launch {
-            _state.update { it.copy(isConnecting = true, errorMessage = null) }
-            try {
-                val health = api.health(normalized)
-                if (health.database.lowercase() != "ok") {
-                    _state.update {
-                        it.copy(
-                            isConnecting = false,
-                            errorMessage = "Grafana database reported '${health.database}'.",
-                        )
-                    }
-                    return@launch
-                }
-                val previous = prefs.serverUrl
-                if (previous != null && previous != normalized) {
-                    cookieStore.clearAll()
-                    prefs.clearSessionState()
-                }
-                prefs.serverUrl = normalized
-                _state.update {
-                    it.copy(
-                        serverUrl = normalized,
-                        health = health,
-                        user = null,
-                        dashboards = emptyList(),
-                        folders = emptyList(),
-                        recentUids = prefs.recentDashboardUids,
-                        assistantStatus = AssistantStatus.Unknown,
-                        isConnecting = false,
-                    )
-                }
-                val existingUser = runCatching { api.currentUser(normalized) }.getOrNull()
-                if (existingUser != null) {
-                    _state.update { it.copy(user = existingUser, screen = AppScreen.Main) }
-                    refreshContent()
-                } else {
-                    _state.update { it.copy(screen = AppScreen.Login) }
-                }
-            } catch (e: Exception) {
-                _state.update {
-                    it.copy(
-                        isConnecting = false,
-                        errorMessage = e.message ?: "Could not reach Grafana server.",
-                    )
-                }
-            }
-        }
-    }
-
-    fun onSessionExpired() {
-        _state.update {
-            it.copy(
-                user = null,
-                screen = AppScreen.Login,
-                statusBanner = "Session expired. Please sign in again.",
-            )
-        }
-    }
-
-    fun checkLoginComplete() {
-        val server = _state.value.serverUrl
-        if (server.isBlank() || _state.value.isConnecting) return
-        viewModelScope.launch {
-            _state.update { it.copy(isConnecting = true, errorMessage = null) }
-            try {
-                val user = api.currentUser(server)
-                _state.update {
-                    it.copy(
-                        user = user,
-                        screen = AppScreen.Main,
-                        selectedTab = MainTab.HOME,
-                        isConnecting = false,
-                        statusBanner = null,
-                    )
-                }
-                refreshContent()
-            } catch (_: UnauthorizedException) {
-                _state.update { it.copy(isConnecting = false) }
-            } catch (e: Exception) {
-                _state.update {
-                    it.copy(
-                        isConnecting = false,
-                        errorMessage = e.message ?: "Unable to verify session.",
-                    )
-                }
-            }
-        }
-    }
-
-    fun refreshContent() {
-        val server = _state.value.serverUrl
-        if (server.isBlank()) return
-        viewModelScope.launch {
-            _state.update { it.copy(isRefreshing = true, statusBanner = null, assistantStatus = AssistantStatus.Checking) }
-            try {
-                val dashboards = api.dashboards(server)
-                val folders = runCatching { api.folders(server) }.getOrDefault(emptyList())
-                val assistant = api.probeAssistant(server)
-                _state.update { state ->
-                    val currentScreen = state.screen
-                    val updatedScreen = if (currentScreen is AppScreen.Dashboard) {
-                        val match = dashboards.find { it.uid == currentScreen.summary.uid }
-                        if (match != null) currentScreen.copy(summary = match) else currentScreen
-                    } else {
-                        currentScreen
-                    }
-                    state.copy(
-                        dashboards = dashboards,
-                        folders = folders,
-                        assistantStatus = assistant,
-                        screen = updatedScreen,
-                        isRefreshing = false,
-                    )
-                }
-            } catch (_: UnauthorizedException) {
-                _state.update {
-                    it.copy(
-                        isRefreshing = false,
-                        user = null,
-                        screen = AppScreen.Login,
-                        statusBanner = "Session expired. Please sign in again.",
-                    )
-                }
-            } catch (e: GrafanaApiException) {
-                _state.update {
-                    it.copy(
-                        isRefreshing = false,
-                        statusBanner = e.message ?: "Failed to refresh dashboards.",
-                    )
-                }
-            } catch (e: Exception) {
-                _state.update {
-                    it.copy(
-                        isRefreshing = false,
-                        statusBanner = e.message ?: "Failed to refresh dashboards.",
-                    )
-                }
-            }
-        }
-    }
-
-    fun toggleStar(dashboard: DashboardSummary) {
-        val server = _state.value.serverUrl
-        if (server.isBlank()) return
-        val next = !dashboard.isStarred
-        updateStarLocally(dashboard.uid, next)
-        viewModelScope.launch {
-            try {
-                api.setStarred(server, dashboard.uid, next)
-            } catch (_: UnauthorizedException) {
-                updateStarLocally(dashboard.uid, dashboard.isStarred)
-                _state.update { it.copy(screen = AppScreen.Login, statusBanner = "Session expired.") }
-            } catch (e: Exception) {
-                updateStarLocally(dashboard.uid, dashboard.isStarred)
-                _state.update { it.copy(statusBanner = e.message ?: "Failed to update star.") }
-            }
-        }
-    }
-
-    private fun updateStarLocally(uid: String, starred: Boolean) {
-        _state.update { state ->
-            val updatedList = state.dashboards.map {
-                if (it.uid == uid) it.copy(isStarred = starred) else it
-            }
-            val updatedScreen = if (state.screen is AppScreen.Dashboard && state.screen.summary.uid == uid) {
-                state.screen.copy(summary = state.screen.summary.copy(isStarred = starred))
+                openPendingLink()
+                refresh(byUser = false)
             } else {
-                state.screen
+                checkSession(urls.base)
             }
-            state.copy(dashboards = updatedList, screen = updatedScreen)
         }
     }
 
-    fun openDashboard(summary: DashboardSummary, openAssistant: Boolean = false) {
-        prefs.recordRecentDashboard(summary.uid)
+    /** Finds out whether the saved server still knows this user. */
+    private suspend fun checkSession(base: HttpUrl) {
+        try {
+            signedIn(base, api.currentUser(base))
+        } catch (_: UnauthorizedException) {
+            _state.update { it.copy(phase = Phase.LOGIN, login = LoginState()) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _state.update { it.copy(phase = Phase.UNREACHABLE, refreshProblem = problemOf(e, base)) }
+        }
+    }
+
+    private fun problemOf(e: Exception, base: HttpUrl): RefreshProblem = when {
+        e is IOException -> RefreshProblem.Offline(ServerProbe.problemOf(e, base.host))
+        e is GrafanaApiException && e.statusCode in 502..504 ->
+            RefreshProblem.Offline(ConnectProblem.ServerError(base.host, e.statusCode))
+        else -> RefreshProblem.Refused(e.message.orEmpty())
+    }
+
+    fun retryStart() {
+        val base = _state.value.urls?.base ?: return
+        sessionJob?.cancel()
+        _state.update { it.copy(phase = Phase.STARTING, refreshProblem = null) }
+        sessionJob = viewModelScope.launch { checkSession(base) }
+    }
+
+    private suspend fun signedIn(base: HttpUrl, user: GrafanaUser) {
+        val before = _state.value.user
+        if (before != null && (before.id != user.id || before.orgId != user.orgId)) forgetUser()
+        epoch++
         _state.update {
             it.copy(
-                recentUids = prefs.recentDashboardUids,
-                screen = AppScreen.Dashboard(summary = summary, openAssistantOnLoad = openAssistant),
+                phase = Phase.READY,
+                session = api.session(base, user),
+                login = LoginState(),
+                connect = ConnectState(),
+                refreshProblem = null,
+            )
+        }
+        saveCache()
+        openPendingLink()
+        refresh(byUser = false)
+    }
+
+    /** Drops everything that belongs to the user, but not the server. */
+    private suspend fun forgetUser() {
+        epoch++
+        refreshJob?.cancel()
+        _backStack.value = BackStack()
+        _assistantLaunch.value = null
+        searchText.clearText()
+        filter.update { BrowseFilter(sort = it.sort) }
+        lastRefresh = 0
+        starChanges.clear()
+        _state.update {
+            it.copy(
+                session = null, library = null, recents = emptyList(), alerts = null,
+                assistant = AssistantStatus.Unknown, isCheckingAssistant = false, isRefreshing = false, refreshProblem = null,
+            )
+        }
+        withContext(NonCancellable) { cache.clear() }
+    }
+
+    fun openConnect() {
+        _state.update { state ->
+            state.copy(
+                phase = Phase.CONNECT,
+                connect = ConnectState(returnTo = state.phase.takeIf { state.urls != null && it != Phase.CONNECT }),
             )
         }
     }
 
-    fun closeDashboard() {
-        _state.update { it.copy(screen = AppScreen.Main) }
+    fun cancelConnect() {
+        val connect = _state.value.connect
+        if (connect.isConnecting) {
+            sessionJob?.cancel()
+            _state.update { it.copy(connect = connect.copy(isConnecting = false)) }
+            return
+        }
+        val target = connect.returnTo ?: return
+        sessionJob?.cancel()
+        _state.update { it.copy(phase = target, connect = ConnectState()) }
     }
 
-    fun selectTab(tab: MainTab) {
-        _state.update { it.copy(selectedTab = tab, screen = AppScreen.Main) }
+    fun connect(input: String) {
+        sessionJob?.cancel()
+        _state.update { it.copy(connect = it.connect.copy(isConnecting = true, problem = null)) }
+        sessionJob = viewModelScope.launch {
+            when (val result = probe.find(input)) {
+                is ProbeResult.Failed ->
+                    _state.update { it.copy(connect = it.connect.copy(isConnecting = false, problem = result.problem)) }
+                is ProbeResult.Found -> {
+                    useServer(result.baseUrl, result.health.version)
+                    checkSession(result.baseUrl)
+                    _state.update { it.copy(connect = ConnectState()) }
+                }
+            }
+        }
     }
 
-    fun setSearchQuery(query: String) {
-        _state.update { it.copy(searchQuery = query) }
+    /** Goes to the sign-in page of whatever guards the server. */
+    fun connectThrough(baseUrl: HttpUrl) {
+        sessionJob?.cancel()
+        sessionJob = viewModelScope.launch {
+            useServer(baseUrl, version = "")
+            _state.update { it.copy(phase = Phase.LOGIN, login = LoginState(), connect = ConnectState()) }
+        }
     }
 
-    fun selectFolder(folderUid: String?) {
-        _state.update { it.copy(selectedFolderUid = folderUid) }
+    private suspend fun useServer(base: HttpUrl, version: String) {
+        val saved = base.toString().trimEnd('/')
+        if (prefs.serverUrl != saved) {
+            forgetUser()
+            api.http.cookies.clearAll()
+            prefs.serverUrl = saved
+            // There is nothing left to go back to.
+            _state.update { it.copy(connect = it.connect.copy(returnTo = null)) }
+        }
+        _state.update { it.copy(urls = GrafanaUrls(base), version = version) }
     }
+
+    /** Called when the sign-in page seems done ([byUser] false), or when the user says so. */
+    fun checkLogin(byUser: Boolean) {
+        val base = _state.value.urls?.base ?: return
+        if (_state.value.phase != Phase.LOGIN || _state.value.login.isChecking) return
+        _state.update { it.copy(login = it.login.copy(isChecking = true, reason = it.login.reason.takeIf { byUser.not() })) }
+        sessionJob?.cancel()
+        sessionJob = viewModelScope.launch {
+            val reason = try {
+                signedIn(base, api.currentUser(base))
+                return@launch
+            } catch (_: UnauthorizedException) {
+                if (byUser) LoginState.Reason.NOT_SIGNED_IN_YET else null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                LoginState.Reason.UNREACHABLE
+            }
+            _state.update { it.copy(login = LoginState(reason = reason ?: it.login.reason)) }
+        }
+    }
+
+    /** Shows the sign-in page. The open screens stay as they are and come back afterwards. */
+    fun onSessionExpired() {
+        if (_state.value.phase != Phase.READY) return
+        epoch++
+        refreshJob?.cancel()
+        _state.update {
+            it.copy(
+                phase = Phase.LOGIN,
+                isRefreshing = false,
+                isCheckingAssistant = false,
+                login = LoginState(reason = LoginState.Reason.SESSION_EXPIRED),
+            )
+        }
+    }
+
+    fun signOut(clearWebData: suspend () -> Unit) {
+        val base = _state.value.urls?.base ?: return
+        val cookieHeader = api.http.cookies.getCookieHeader(base.toString())
+        sessionJob?.cancel()
+        sessionJob = viewModelScope.launch {
+            forgetUser()
+            api.http.cookies.clearAll()
+            clearWebData()
+            _state.update { it.copy(phase = Phase.LOGIN, login = LoginState()) }
+        }
+        if (cookieHeader == null) return
+        // With its own copy of the cookies, so it can't disturb the next sign-in.
+        val oldSession = GrafanaApiClient(api.http.withCookies(MemoryCookieStore(cookieHeader)))
+        viewModelScope.launch {
+            val ended = withTimeoutOrNull(SIGN_OUT_TIMEOUT_MS) {
+                try {
+                    oldSession.logout(base)
+                    true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            if (ended != true) {
+                _state.update {
+                    if (it.phase == Phase.LOGIN && it.login.reason == null) {
+                        it.copy(login = it.login.copy(reason = LoginState.Reason.SIGN_OUT_INCOMPLETE))
+                    } else {
+                        it
+                    }
+                }
+            }
+        }
+    }
+
+    // Content
+
+    fun refresh(byUser: Boolean = true) {
+        val state = _state.value
+        val base = state.urls?.base ?: return
+        if (state.phase != Phase.READY) return
+        if (refreshJob?.isActive == true) {
+            if (byUser) _state.update { it.copy(isRefreshing = true) }
+            return
+        }
+        val started = epoch
+        fun apply(change: (AppState) -> AppState) {
+            if (epoch == started) _state.update(change)
+        }
+        _state.update { it.copy(isRefreshing = byUser, isCheckingAssistant = true) }
+        refreshJob = viewModelScope.launch {
+            try {
+                coroutineScope {
+                    launch {
+                        val user = api.currentUser(base)
+                        apply { if (it.user == user) it else it.copy(session = api.session(base, user)) }
+                    }
+                    launch {
+                        val included = starChanges.filterValues { it.isSaved }
+                        val library = api.library(base)
+                        if (epoch == started) {
+                            included.forEach { (uid, change) -> starChanges.remove(uid, change) }
+                            val current = starChanges.entries.fold(library) { list, (uid, change) -> list.withStar(uid, change.starred) }
+                            apply { it.copy(library = current) }
+                        }
+                    }
+                    launch {
+                        val alerts = quietly { api.firingAlerts(base) }
+                        apply { it.copy(alerts = alerts) }
+                    }
+                    launch {
+                        val status = quietly { api.probeAssistant(base) }
+                        apply { it.copy(assistant = keepKnown(it.assistant, status), isCheckingAssistant = false) }
+                    }
+                    launch {
+                        quietly { api.health(base) }?.let { health -> apply { it.copy(version = health.version) } }
+                    }
+                }
+                if (epoch == started) lastRefresh = System.currentTimeMillis()
+                apply { it.copy(refreshProblem = null) }
+                viewModelScope.launch { saveCache() }
+            } catch (_: UnauthorizedException) {
+                if (epoch == started) onSessionExpired()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                apply { it.copy(refreshProblem = problemOf(e, base)) }
+                if (byUser && epoch == started && _state.value.library != null) {
+                    notify(Notice(R.string.notice_refresh_failed, action = Notice.Action(R.string.action_retry) { refresh() }))
+                }
+            }
+            apply { it.copy(isRefreshing = false, isCheckingAssistant = false) }
+        }
+    }
+
+    /** A part of the refresh that may fail on its own without hiding the rest. */
+    private suspend fun <T> quietly(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: UnauthorizedException) {
+        throw e
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun keepKnown(known: AssistantStatus, now: AssistantStatus?): AssistantStatus = when {
+        now != null && now != AssistantStatus.Unreachable -> now
+        known is AssistantStatus.Available -> known
+        else -> AssistantStatus.Unreachable
+    }
+
+    /** Runs while the app is in front: reloads what is old, and keeps trying while Grafana can't be reached. */
+    suspend fun keepFresh() {
+        while (true) {
+            val state = _state.value
+            when {
+                state.phase == Phase.UNREACHABLE -> state.urls?.base?.let { checkSession(it) }
+                state.phase != Phase.READY -> Unit
+                state.refreshProblem != null -> refresh(byUser = false)
+                System.currentTimeMillis() - lastRefresh > STALE_MS -> refresh(byUser = false)
+                else -> refreshAlerts()
+            }
+            delay(if (_state.value.refreshProblem != null) OFFLINE_RETRY_MS else ALERTS_EVERY_MS)
+        }
+    }
+
+    /** The phone has a connection again. */
+    fun onNetworkAvailable() {
+        when {
+            _state.value.phase == Phase.UNREACHABLE -> retryStart()
+            _state.value.refreshProblem != null -> refresh(byUser = false)
+        }
+    }
+
+    private suspend fun refreshAlerts() {
+        val base = _state.value.urls?.base ?: return
+        if (_state.value.alerts == null) return
+        val started = epoch
+        try {
+            val alerts = api.firingAlerts(base)
+            if (epoch == started) _state.update { it.copy(alerts = alerts) }
+        } catch (_: UnauthorizedException) {
+            if (epoch == started) onSessionExpired()
+        } catch (_: GrafanaApiException) {
+        } catch (_: IOException) {
+        }
+    }
+
+    fun toggleStar(uid: String) {
+        val dashboard = _state.value.library?.dashboards?.firstOrNull { it.uid == uid } ?: return
+        setStar(dashboard, !dashboard.isStarred)
+    }
+
+    private fun setStar(dashboard: DashboardSummary, starred: Boolean) {
+        val base = _state.value.urls?.base ?: return
+        val started = epoch
+        val change = StarChange(starred)
+        starChanges[dashboard.uid] = change
+        fun isLatest() = epoch == started && starChanges[dashboard.uid] === change
+        fun show(value: Boolean) = _state.update { it.copy(library = it.library?.withStar(dashboard.uid, value)) }
+        fun undo() {
+            if (!isLatest()) return
+            starChanges.remove(dashboard.uid)
+            show(!starred)
+        }
+        show(starred)
+        viewModelScope.launch {
+            try {
+                // In the order of the taps, so that the last one counts.
+                starRequests.withLock { if (epoch == started) api.setStarred(base, dashboard.uid, starred) }
+                change.isSaved = true
+                if (isLatest()) saveCache()
+            } catch (_: UnauthorizedException) {
+                undo()
+                if (epoch == started) onSessionExpired()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (!isLatest()) return@launch
+                undo()
+                notify(
+                    Notice(
+                        if (starred) R.string.notice_star_failed else R.string.notice_unstar_failed,
+                        listOf(dashboard.title),
+                        Notice.Action(R.string.action_retry) { setStar(dashboard, starred) },
+                    ),
+                )
+            }
+        }
+    }
+
+    private suspend fun saveCache() {
+        val state = _state.value
+        val urls = state.urls ?: return
+        val user = state.user ?: return
+        cache.write(CachedSession(urls.base.toString(), user, state.version, state.library, state.recents, state.assistant))
+    }
+
+    // Browse
+
+    fun openFolder(uid: String?) = filter.update { it.copy(folderUid = uid) }
+
+    fun setTags(tags: Set<String>) = filter.update { it.copy(tags = tags) }
+
+    fun setStarredOnly(value: Boolean) = filter.update { it.copy(starredOnly = value) }
+
+    fun setSort(sort: BrowseSort) {
+        prefs.browseSort = sort
+        filter.update { it.copy(sort = sort) }
+    }
+
+    fun clearFilters() {
+        searchText.clearText()
+        filter.update { it.copy(tags = emptySet(), starredOnly = false) }
+    }
+
+    fun browseStarred() {
+        clearFilters()
+        filter.update { it.copy(folderUid = null, starredOnly = true) }
+        selectTab(Tab.BROWSE)
+    }
+
+    // Navigation
+
+    fun selectTab(tab: Tab) = _backStack.update { it.selectTab(tab) }
+
+    fun back() = _backStack.update { it.back() }
+
+    fun openDashboard(uid: String, title: String?) = openPage(GrafanaUrls.dashboardPath(uid), title)
+
+    /** Opens any Grafana page inside the app, given as a path or as a full link. */
+    fun openPage(pathOrUrl: String, title: String? = null) {
+        val urls = _state.value.urls ?: return
+        val path = urls.resolve(pathOrUrl)?.let { urls.pathOf(it.toString()) } ?: return
+        if (path.substringBefore('?').trimEnd('/').let { it == "logout" || it == "login" }) return
+        val uid = GrafanaUrls.dashboardUidOfPath(path)
+        _backStack.update { it.openPage(path, title ?: uid?.let(::titleOf)) }
+        if (uid != null) recordRecent(uid, title)
+    }
+
+    /** The page [id] moved to [url], for example through a link or a new time range. */
+    fun onPageMoved(id: Long, url: String, webTitle: String?) {
+        val urls = _state.value.urls ?: return
+        val path = urls.pathOf(urls.shareUrl(url)) ?: return
+        if (urls.isLoginPage(url)) return
+        val before = _backStack.value.pages[id] ?: return
+        val uid = GrafanaUrls.dashboardUidOfPath(path)
+        val moved = uid != GrafanaUrls.dashboardUidOfPath(before.path)
+        val title = uid?.let(::titleOf) ?: webTitle?.let(::cleanTitle) ?: before.title.takeIf { !moved }
+        _backStack.update { it.updatePage(id, PageState(path, title)) }
+        if (uid != null && (moved || title != before.title)) recordRecent(uid, title)
+    }
+
+    private fun titleOf(uid: String) = _state.value.library?.dashboards?.firstOrNull { it.uid == uid }?.title
+
+    private fun recordRecent(uid: String, title: String?) {
+        val known = _state.value.library?.dashboards?.firstOrNull { it.uid == uid }
+        val name = known?.title ?: title ?: return
+        val recent = RecentDashboard(uid, name, known?.folderTitle, System.currentTimeMillis())
+        _state.update { state -> state.copy(recents = (listOf(recent) + state.recents.filterNot { it.uid == uid }).take(MAX_RECENTS)) }
+        viewModelScope.launch { saveCache() }
+    }
+
+    /** Opens a link from outside the app, after sign-in when needed. */
+    fun openLink(link: String) {
+        if (_state.value.phase != Phase.READY) {
+            pendingLink = link
+            return
+        }
+        val urls = _state.value.urls ?: return
+        if (urls.resolve(link) != null) openPage(link) else notify(Notice(R.string.notice_other_server))
+    }
+
+    /** Text shared from another app, with a link somewhere in it. */
+    fun openSharedText(text: String) {
+        val link = GrafanaUrls.findLink(text)
+        if (link != null) openLink(link) else notify(Notice(R.string.notice_no_link))
+    }
+
+    private fun openPendingLink() {
+        pendingLink?.let {
+            pendingLink = null
+            openLink(it)
+        }
+    }
+
+    // Assistant
+
+    fun askAssistant(
+        context: AssistantPageContext? = null,
+        prompt: String? = null,
+        autoSend: Boolean = false,
+        newConversation: Boolean = false,
+    ) {
+        if (context != null || prompt != null) {
+            _assistantLaunch.value = AssistantLaunch(System.nanoTime(), context, prompt, autoSend, newConversation)
+        }
+        _backStack.update { it.openAssistant() }
+    }
+
+    fun onAssistantLaunchHandled() {
+        _assistantLaunch.value = null
+    }
+
+    fun openWebAssistant() = _backStack.update { it.openWebAssistant() }
+
+    // Settings
 
     fun setThemeMode(mode: ThemeMode) {
         prefs.themeMode = mode
         _state.update { it.copy(themeMode = mode) }
     }
 
-    fun openServerConnect() {
-        _state.update { it.copy(screen = AppScreen.Connect, errorMessage = null) }
+    fun setWallpaperColors(value: Boolean) {
+        prefs.wallpaperColors = value
+        _state.update { it.copy(wallpaperColors = value) }
     }
 
-    fun clearBanner() {
-        _state.update { it.copy(statusBanner = null, errorMessage = null) }
+    fun createDownloads(activity: Activity) = Downloads(activity, viewModelScope, api.http, ::notify)
+
+    fun notify(notice: Notice) {
+        noticeChannel.trySend(notice)
     }
 
-    fun signOut() {
-        val server = _state.value.serverUrl
-        viewModelScope.launch {
-            if (server.isNotBlank()) {
-                api.logout(server)
-            } else {
-                cookieStore.clearAll()
-            }
-            prefs.clearSessionState()
-            _state.update {
-                it.copy(
-                    user = null,
-                    dashboards = emptyList(),
-                    folders = emptyList(),
-                    recentUids = emptyList(),
-                    selectedFolderUid = null,
-                    searchQuery = "",
-                    assistantStatus = AssistantStatus.Unknown,
-                    screen = if (server.isNotBlank()) AppScreen.Login else AppScreen.Connect,
-                    selectedTab = MainTab.HOME,
-                    statusBanner = null,
-                )
+    companion object {
+        private const val SAVED_KEY = "app"
+        private const val SIGN_OUT_TIMEOUT_MS = 6_000L
+        private const val STALE_MS = 5 * 60_000L
+        private const val OFFLINE_RETRY_MS = 15_000L
+        private const val ALERTS_EVERY_MS = 60_000L
+        private const val MAX_RECENTS = 12
+
+        /** "Web servers - Production - Dashboards - Grafana" to "Web servers". */
+        internal fun cleanTitle(webTitle: String): String? = webTitle
+            .removeSuffix(" - Grafana").substringBefore(" - Dashboards")
+            .takeIf { it.isNotBlank() && it != "Grafana" && !it.startsWith("http") && !it.contains("?") }
+            ?.trim()
+
+        val Factory = viewModelFactory {
+            initializer {
+                AppViewModel(this[APPLICATION_KEY]!!, createSavedStateHandle(), GrafanaApiClient(SessionHttp(WebViewCookieStore())))
             }
         }
     }

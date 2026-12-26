@@ -13,6 +13,7 @@ data class GrafanaUser(
     val email: String,
     val role: String,
     val isGrafanaAdmin: Boolean,
+    val orgName: String = "",
 ) {
     val displayName: String get() = name.ifBlank { login }
 }
@@ -20,6 +21,7 @@ data class GrafanaUser(
 data class GrafanaFolder(
     val uid: String,
     val title: String,
+    val parentUid: String? = null,
 )
 
 data class DashboardSummary(
@@ -32,24 +34,53 @@ data class DashboardSummary(
     val isStarred: Boolean,
 )
 
+/** All dashboards and folders the user can see. */
+data class Library(
+    val dashboards: List<DashboardSummary>,
+    val folders: List<GrafanaFolder>,
+) {
+    private val foldersByUid by lazy { folders.associateBy { it.uid } }
+
+    fun folder(uid: String): GrafanaFolder? = foldersByUid[uid]
+
+    fun withStar(uid: String, starred: Boolean) =
+        copy(dashboards = dashboards.map { if (it.uid == uid) it.copy(isStarred = starred) else it })
+}
+
+/** Kept with its title so that it shows even when the dashboard isn't in the list. */
+data class RecentDashboard(
+    val uid: String,
+    val title: String,
+    val folderTitle: String?,
+    val openedAt: Long,
+)
+
+/** One alert rule that is firing now, with all its instances. */
+data class FiringAlert(
+    val name: String,
+    val summary: String?,
+    val severity: String?,
+    val folder: String?,
+    val count: Int,
+    val since: Long?,
+    /** The page to open for it, below the server's base URL. */
+    val path: String?,
+)
+
 sealed interface AssistantStatus {
     data object Unknown : AssistantStatus
-    data object Checking : AssistantStatus
     data class Available(
         val configured: Boolean,
         val defaultModel: String,
         val modelCount: Int,
     ) : AssistantStatus
     data object NotInstalled : AssistantStatus
-    data class Error(val message: String) : AssistantStatus
+    data object Unreachable : AssistantStatus
 }
 
-enum class ThemeMode(val label: String) {
-    SYSTEM("System"),
-    DARK("Dark"),
-    LIGHT("Light"),
-}
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 open class GrafanaApiException(message: String, val statusCode: Int = 0) : Exception(message)
+
 class UnauthorizedException(message: String = "Session expired. Please sign in again.") :
     GrafanaApiException(message, 401)

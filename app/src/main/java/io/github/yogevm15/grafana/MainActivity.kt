@@ -1,164 +1,92 @@
 package io.github.yogevm15.grafana
 
+import android.app.UiModeManager
+import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Dashboard
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.activity.viewModels
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.core.graphics.drawable.toDrawable
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
-import io.github.yogevm15.grafana.ui.AppScreen
+import io.github.yogevm15.grafana.data.ThemeMode
 import io.github.yogevm15.grafana.ui.AppViewModel
-import io.github.yogevm15.grafana.ui.MainTab
-import io.github.yogevm15.grafana.ui.screens.AssistantScreen
-import io.github.yogevm15.grafana.ui.screens.BrowseScreen
-import io.github.yogevm15.grafana.ui.screens.ConnectScreen
-import io.github.yogevm15.grafana.ui.screens.DashboardScreen
-import io.github.yogevm15.grafana.ui.screens.HomeScreen
-import io.github.yogevm15.grafana.ui.screens.LoginScreen
-import io.github.yogevm15.grafana.ui.screens.SettingsScreen
-import io.github.yogevm15.grafana.ui.theme.GrafanaCompanionTheme
-import io.github.yogevm15.grafana.ui.theme.shouldUseDarkTheme
+import io.github.yogevm15.grafana.ui.GrafanaCompanionApp
+import io.github.yogevm15.grafana.ui.Phase
+import io.github.yogevm15.grafana.ui.theme.isDarkTheme
+import io.github.yogevm15.grafana.util.GrafanaUrls
 
 class MainActivity : ComponentActivity() {
+    private val viewModel: AppViewModel by viewModels { AppViewModel.Factory }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        val started = SystemClock.uptimeMillis()
+        splash.setKeepOnScreenCondition {
+            viewModel.state.value.phase == Phase.STARTING && SystemClock.uptimeMillis() - started < MAX_SPLASH_MS
+        }
+        val isDark = when (viewModel.state.value.themeMode) {
+            ThemeMode.SYSTEM -> resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+            ThemeMode.DARK -> true
+            ThemeMode.LIGHT -> false
+        }
+        setUpSystemBars(isDark)
+        if (savedInstanceState == null) handle(intent)
         setContent {
-            GrafanaCompanionApp()
+            val state by viewModel.state.collectAsStateWithLifecycle()
+            val dark = isDarkTheme(state.themeMode)
+            LaunchedEffect(dark) { setUpSystemBars(dark) }
+            LaunchedEffect(state.themeMode) { applyNightMode(state.themeMode) }
+            GrafanaCompanionApp(viewModel, state, dark)
         }
     }
-}
 
-@Composable
-private fun GrafanaCompanionApp(vm: AppViewModel = viewModel()) {
-    val state by vm.state.collectAsStateWithLifecycle()
-    val darkTheme = shouldUseDarkTheme(state.themeMode)
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handle(intent)
+    }
 
-    GrafanaCompanionTheme(darkTheme = darkTheme) {
-        when (val screen = state.screen) {
-            AppScreen.Booting -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
+    private fun handle(intent: Intent) {
+        when (intent.action) {
+            Shortcuts.ACTION_ASSISTANT -> viewModel.askAssistant()
+            Shortcuts.ACTION_DASHBOARD -> intent.getStringExtra(Shortcuts.EXTRA_UID)?.let {
+                viewModel.openLink(GrafanaUrls.dashboardPath(it))
             }
-
-            AppScreen.Connect -> {
-                ConnectScreen(
-                    initialUrl = state.serverUrl,
-                    isConnecting = state.isConnecting,
-                    errorMessage = state.errorMessage,
-                    onConnect = vm::connectToServer,
-                )
-            }
-
-            AppScreen.Login -> {
-                LoginScreen(
-                    serverUrl = state.serverUrl,
-                    darkTheme = darkTheme,
-                    errorMessage = state.errorMessage ?: state.statusBanner,
-                    onChangeServer = vm::openServerConnect,
-                    onLoginCandidate = vm::checkLoginComplete,
-                )
-            }
-
-            is AppScreen.Dashboard -> {
-                DashboardScreen(
-                    serverUrl = state.serverUrl,
-                    orgId = state.user?.orgId,
-                    dashboard = screen.summary,
-                    darkTheme = darkTheme,
-                    assistantStatus = state.assistantStatus,
-                    openAssistantOnLoad = screen.openAssistantOnLoad,
-                    onBack = vm::closeDashboard,
-                    onToggleStar = { vm.toggleStar(screen.summary) },
-                    onOpenAssistantTab = { vm.selectTab(MainTab.ASSISTANT) },
-                    onSessionExpired = vm::onSessionExpired,
-                )
-            }
-
-            AppScreen.Main -> {
-                Scaffold(
-                    contentWindowInsets = WindowInsets(0),
-                    bottomBar = {
-                        NavigationBar {
-                            MainTab.entries.forEach { tab ->
-                                val icon = when (tab) {
-                                    MainTab.HOME -> Icons.Outlined.Home
-                                    MainTab.BROWSE -> Icons.Outlined.Dashboard
-                                    MainTab.ASSISTANT -> Icons.Outlined.AutoAwesome
-                                    MainTab.SETTINGS -> Icons.Outlined.Settings
-                                }
-                                NavigationBarItem(
-                                    selected = state.selectedTab == tab,
-                                    onClick = { vm.selectTab(tab) },
-                                    icon = { Icon(icon, contentDescription = tab.label) },
-                                    label = { Text(tab.label) },
-                                )
-                            }
-                        }
-                    },
-                ) { innerPadding ->
-                    val modifier = Modifier.padding(innerPadding)
-                    when (state.selectedTab) {
-                        MainTab.HOME -> HomeScreen(
-                            state = state,
-                            onRefresh = vm::refreshContent,
-                            onOpenDashboard = { vm.openDashboard(it) },
-                            onToggleStar = vm::toggleStar,
-                            onOpenAssistant = { vm.selectTab(MainTab.ASSISTANT) },
-                            onOpenBrowse = { vm.selectTab(MainTab.BROWSE) },
-                            modifier = modifier,
-                        )
-
-                        MainTab.BROWSE -> BrowseScreen(
-                            state = state,
-                            onSearchChange = vm::setSearchQuery,
-                            onSelectFolder = vm::selectFolder,
-                            onRefresh = vm::refreshContent,
-                            onOpenDashboard = { vm.openDashboard(it) },
-                            onToggleStar = vm::toggleStar,
-                            modifier = modifier,
-                        )
-
-                        MainTab.ASSISTANT -> AssistantScreen(
-                            serverUrl = state.serverUrl,
-                            orgId = state.user?.orgId,
-                            darkTheme = darkTheme,
-                            assistantStatus = state.assistantStatus,
-                            onRetryProbe = vm::refreshContent,
-                            onSessionExpired = vm::onSessionExpired,
-                            modifier = modifier,
-                        )
-
-                        MainTab.SETTINGS -> SettingsScreen(
-                            state = state,
-                            onSelectTheme = vm::setThemeMode,
-                            onChangeServer = vm::openServerConnect,
-                            onSignOut = vm::signOut,
-                            modifier = modifier,
-                        )
-                    }
-                }
-            }
+            Intent.ACTION_SEND -> viewModel.openSharedText(intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty())
         }
+    }
+
+    /** The icons in the system's bars follow the app's theme, which may differ from the phone's. */
+    private fun setUpSystemBars(dark: Boolean) {
+        val style = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
+        enableEdgeToEdge(style, style)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
+        window.setBackgroundDrawable(getColor(if (dark) R.color.window_dark else R.color.window_light).toDrawable())
+    }
+
+    /** So that the splash screen and the pop-ups of web pages use the chosen theme too. */
+    private fun applyNightMode(mode: ThemeMode) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        getSystemService(UiModeManager::class.java).setApplicationNightMode(
+            when (mode) {
+                ThemeMode.SYSTEM -> UiModeManager.MODE_NIGHT_AUTO
+                ThemeMode.LIGHT -> UiModeManager.MODE_NIGHT_NO
+                ThemeMode.DARK -> UiModeManager.MODE_NIGHT_YES
+            },
+        )
+    }
+
+    private companion object {
+        const val MAX_SPLASH_MS = 1_000L
     }
 }

@@ -1,263 +1,139 @@
 package io.github.yogevm15.grafana.data
 
-import android.webkit.CookieManager
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
-import okhttp3.Cookie
-import okhttp3.CookieJar
+import io.github.yogevm15.grafana.util.GrafanaUrls
+import java.io.IOException
+import java.time.OffsetDateTime
 import okhttp3.HttpUrl
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
-import java.io.IOException
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
-import java.util.concurrent.TimeUnit
 
 /**
- * Cookie store abstraction backed by WebView's CookieManager in production
- * and an in-memory implementation in JVM unit tests.
+ * The Grafana API calls of the native screens. Every call throws
+ * [UnauthorizedException] when the session has ended, [GrafanaApiException] when
+ * Grafana refuses, and [IOException] when it can't be reached.
  */
-interface SessionCookieStore {
-    fun getCookieHeader(url: String): String?
-    fun setCookie(url: String, setCookieHeader: String)
-    fun flush()
-    fun clearAll()
-}
+class GrafanaApiClient(val http: SessionHttp) {
 
-class WebViewCookieStore(private val cookieManager: CookieManager = CookieManager.getInstance()) : SessionCookieStore {
-    override fun getCookieHeader(url: String): String? = cookieManager.getCookie(url)
-    override fun setCookie(url: String, setCookieHeader: String) {
-        cookieManager.setCookie(url, setCookieHeader)
-    }
-    override fun flush() {
-        cookieManager.flush()
-    }
-    override fun clearAll() {
-        cookieManager.removeAllCookies(null)
-        cookieManager.flush()
-    }
-}
+    fun session(baseUrl: HttpUrl, user: GrafanaUser): GrafanaSession = CookieGrafanaSession(baseUrl, user, http)
 
-private class StoreCookieJar(private val store: SessionCookieStore) : CookieJar {
-    override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-        val urlString = url.toString()
-        for (cookie in cookies) {
-            store.setCookie(urlString, cookie.toString())
-        }
-        if (cookies.isNotEmpty()) {
-            store.flush()
-        }
+    suspend fun health(baseUrl: HttpUrl): GrafanaHealth {
+        val (_, body) = call(baseUrl, "GET", "api/health")
+        return parseHealth(body) ?: throw GrafanaApiException("Unexpected answer from Grafana")
     }
 
-    override fun loadForRequest(url: HttpUrl): List<Cookie> {
-        val header = store.getCookieHeader(url.toString()) ?: return emptyList()
-        return header.split(';')
-            .mapNotNull { part -> Cookie.parse(url, part.trim()) }
-    }
-}
-
-class GrafanaApiClient(
-    private val cookieStore: SessionCookieStore,
-    private val client: OkHttpClient = defaultClient(cookieStore),
-) {
-    private val rotateMutex = Mutex()
-
-    suspend fun health(serverUrl: String): GrafanaHealth = withContext(Dispatchers.IO) {
-        val req = Request.Builder()
-            .url("$serverUrl/api/health")
-            .get()
-            .build()
-        client.newCall(req).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) {
-                throw GrafanaApiException("Server returned HTTP ${resp.code}", resp.code)
-            }
-            val json = JSONObject(body)
-            GrafanaHealth(
-                database = json.optString("database", "unknown"),
-                version = json.optString("version", "unknown"),
-            )
-        }
-    }
-
-    suspend fun currentUser(serverUrl: String): GrafanaUser {
-        val body = executeWithRotation(serverUrl, "GET", "/api/user")
-        val json = JSONObject(body)
+    suspend fun currentUser(baseUrl: HttpUrl): GrafanaUser {
+        val json = JSONObject(get(baseUrl, "api/user"))
         val orgId = json.optLong("orgId", 0L)
-        var role = ""
-        if (orgId > 0L) {
-            runCatching {
-                val orgsBody = executeWithRotation(serverUrl, "GET", "/api/user/orgs")
-                val orgs = JSONArray(orgsBody)
-                for (i in 0 until orgs.length()) {
-                    val o = orgs.getJSONObject(i)
-                    if (o.optLong("orgId") == orgId) {
-                        role = o.optString("role", "")
-                        break
-                    }
-                }
-            }
+        val org = try {
+            JSONArray(get(baseUrl, "api/user/orgs")).objects().firstOrNull { it.optLong("orgId") == orgId }
+        } catch (_: GrafanaApiException) {
+            null
         }
-        return parseUser(json, role)
+        return parseUser(json, org?.optString("role").orEmpty(), org?.optString("name").orEmpty())
     }
 
-    suspend fun folders(serverUrl: String): List<GrafanaFolder> {
-        val body = executeWithRotation(serverUrl, "GET", "/api/folders?limit=200")
-        return parseFolders(body)
+    /** Everything there is, page by page. */
+    suspend fun library(baseUrl: HttpUrl): Library = Library(
+        dashboards = searchAll(baseUrl, "dash-db", ::parseDashboard).distinctBy { it.uid },
+        folders = searchAll(baseUrl, "dash-folder", ::parseFolder).distinctBy { it.uid },
+    )
+
+    private suspend fun <T : Any> searchAll(baseUrl: HttpUrl, type: String, parse: (JSONObject) -> T?): List<T> {
+        val result = mutableListOf<T>()
+        for (page in 1..MAX_PAGES) {
+            val items = JSONArray(get(baseUrl, "api/search?type=$type&limit=$PAGE_SIZE&page=$page")).objects()
+            items.mapNotNullTo(result, parse)
+            if (items.size < PAGE_SIZE) break
+        }
+        return result
     }
 
-    suspend fun dashboards(
-        serverUrl: String,
-        query: String = "",
-        starredOnly: Boolean = false,
-        folderUid: String? = null,
-    ): List<DashboardSummary> {
-        val params = mutableListOf("type=dash-db", "limit=200")
-        if (query.isNotBlank()) {
-            params += "query=${URLEncoder.encode(query.trim(), StandardCharsets.UTF_8.name())}"
-        }
-        if (starredOnly) {
-            params += "starred=true"
-        }
-        if (!folderUid.isNullOrBlank()) {
-            val encoded = URLEncoder.encode(folderUid, StandardCharsets.UTF_8.name())
-            params += "folderUIDs=$encoded"
-        }
-        val body = executeWithRotation(serverUrl, "GET", "/api/search?${params.joinToString("&")}")
-        return parseDashboards(body)
+    suspend fun setStarred(baseUrl: HttpUrl, dashboardUid: String, starred: Boolean) {
+        val url = baseUrl.newBuilder().addPathSegments("api/user/stars/dashboard/uid").addPathSegment(dashboardUid).build()
+        call(baseUrl, if (starred) "POST" else "DELETE", url)
     }
 
-    suspend fun setStarred(serverUrl: String, dashboardUid: String, starred: Boolean) {
-        val encoded = URLEncoder.encode(dashboardUid, StandardCharsets.UTF_8.name()).replace("+", "%20")
-        val method = if (starred) "POST" else "DELETE"
-        executeWithRotation(serverUrl, method, "/api/user/stars/dashboard/uid/$encoded")
+    /** The alerts firing now, or null when the user may not see them. */
+    suspend fun firingAlerts(baseUrl: HttpUrl): List<FiringAlert>? = try {
+        parseAlerts(
+            get(baseUrl, "api/alertmanager/grafana/api/v2/alerts?active=true&silenced=false&inhibited=false"),
+            GrafanaUrls(baseUrl),
+        )
+    } catch (e: UnauthorizedException) {
+        throw e
+    } catch (e: GrafanaApiException) {
+        if (e.statusCode in 400..499) null else throw e
     }
 
-    suspend fun probeAssistant(serverUrl: String): AssistantStatus = withContext(Dispatchers.IO) {
-        try {
-            val body = executeWithRotation(
-                serverUrl = serverUrl,
-                method = "GET",
-                pathAndQuery = "/api/plugins/grafana-assistant-app/resources/config",
-            )
-            parseAssistantConfig(body)
-        } catch (e: UnauthorizedException) {
-            AssistantStatus.Error(e.message ?: "Unauthorized")
-        } catch (e: GrafanaApiException) {
-            when (e.statusCode) {
-                404, 501 -> AssistantStatus.NotInstalled
-                else -> AssistantStatus.Error("HTTP ${e.statusCode}")
-            }
-        } catch (e: Exception) {
-            AssistantStatus.Error(e.message ?: "Unable to check assistant")
-        }
-    }
-
-    suspend fun logout(serverUrl: String) = withContext(Dispatchers.IO) {
-        runCatching {
-            val req = Request.Builder()
-                .url("$serverUrl/logout")
-                .post("{}".toRequestBody(JSON_MEDIA_TYPE))
-                .build()
-            client.newCall(req).execute().close()
-        }
-        cookieStore.clearAll()
-    }
-
-    private suspend fun executeWithRotation(
-        serverUrl: String,
-        method: String,
-        pathAndQuery: String,
-        bodyJson: String? = null,
-        retried: Boolean = false,
-    ): String = withContext(Dispatchers.IO) {
-        val reqBody = when (method) {
-            "POST", "PUT", "PATCH" -> (bodyJson ?: "{}").toRequestBody(JSON_MEDIA_TYPE)
-            else -> null
-        }
-        val failedCookie = cookieStore.getCookieHeader(serverUrl)
-        val req = Request.Builder()
-            .url("$serverUrl$pathAndQuery")
-            .header("Accept", "application/json")
-            .method(method, reqBody)
-            .build()
-
-        val (code, body) = try {
-            client.newCall(req).execute().use { resp ->
-                resp.code to resp.body?.string().orEmpty()
-            }
-        } catch (e: IOException) {
-            throw GrafanaApiException("Cannot reach Grafana: ${e.message ?: "network error"}")
-        }
-
-        if (code == 401) {
-            if (!retried && needsTokenRotation(body)) {
-                val rotated = rotateSession(serverUrl, failedCookie)
-                if (rotated) {
-                    return@withContext executeWithRotation(serverUrl, method, pathAndQuery, bodyJson, retried = true)
-                }
-            }
-            throw UnauthorizedException()
-        }
-        if (code !in 200..299) {
-            val msg = runCatching { JSONObject(body).optString("message") }.getOrNull()
-                ?.takeIf { it.isNotBlank() }
-                ?: "Grafana returned HTTP $code"
-            throw GrafanaApiException(msg, code)
-        }
-        body
+    suspend fun probeAssistant(baseUrl: HttpUrl): AssistantStatus = try {
+        parseAssistantConfig(get(baseUrl, "api/plugins/${GrafanaUrls.ASSISTANT_PLUGIN_ID}/resources/config"))
+    } catch (e: UnauthorizedException) {
+        throw e
+    } catch (e: GrafanaApiException) {
+        if (e.statusCode == 404 || e.statusCode == 501) AssistantStatus.NotInstalled else AssistantStatus.Unreachable
     }
 
     /**
-     * Serializes cookie rotation across concurrent API calls, matching Grafana 13's
-     * `session.token.rotate` 401 contract.
+     * Ends the session on the server. The first request renews a token that is due,
+     * because Grafana's logout quietly keeps the session when it is.
      */
-    private suspend fun rotateSession(serverUrl: String, failedCookie: String?): Boolean = rotateMutex.withLock {
-        val current = cookieStore.getCookieHeader(serverUrl)
-        // Another concurrent request already rotated the cookie while we waited.
-        if (current != null && current != failedCookie) {
-            return@withLock true
-        }
-        val req = Request.Builder()
-            .url("$serverUrl/api/user/auth-tokens/rotate")
-            .post("{}".toRequestBody(JSON_MEDIA_TYPE))
-            .build()
+    suspend fun logout(baseUrl: HttpUrl) {
         try {
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    return@withLock false
-                }
-                val after = cookieStore.getCookieHeader(serverUrl)
-                cookieStore.flush()
-                return@withLock resp.headers("Set-Cookie").isNotEmpty() || after != current
+            get(baseUrl, "api/user")
+        } catch (_: UnauthorizedException) {
+            return
+        }
+        http.send(Request.Builder().url(baseUrl.resolve("logout")!!).build()).use {
+            if (it.code !in 200..399) throw GrafanaApiException("Sign out failed", it.code)
+        }
+    }
+
+    private suspend fun get(baseUrl: HttpUrl, path: String): String = call(baseUrl, "GET", path).second
+
+    private suspend fun call(baseUrl: HttpUrl, method: String, path: String) = call(baseUrl, method, baseUrl.resolve(path)!!)
+
+    private suspend fun call(baseUrl: HttpUrl, method: String, url: HttpUrl): Pair<Int, String> {
+        val request = Request.Builder()
+            .url(url)
+            .header("Accept", "application/json")
+            .method(method, if (method == "POST") "".toRequestBody() else null)
+            .build()
+        http.open(baseUrl, request).use { response ->
+            if (response.code in 300..399) {
+                // Grafana's API never redirects: a sign-in page in front of it does, once its own session is over.
+                val target = response.header("Location")?.let(url::resolve)
+                if (target != null && target.host != url.host) throw UnauthorizedException()
+                throw GrafanaApiException("HTTP ${response.code}", response.code)
             }
-        } catch (_: IOException) {
-            false
+            val body = response.readText()
+            if (!response.isSuccessful) {
+                val message = runCatching { JSONObject(body).optString("message") }.getOrNull()
+                throw GrafanaApiException(message?.takeIf { it.isNotBlank() } ?: "HTTP ${response.code}", response.code)
+            }
+            if (body.trimStart().startsWith("<")) throw GrafanaApiException("Unexpected answer from Grafana")
+            return response.code to body
         }
     }
 
     companion object {
-        private val JSON_MEDIA_TYPE = "application/json".toMediaType()
+        private const val PAGE_SIZE = 1000
+        private const val MAX_PAGES = 50
 
-        fun defaultClient(cookieStore: SessionCookieStore): OkHttpClient = OkHttpClient.Builder()
-            .cookieJar(StoreCookieJar(cookieStore))
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(25, TimeUnit.SECONDS)
-            .build()
+        internal fun parseHealth(body: String): GrafanaHealth? {
+            val json = try {
+                JSONObject(body)
+            } catch (_: JSONException) {
+                return null
+            }
+            if (!json.has("database")) return null
+            return GrafanaHealth(json.optString("database"), json.optString("version"))
+        }
 
-        internal fun needsTokenRotation(body: String): Boolean = runCatching {
-            JSONObject(body).optString("messageId") == "session.token.rotate"
-        }.getOrDefault(false)
-
-        internal fun parseUser(json: JSONObject, role: String): GrafanaUser = GrafanaUser(
+        internal fun parseUser(json: JSONObject, role: String, orgName: String = ""): GrafanaUser = GrafanaUser(
             id = json.optLong("id", 0L),
             orgId = json.optLong("orgId", 0L),
             login = json.optString("login", ""),
@@ -265,64 +141,88 @@ class GrafanaApiClient(
             email = json.optString("email", ""),
             role = role,
             isGrafanaAdmin = json.optBoolean("isGrafanaAdmin", false),
+            orgName = orgName,
         )
 
-        internal fun parseFolders(body: String): List<GrafanaFolder> {
-            val array = JSONArray(body)
-            return buildList {
-                for (i in 0 until array.length()) {
-                    val obj = array.getJSONObject(i)
-                    val uid = obj.optString("uid", "")
-                    val title = obj.optString("title", "")
-                    if (uid.isNotBlank() && title.isNotBlank()) {
-                        add(GrafanaFolder(uid = uid, title = title))
-                    }
-                }
-            }.sortedBy { it.title.lowercase() }
+        internal fun parseFolder(json: JSONObject): GrafanaFolder? {
+            val uid = json.optString("uid")
+            val title = json.optString("title")
+            if (uid.isBlank() || title.isBlank()) return null
+            return GrafanaFolder(uid, title, json.optString("folderUid").ifBlank { null })
         }
 
-        internal fun parseDashboards(body: String): List<DashboardSummary> {
-            val array = JSONArray(body)
-            return buildList {
-                for (i in 0 until array.length()) {
-                    val obj = array.getJSONObject(i)
-                    val uid = obj.optString("uid", "")
-                    val title = obj.optString("title", "")
-                    if (uid.isBlank() || title.isBlank()) continue
-                    val tagsArray = obj.optJSONArray("tags")
-                    val tags = buildList {
-                        if (tagsArray != null) {
-                            for (j in 0 until tagsArray.length()) {
-                                val t = tagsArray.optString(j, "")
-                                if (t.isNotBlank()) add(t)
-                            }
-                        }
-                    }
-                    val folderUid = obj.optString("folderUid", "").ifBlank { null }
-                    val folderTitle = obj.optString("folderTitle", "").ifBlank { null }
-                    add(
-                        DashboardSummary(
-                            uid = uid,
-                            title = title,
-                            url = obj.optString("url", "/d/$uid"),
-                            folderUid = folderUid,
-                            folderTitle = folderTitle,
-                            tags = tags,
-                            isStarred = obj.optBoolean("isStarred", false),
-                        )
-                    )
-                }
-            }
+        internal fun parseDashboard(json: JSONObject): DashboardSummary? {
+            val uid = json.optString("uid")
+            val title = json.optString("title")
+            if (uid.isBlank() || title.isBlank()) return null
+            return DashboardSummary(
+                uid = uid,
+                title = title,
+                url = json.optString("url", "/d/$uid"),
+                folderUid = json.optString("folderUid").ifBlank { null },
+                folderTitle = json.optString("folderTitle").ifBlank { null },
+                tags = json.optJSONArray("tags").strings(),
+                isStarred = json.optBoolean("isStarred", false),
+            )
         }
+
+        internal fun parseAlerts(body: String, urls: GrafanaUrls): List<FiringAlert> =
+            JSONArray(body).objects()
+                .filter { it.optJSONObject("status")?.optString("state", "active") != "suppressed" }
+                .groupBy { alert ->
+                    val labels = alert.optJSONObject("labels") ?: JSONObject()
+                    labels.optString("__alert_rule_uid__").ifBlank { labels.optString("alertname") + labels.optString("grafana_folder") }
+                }
+                .values
+                .map { group -> parseAlertGroup(group, urls) }
+                .sortedWith(compareBy<FiringAlert> { severityRank(it.severity) }.thenByDescending { it.since ?: 0 })
+
+        private fun parseAlertGroup(group: List<JSONObject>, urls: GrafanaUrls): FiringAlert {
+            val first = group.first()
+            val labels = first.optJSONObject("labels") ?: JSONObject()
+            val annotations = first.optJSONObject("annotations") ?: JSONObject()
+            val dashboard = annotations.optString("__dashboardUid__").ifBlank { null }
+            val panel = annotations.optString("__panelId__").ifBlank { null }
+            val rule = labels.optString("__alert_rule_uid__").ifBlank { null }
+            val path = when {
+                dashboard != null -> GrafanaUrls.dashboardPath(dashboard) + (panel?.let { "?viewPanel=$it" }.orEmpty())
+                rule != null -> "alerting/grafana/$rule/view"
+                else -> first.optString("generatorURL").toHttpUrlOrNull()?.let { urls.pathOf(it.toString()) }
+            }
+            return FiringAlert(
+                name = labels.optString("rulename").ifBlank { labels.optString("alertname") },
+                summary = annotations.optString("summary").ifBlank { annotations.optString("description") }.ifBlank { null },
+                severity = labels.optString("severity").ifBlank { null },
+                folder = labels.optString("grafana_folder").ifBlank { null },
+                count = group.size,
+                since = group.mapNotNull { parseTime(it.optString("startsAt")) }.minOrNull(),
+                path = path,
+            )
+        }
+
+        private fun severityRank(severity: String?) = when (severity?.lowercase()) {
+            "critical", "page", "emergency", "p1" -> 0
+            "error", "high", "major", "p2" -> 1
+            "warning", "medium", "p3" -> 2
+            null -> 3
+            else -> 4
+        }
+
+        private fun parseTime(text: String): Long? =
+            runCatching { OffsetDateTime.parse(text).toInstant().toEpochMilli() }.getOrNull()
 
         internal fun parseAssistantConfig(body: String): AssistantStatus.Available {
             val json = JSONObject(body)
-            val models = json.optJSONArray("models")
             return AssistantStatus.Available(
                 configured = json.optBoolean("configured", false),
                 defaultModel = json.optString("defaultModel", ""),
-                modelCount = models?.length() ?: 0,
+                modelCount = json.optJSONArray("models")?.length() ?: 0,
             )
         }
     }
 }
+
+internal fun JSONArray.objects(): List<JSONObject> = (0 until length()).mapNotNull(::optJSONObject)
+
+internal fun JSONArray?.strings(): List<String> =
+    if (this == null) emptyList() else (0 until length()).map { optString(it) }.filter { it.isNotBlank() }

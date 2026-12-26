@@ -1,0 +1,75 @@
+package io.github.yogevm15.grafana.data
+
+import android.webkit.CookieManager
+import kotlin.coroutines.resume
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+
+/**
+ * Where the session cookies live. In the app this is WebView's cookie store, so
+ * signing in on Grafana's own page also signs in the native screens.
+ *
+ * Cookies go in and out as raw header text: parsing and re-printing them would
+ * drop attributes such as SameSite.
+ */
+interface SessionCookieStore {
+    fun getCookieHeader(url: String): String?
+    fun setCookie(url: String, setCookieHeader: String)
+    fun flush()
+    suspend fun clearAll()
+}
+
+class WebViewCookieStore : SessionCookieStore {
+    // Created lazily: the first use loads the WebView provider.
+    private val cookieManager by lazy { CookieManager.getInstance() }
+
+    override fun getCookieHeader(url: String): String? = cookieManager.getCookie(url)
+
+    override fun setCookie(url: String, setCookieHeader: String) {
+        cookieManager.setCookie(url, setCookieHeader)
+    }
+
+    override fun flush() = cookieManager.flush()
+
+    override suspend fun clearAll() = withContext(Dispatchers.Main) {
+        suspendCancellableCoroutine { cont ->
+            cookieManager.removeAllCookies { if (cont.isActive) cont.resume(Unit) }
+        }
+        cookieManager.flush()
+    }
+}
+
+/** Holds the cookies of a session that is being signed out, apart from the shared store. */
+internal class MemoryCookieStore(cookieHeader: String? = null) : SessionCookieStore {
+    private val cookies = linkedMapOf<String, String>()
+
+    init {
+        cookieHeader?.split(';')?.forEach { put(it) }
+    }
+
+    @Synchronized
+    override fun getCookieHeader(url: String): String? =
+        cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }.ifEmpty { null }
+
+    @Synchronized
+    override fun setCookie(url: String, setCookieHeader: String) {
+        val expired = setCookieHeader.split(';').drop(1).any {
+            it.trim().equals("Max-Age=0", ignoreCase = true) || it.trim().startsWith("Max-Age=-", ignoreCase = true)
+        }
+        if (expired) cookies.remove(setCookieHeader.substringBefore('=').trim()) else put(setCookieHeader.substringBefore(';'))
+    }
+
+    @Synchronized
+    override fun flush() = Unit
+
+    @Synchronized
+    private fun removeAll() = cookies.clear()
+
+    override suspend fun clearAll() = removeAll()
+
+    private fun put(pair: String) {
+        val name = pair.substringBefore('=', "").trim()
+        if (name.isNotEmpty()) cookies[name] = pair.substringAfter('=').trim()
+    }
+}

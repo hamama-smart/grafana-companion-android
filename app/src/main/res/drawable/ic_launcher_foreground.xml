@@ -4,15 +4,18 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Minimal ring + pulse chart mark -->
-    <path
-        android:fillColor="#FFFF9830"
-        android:pathData="M54,28 C69,28 79,39 79,54 C79,69 68,79 53,79 C40,79 29,70 29,56 C29,40 40,28 54,28 Z M54,36 C44,36 37,44 37,55 C37,65 44,71 53,71 C63,71 71,64 71,54 C71,43 64,36 54,36 Z" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M41,57 L48,57 L52,46 L57,62 L61,53 L67,53"
-        android:strokeWidth="4.2"
-        android:strokeColor="#FF52C47C"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
+    <group
+        android:translateX="0"
+        android:translateY="0">
+        <path
+            android:pathData="M54,32 a22,22 0 1,1 0,44 a22,22 0 1,1 0,-44 Z"
+            android:strokeWidth="5.5"
+            android:strokeColor="#FFFF8A3D" />
+        <path
+            android:pathData="M40,55.5 h6.5 l4.5,-10 l6,17 l4.5,-9.5 l1.2,2.5 h5.3"
+            android:strokeWidth="4"
+            android:strokeColor="#FF6FD79B"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
 </vector>

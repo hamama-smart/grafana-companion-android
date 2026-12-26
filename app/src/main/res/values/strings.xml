@@ -1,4 +1,228 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Grafana Companion</string>
+    <string name="app_name" translatable="false">Grafana Companion</string>
+
+    <!-- Navigation -->
+    <string name="tab_home">Home</string>
+    <string name="tab_browse">Browse</string>
+    <string name="tab_assistant">Assistant</string>
+    <string name="tab_settings">Settings</string>
+
+    <!-- Actions -->
+    <string name="action_back">Back</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_change_server">Change server</string>
+    <string name="action_clear_filters">Clear filters</string>
+    <string name="action_connect">Connect</string>
+    <string name="action_more">More options</string>
+    <string name="action_open">Open</string>
+    <string name="action_open_in_browser">Open in browser</string>
+    <string name="action_refresh">Refresh</string>
+    <string name="action_reload">Reload</string>
+    <string name="action_retry">Try again</string>
+    <string name="action_show_all">Show all</string>
+    <string name="action_sign_out">Sign out</string>
+
+    <!-- Notices -->
+    <string name="notice_refresh_failed">Couldn\'t refresh</string>
+    <string name="notice_star_failed">Couldn\'t star %1$s</string>
+    <string name="notice_unstar_failed">Couldn\'t unstar %1$s</string>
+    <string name="notice_other_server">That link is for a different server</string>
+    <string name="notice_no_link">There is no link in what you shared</string>
+    <string name="notice_saved">Saved %1$s to Downloads</string>
+    <string name="notice_download_failed">Couldn\'t save the file</string>
+    <string name="notice_no_app">No app can open this</string>
+    <string name="notice_link_copied">Link copied</string>
+
+    <!-- Problems -->
+    <string name="problem_invalid_address">Enter an address like grafana.example.com</string>
+    <string name="problem_public_http">%1$s is on the internet, so it needs https://</string>
+    <string name="problem_host_not_found">Can\'t find %1$s. Check the address and your connection.</string>
+    <string name="problem_refused">Can\'t connect to %1$s. Is Grafana running, and is the port right?</string>
+    <string name="problem_timed_out">%1$s didn\'t answer. Does it need a VPN?</string>
+    <string name="problem_untrusted_certificate">This phone doesn\'t trust the certificate of %1$s. If you use your own certificate authority, install it in Android\'s security settings.</string>
+    <string name="problem_wrong_certificate_name">The certificate is not for %1$s. Use the name it was made for.</string>
+    <string name="problem_not_https">%1$s doesn\'t answer over https. For a server on your own network, try http://</string>
+    <string name="problem_not_grafana">There is no Grafana at this address on %1$s</string>
+    <string name="problem_server_error">%1$s has a problem (error %2$d). Try again in a minute.</string>
+    <string name="problem_database_down">Grafana on %1$s can\'t reach its database</string>
+    <string name="problem_basic_auth">%1$s asks for a browser password before Grafana. The app can\'t sign in to that.</string>
+    <string name="problem_guarded">%1$s asks you to sign in before you reach Grafana</string>
+    <string name="problem_unreachable">Can\'t reach %1$s</string>
+    <string name="problem_refused_by_grafana">Grafana answered: %1$s</string>
+    <string name="problem_page_title">Can\'t open this page</string>
+    <string name="problem_crashed_title">This page stopped working</string>
+    <string name="problem_crashed">It may need more memory than the phone has free.</string>
+    <string name="offline_title">Can\'t reach Grafana</string>
+    <string name="offline_banner">Offline. Showing what was saved.</string>
+    <string name="problem_banner">Couldn\'t update. Showing what was saved.</string>
+
+    <!-- Connect -->
+    <string name="connect_title">Connect to Grafana</string>
+    <string name="connect_text">Enter your server\'s address. A link to any of its pages works too.</string>
+    <string name="connect_field">Server address</string>
+    <string name="connect_placeholder" translatable="false">grafana.example.com</string>
+    <string name="connect_unencrypted">Not encrypted. Use http only on a network you trust.</string>
+    <string name="connect_guarded_action">Sign in there</string>
+    <string name="connect_connecting">Connecting</string>
+
+    <!-- Sign-in -->
+    <string name="login_title">Sign in</string>
+    <string name="login_done">I\'ve signed in</string>
+    <string name="login_start_over">Start over</string>
+    <string name="login_checking">Checking</string>
+    <string name="login_expired">Your session ended. Sign in to continue.</string>
+    <string name="login_not_yet">You\'re not signed in yet</string>
+    <string name="login_unreachable">Can\'t reach Grafana to check the sign-in</string>
+    <string name="login_sign_out_incomplete">Signed out on this phone. Grafana couldn\'t be reached, so the old session there ends by itself later.</string>
+    <string name="login_google">Google often blocks sign-in inside apps. If it does, use another way to sign in.</string>
+    <string name="login_encrypted">Encrypted connection</string>
+    <string name="login_unencrypted">Connection is not encrypted</string>
+
+    <!-- Home -->
+    <string name="home_hello">Hi, %1$s</string>
+    <string name="home_ask_hint">Ask about your data</string>
+    <string name="home_ask_send">Ask</string>
+    <string name="home_alerts">Alerts</string>
+    <string name="home_no_alerts">No alerts are firing</string>
+    <string name="home_ask_why_named">Ask why %1$s is firing</string>
+    <string name="home_ask_why_prompt">Why is the alert “%1$s” firing?</string>
+    <string name="home_starred">Starred</string>
+    <string name="home_recent">Recent</string>
+    <string name="home_empty_title">Nothing here yet</string>
+    <string name="home_empty_text">Dashboards you star or open show up here.</string>
+    <string name="home_empty_action">Browse dashboards</string>
+    <plurals name="alert_instances">
+        <item quantity="one">%1$d instance</item>
+        <item quantity="other">%1$d instances</item>
+    </plurals>
+
+    <!-- Browse -->
+    <string name="browse_search">Search dashboards</string>
+    <string name="browse_search_folder">Search in %1$s</string>
+    <string name="browse_clear">Clear search</string>
+    <string name="browse_starred">Starred</string>
+    <string name="browse_tags">Tags</string>
+    <string name="browse_sort">Sort</string>
+    <string name="browse_sort_name">Name, A to Z</string>
+    <string name="browse_sort_name_reversed">Name, Z to A</string>
+    <string name="browse_sort_recent">Last opened</string>
+    <string name="browse_folders">Folders</string>
+    <string name="browse_dashboards">Dashboards</string>
+    <string name="browse_no_match_title">No matches</string>
+    <string name="browse_no_match_text">Try other words or fewer filters.</string>
+    <string name="browse_empty_title">No dashboards yet</string>
+    <string name="browse_empty_text">Dashboards you can see in Grafana show up here.</string>
+    <string name="browse_empty_folder">This folder is empty</string>
+    <plurals name="dashboard_count">
+        <item quantity="one">%1$d dashboard</item>
+        <item quantity="other">%1$d dashboards</item>
+    </plurals>
+
+    <!-- Dashboards -->
+    <string name="star_named">Star %1$s</string>
+    <string name="state_starred">Starred</string>
+    <string name="state_not_starred">Not starred</string>
+    <string name="page_untitled">Grafana</string>
+    <string name="page_ask">Ask the assistant</string>
+    <string name="page_share">Share link</string>
+    <string name="page_copy_link">Copy link</string>
+    <string name="page_pin">Add to home screen</string>
+    <string name="page_full_screen">Full screen</string>
+    <string name="page_exit_full_screen">Exit full screen</string>
+    <string name="page_show_menu">Show Grafana menu</string>
+    <string name="page_hide_menu">Hide Grafana menu</string>
+    <string name="page_loading">Loading</string>
+
+    <!-- Time range -->
+    <string name="time_title">Time range</string>
+    <string name="time_last">Last</string>
+    <string name="time_calendar">Calendar</string>
+    <string name="time_custom">Pick dates</string>
+    <string name="time_auto_refresh">Auto refresh</string>
+    <string name="time_auto_refresh_off">Off</string>
+    <string name="time_apply">Apply</string>
+    <string name="time_today">Today</string>
+    <string name="time_yesterday">Yesterday</string>
+    <string name="time_this_week">This week</string>
+    <string name="time_last_week">Last week</string>
+    <string name="time_this_month">This month</string>
+    <string name="time_just_now">Just now</string>
+    <string name="time_custom_range">%1$s to %2$s</string>
+    <string name="time_refresh_every">Refresh, every %1$s</string>
+    <plurals name="time_last_seconds">
+        <item quantity="one">Last second</item>
+        <item quantity="other">Last %1$d seconds</item>
+    </plurals>
+    <plurals name="time_last_minutes">
+        <item quantity="one">Last minute</item>
+        <item quantity="other">Last %1$d minutes</item>
+    </plurals>
+    <plurals name="time_last_hours">
+        <item quantity="one">Last hour</item>
+        <item quantity="other">Last %1$d hours</item>
+    </plurals>
+    <plurals name="time_last_days">
+        <item quantity="one">Last day</item>
+        <item quantity="other">Last %1$d days</item>
+    </plurals>
+    <plurals name="time_last_weeks">
+        <item quantity="one">Last week</item>
+        <item quantity="other">Last %1$d weeks</item>
+    </plurals>
+    <plurals name="time_last_months">
+        <item quantity="one">Last month</item>
+        <item quantity="other">Last %1$d months</item>
+    </plurals>
+    <plurals name="time_last_years">
+        <item quantity="one">Last year</item>
+        <item quantity="other">Last %1$d years</item>
+    </plurals>
+    <string name="unit_seconds">%1$d s</string>
+    <string name="unit_minutes">%1$d min</string>
+    <string name="unit_hours">%1$d h</string>
+    <string name="unit_days">%1$d d</string>
+
+    <!-- Assistant -->
+    <string name="web_assistant_title">Assistant on the web</string>
+    <string name="no_assistant_missing_title">No assistant on this server</string>
+    <string name="no_assistant_missing_text">An admin can add it by installing the Grafana Assistant plugin.</string>
+    <string name="no_assistant_setup_title">The assistant needs setup</string>
+    <string name="no_assistant_setup_admin">Add an AI provider key in the plugin\'s settings.</string>
+    <string name="no_assistant_setup_user">Ask a Grafana admin to add an AI provider key.</string>
+    <string name="no_assistant_setup_action">Open settings</string>
+    <string name="no_assistant_unknown_title">Couldn\'t check for the assistant</string>
+    <string name="no_assistant_open_anyway">Open anyway</string>
+
+    <!-- Settings -->
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_theme">Theme</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_wallpaper">Use wallpaper colors</string>
+    <string name="settings_language">Language</string>
+    <string name="settings_server">Server</string>
+    <string name="settings_version">Grafana version</string>
+    <string name="settings_assistant">Assistant</string>
+    <string name="settings_assistant_ready">Ready</string>
+    <string name="settings_assistant_ready_model">Ready, %1$s</string>
+    <string name="settings_assistant_setup">Needs setup</string>
+    <string name="settings_assistant_missing">Not installed</string>
+    <string name="settings_assistant_unknown">Couldn\'t check</string>
+    <string name="settings_assistant_checking">Checking</string>
+    <string name="settings_about">About</string>
+    <string name="settings_app_version">App version</string>
+    <string name="settings_source">Source code</string>
+    <string name="settings_unofficial">Not made by or affiliated with Grafana Labs</string>
+    <string name="role_admin">Admin</string>
+    <string name="role_editor">Editor</string>
+    <string name="role_viewer">Viewer</string>
+    <string name="sign_out_title">Sign out?</string>
+    <string name="sign_out_text">You\'ll need to sign in to %1$s again.</string>
+    <string name="sign_out_chats">Also delete assistant chats saved on this phone</string>
+
+    <!-- Shortcuts -->
+    <string name="shortcut_assistant">Ask</string>
+    <string name="shortcut_assistant_long">Ask the assistant</string>
 </resources>

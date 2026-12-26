@@ -1,47 +1,27 @@
 package io.github.yogevm15.grafana.data
 
 import android.content.Context
+import android.content.SharedPreferences
+import androidx.core.content.edit
 
 class AppPreferences(context: Context) {
-    private val prefs = context.getSharedPreferences("grafana_companion_prefs", Context.MODE_PRIVATE)
+    private val prefs: SharedPreferences =
+        context.getSharedPreferences("grafana_companion_prefs", Context.MODE_PRIVATE)
 
+    /** Without a trailing slash. */
     var serverUrl: String?
-        get() = prefs.getString(KEY_SERVER_URL, null)
-        set(value) {
-            prefs.edit().apply {
-                if (value == null) remove(KEY_SERVER_URL) else putString(KEY_SERVER_URL, value)
-            }.apply()
-        }
+        get() = prefs.getString("server_url", null)
+        set(value) = prefs.edit { putString("server_url", value) }
 
     var themeMode: ThemeMode
-        get() = runCatching {
-            ThemeMode.valueOf(prefs.getString(KEY_THEME_MODE, ThemeMode.DARK.name) ?: ThemeMode.DARK.name)
-        }.getOrDefault(ThemeMode.DARK)
-        set(value) {
-            prefs.edit().putString(KEY_THEME_MODE, value.name).apply()
-        }
+        get() = ThemeMode.entries.firstOrNull { it.name == prefs.getString("theme_mode", null) } ?: ThemeMode.SYSTEM
+        set(value) = prefs.edit { putString("theme_mode", value.name) }
 
-    var recentDashboardUids: List<String>
-        get() = (prefs.getString(KEY_RECENT_DASHBOARDS, "") ?: "")
-            .split(',')
-            .filter { it.isNotBlank() }
-        private set(value) {
-            prefs.edit().putString(KEY_RECENT_DASHBOARDS, value.joinToString(",")).apply()
-        }
+    var wallpaperColors: Boolean
+        get() = prefs.getBoolean("wallpaper_colors", true)
+        set(value) = prefs.edit { putBoolean("wallpaper_colors", value) }
 
-    fun recordRecentDashboard(uid: String) {
-        if (uid.isBlank()) return
-        val updated = listOf(uid) + recentDashboardUids.filterNot { it == uid }
-        recentDashboardUids = updated.take(10)
-    }
-
-    fun clearSessionState() {
-        prefs.edit().remove(KEY_RECENT_DASHBOARDS).apply()
-    }
-
-    private companion object {
-        const val KEY_SERVER_URL = "server_url"
-        const val KEY_THEME_MODE = "theme_mode"
-        const val KEY_RECENT_DASHBOARDS = "recent_dashboards"
-    }
+    var browseSort: BrowseSort
+        get() = BrowseSort.entries.firstOrNull { it.name == prefs.getString("browse_sort", null) } ?: BrowseSort.NAME
+        set(value) = prefs.edit { putString("browse_sort", value.name) }
 }

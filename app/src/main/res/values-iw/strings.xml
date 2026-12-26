@@ -1,0 +1,234 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Navigation -->
+    <string name="tab_home">בית</string>
+    <string name="tab_browse">דשבורדים</string>
+    <string name="tab_assistant">עוזר</string>
+    <string name="tab_settings">הגדרות</string>
+
+    <!-- Actions -->
+    <string name="action_back">חזרה</string>
+    <string name="action_cancel">ביטול</string>
+    <string name="action_change_server">החלפת שרת</string>
+    <string name="action_clear_filters">ניקוי הסינון</string>
+    <string name="action_connect">התחברות</string>
+    <string name="action_more">אפשרויות נוספות</string>
+    <string name="action_open">פתיחה</string>
+    <string name="action_open_in_browser">פתיחה בדפדפן</string>
+    <string name="action_refresh">רענון</string>
+    <string name="action_reload">טעינה מחדש</string>
+    <string name="action_retry">ניסיון נוסף</string>
+    <string name="action_show_all">הצגת הכול</string>
+    <string name="action_sign_out">יציאה מהחשבון</string>
+
+    <!-- Notices -->
+    <string name="notice_refresh_failed">הרענון נכשל</string>
+    <string name="notice_star_failed">לא ניתן היה לסמן את %1$s בכוכב</string>
+    <string name="notice_unstar_failed">לא ניתן היה להסיר את הכוכב מ־%1$s</string>
+    <string name="notice_other_server">הקישור הזה שייך לשרת אחר</string>
+    <string name="notice_no_link">אין קישור בתוכן ששותף</string>
+    <string name="notice_saved">%1$s נשמר בהורדות</string>
+    <string name="notice_download_failed">שמירת הקובץ נכשלה</string>
+    <string name="notice_no_app">אין אפליקציה שיכולה לפתוח את זה</string>
+    <string name="notice_link_copied">הקישור הועתק</string>
+
+    <!-- Problems -->
+    <string name="problem_invalid_address">יש להזין כתובת כמו grafana.example.com</string>
+    <string name="problem_public_http">%1$s נמצא באינטרנט, לכן צריך https://</string>
+    <string name="problem_host_not_found">לא נמצא שרת בשם %1$s. כדאי לבדוק את הכתובת ואת החיבור.</string>
+    <string name="problem_refused">לא ניתן להתחבר אל %1$s. האם Grafana פועלת והפורט נכון?</string>
+    <string name="problem_timed_out">%1$s לא ענה. אולי צריך VPN?</string>
+    <string name="problem_untrusted_certificate">הטלפון לא סומך על האישור של %1$s. אם האישור הונפק על ידי רשות פרטית, צריך להתקין אותה בהגדרות האבטחה של Android.</string>
+    <string name="problem_wrong_certificate_name">האישור לא שייך ל־%1$s. יש להשתמש בשם שעבורו הונפק.</string>
+    <string name="problem_not_https">%1$s לא עונה ב־https. לשרת ברשת הביתית אפשר לנסות http://</string>
+    <string name="problem_not_grafana">אין Grafana בכתובת הזאת ב־%1$s</string>
+    <string name="problem_server_error">יש תקלה ב־%1$s (שגיאה %2$d). כדאי לנסות שוב בעוד דקה.</string>
+    <string name="problem_database_down">Grafana ב־%1$s לא מצליחה להגיע למסד הנתונים שלה</string>
+    <string name="problem_basic_auth">%1$s מבקש סיסמת דפדפן לפני Grafana. האפליקציה לא יכולה להתחבר אליו.</string>
+    <string name="problem_guarded">%1$s דורש כניסה לפני שמגיעים אל Grafana</string>
+    <string name="problem_unreachable">אין גישה אל %1$s</string>
+    <string name="problem_refused_by_grafana">התשובה של Grafana: %1$s</string>
+    <string name="problem_page_title">לא ניתן לפתוח את הדף</string>
+    <string name="problem_crashed_title">הדף הפסיק לפעול</string>
+    <string name="problem_crashed">ייתכן שהוא צריך יותר זיכרון ממה שפנוי בטלפון.</string>
+    <string name="offline_title">אין גישה אל Grafana</string>
+    <string name="offline_banner">אין חיבור. מוצג המידע השמור.</string>
+    <string name="problem_banner">העדכון נכשל. מוצג המידע השמור.</string>
+
+    <!-- Connect -->
+    <string name="connect_title">חיבור אל Grafana</string>
+    <string name="connect_text">יש להזין את כתובת השרת. אפשר גם קישור לכל דף שלו.</string>
+    <string name="connect_field">כתובת השרת</string>
+    <string name="connect_unencrypted">ללא הצפנה. http מתאים רק לרשת שסומכים עליה.</string>
+    <string name="connect_guarded_action">כניסה שם</string>
+    <string name="connect_connecting">מתחבר</string>
+
+    <!-- Sign-in -->
+    <string name="login_title">כניסה</string>
+    <string name="login_done">נכנסתי</string>
+    <string name="login_start_over">התחלה מחדש</string>
+    <string name="login_checking">בודק</string>
+    <string name="login_expired">החיבור הסתיים. יש להיכנס שוב כדי להמשיך.</string>
+    <string name="login_not_yet">הכניסה עוד לא הושלמה</string>
+    <string name="login_unreachable">אין גישה אל Grafana כדי לבדוק את הכניסה</string>
+    <string name="login_sign_out_incomplete">היציאה בטלפון הושלמה. לא הייתה גישה אל Grafana, ולכן החיבור הישן שם יסתיים מעצמו בהמשך.</string>
+    <string name="login_google">Google חוסמת לעיתים כניסה מתוך אפליקציות. במקרה כזה יש להיכנס בדרך אחרת.</string>
+    <string name="login_encrypted">חיבור מוצפן</string>
+    <string name="login_unencrypted">החיבור לא מוצפן</string>
+
+    <!-- Home -->
+    <string name="home_hello">שלום, %1$s</string>
+    <string name="home_ask_hint">שאלה על הנתונים</string>
+    <string name="home_ask_send">שליחה</string>
+    <string name="home_alerts">התראות</string>
+    <string name="home_no_alerts">אין התראות פעילות</string>
+    <string name="home_ask_why_named">לשאול למה %1$s פעילה</string>
+    <string name="home_ask_why_prompt">למה ההתראה ”%1$s“ פעילה?</string>
+    <string name="home_starred">מסומנים בכוכב</string>
+    <string name="home_recent">אחרונים</string>
+    <string name="home_empty_title">עוד אין כאן כלום</string>
+    <string name="home_empty_text">דשבורדים שמסמנים בכוכב או פותחים מופיעים כאן.</string>
+    <string name="home_empty_action">לכל הדשבורדים</string>
+    <plurals name="alert_instances">
+        <item quantity="one">מופע אחד</item>
+        <item quantity="two">שני מופעים</item>
+        <item quantity="other">%1$d מופעים</item>
+    </plurals>
+
+    <!-- Browse -->
+    <string name="browse_search">חיפוש דשבורדים</string>
+    <string name="browse_search_folder">חיפוש בתוך %1$s</string>
+    <string name="browse_clear">ניקוי החיפוש</string>
+    <string name="browse_starred">בכוכב</string>
+    <string name="browse_tags">תגיות</string>
+    <string name="browse_sort">מיון</string>
+    <string name="browse_sort_name">לפי שם, א עד ת</string>
+    <string name="browse_sort_name_reversed">לפי שם, ת עד א</string>
+    <string name="browse_sort_recent">נפתחו לאחרונה</string>
+    <string name="browse_folders">תיקיות</string>
+    <string name="browse_dashboards">דשבורדים</string>
+    <string name="browse_no_match_title">אין תוצאות</string>
+    <string name="browse_no_match_text">אפשר לנסות מילים אחרות או פחות סינון.</string>
+    <string name="browse_empty_title">עוד אין דשבורדים</string>
+    <string name="browse_empty_text">דשבורדים שיש לך גישה אליהם ב־Grafana מופיעים כאן.</string>
+    <string name="browse_empty_folder">התיקייה ריקה</string>
+    <plurals name="dashboard_count">
+        <item quantity="one">דשבורד אחד</item>
+        <item quantity="two">שני דשבורדים</item>
+        <item quantity="other">%1$d דשבורדים</item>
+    </plurals>
+
+    <!-- Dashboards -->
+    <string name="star_named">סימון %1$s בכוכב</string>
+    <string name="state_starred">מסומן בכוכב</string>
+    <string name="state_not_starred">לא מסומן בכוכב</string>
+    <string name="page_untitled">Grafana</string>
+    <string name="page_ask">שאלה לעוזר</string>
+    <string name="page_share">שיתוף קישור</string>
+    <string name="page_copy_link">העתקת הקישור</string>
+    <string name="page_pin">הוספה למסך הבית</string>
+    <string name="page_full_screen">מסך מלא</string>
+    <string name="page_exit_full_screen">יציאה ממסך מלא</string>
+    <string name="page_show_menu">הצגת התפריט של Grafana</string>
+    <string name="page_hide_menu">הסתרת התפריט של Grafana</string>
+    <string name="page_loading">טוען</string>
+
+    <!-- Time range -->
+    <string name="time_title">טווח זמן</string>
+    <string name="time_last">עד עכשיו</string>
+    <string name="time_calendar">לוח שנה</string>
+    <string name="time_custom">בחירת תאריכים</string>
+    <string name="time_auto_refresh">רענון אוטומטי</string>
+    <string name="time_auto_refresh_off">כבוי</string>
+    <string name="time_apply">אישור</string>
+    <string name="time_today">היום</string>
+    <string name="time_yesterday">אתמול</string>
+    <string name="time_this_week">השבוע</string>
+    <string name="time_last_week">השבוע שעבר</string>
+    <string name="time_this_month">החודש</string>
+    <string name="time_just_now">עכשיו</string>
+    <string name="time_custom_range">%1$s עד %2$s</string>
+    <string name="time_refresh_every">רענון, כל %1$s</string>
+    <plurals name="time_last_seconds">
+        <item quantity="one">השנייה האחרונה</item>
+        <item quantity="two">שתי השניות האחרונות</item>
+        <item quantity="other">%1$d השניות האחרונות</item>
+    </plurals>
+    <plurals name="time_last_minutes">
+        <item quantity="one">הדקה האחרונה</item>
+        <item quantity="two">שתי הדקות האחרונות</item>
+        <item quantity="other">%1$d הדקות האחרונות</item>
+    </plurals>
+    <plurals name="time_last_hours">
+        <item quantity="one">השעה האחרונה</item>
+        <item quantity="two">השעתיים האחרונות</item>
+        <item quantity="other">%1$d השעות האחרונות</item>
+    </plurals>
+    <plurals name="time_last_days">
+        <item quantity="one">היממה האחרונה</item>
+        <item quantity="two">היומיים האחרונים</item>
+        <item quantity="other">%1$d הימים האחרונים</item>
+    </plurals>
+    <plurals name="time_last_weeks">
+        <item quantity="one">השבוע האחרון</item>
+        <item quantity="two">השבועיים האחרונים</item>
+        <item quantity="other">%1$d השבועות האחרונים</item>
+    </plurals>
+    <plurals name="time_last_months">
+        <item quantity="one">החודש האחרון</item>
+        <item quantity="two">החודשיים האחרונים</item>
+        <item quantity="other">%1$d החודשים האחרונים</item>
+    </plurals>
+    <plurals name="time_last_years">
+        <item quantity="one">השנה האחרונה</item>
+        <item quantity="two">השנתיים האחרונות</item>
+        <item quantity="other">%1$d השנים האחרונות</item>
+    </plurals>
+    <string name="unit_seconds">%1$d שנ׳</string>
+    <string name="unit_minutes">%1$d דק׳</string>
+    <string name="unit_hours">%1$d שע׳</string>
+    <string name="unit_days">%1$d ימים</string>
+
+    <!-- Assistant -->
+    <string name="web_assistant_title">העוזר בגרסת הדפדפן</string>
+    <string name="no_assistant_missing_title">אין עוזר בשרת הזה</string>
+    <string name="no_assistant_missing_text">מנהל יכול להוסיף אותו על ידי התקנת התוסף Grafana Assistant.</string>
+    <string name="no_assistant_setup_title">צריך להגדיר את העוזר</string>
+    <string name="no_assistant_setup_admin">יש להוסיף מפתח של ספק AI בהגדרות התוסף.</string>
+    <string name="no_assistant_setup_user">יש לבקש ממנהל Grafana להוסיף מפתח של ספק AI.</string>
+    <string name="no_assistant_setup_action">להגדרות</string>
+    <string name="no_assistant_unknown_title">לא ניתן היה לבדוק אם יש עוזר</string>
+    <string name="no_assistant_open_anyway">לפתוח בכל זאת</string>
+
+    <!-- Settings -->
+    <string name="settings_appearance">מראה</string>
+    <string name="settings_theme">ערכת נושא</string>
+    <string name="settings_theme_system">לפי המערכת</string>
+    <string name="settings_theme_light">בהירה</string>
+    <string name="settings_theme_dark">כהה</string>
+    <string name="settings_wallpaper">צבעים לפי הטפט</string>
+    <string name="settings_language">שפה</string>
+    <string name="settings_server">שרת</string>
+    <string name="settings_version">גרסת Grafana</string>
+    <string name="settings_assistant">עוזר</string>
+    <string name="settings_assistant_ready">מוכן</string>
+    <string name="settings_assistant_ready_model">מוכן, %1$s</string>
+    <string name="settings_assistant_setup">צריך הגדרה</string>
+    <string name="settings_assistant_missing">לא מותקן</string>
+    <string name="settings_assistant_unknown">הבדיקה נכשלה</string>
+    <string name="settings_assistant_checking">בודק</string>
+    <string name="settings_about">על האפליקציה</string>
+    <string name="settings_app_version">גרסת האפליקציה</string>
+    <string name="settings_source">קוד המקור</string>
+    <string name="settings_unofficial">לא נוצרה על ידי Grafana Labs ואינה קשורה אליה</string>
+    <string name="role_admin">מנהל</string>
+    <string name="role_editor">עורך</string>
+    <string name="role_viewer">צופה</string>
+    <string name="sign_out_title">לצאת מהחשבון?</string>
+    <string name="sign_out_text">יהיה צריך להיכנס שוב אל %1$s.</string>
+    <string name="sign_out_chats">למחוק גם את השיחות עם העוזר ששמורות בטלפון</string>
+
+    <!-- Shortcuts -->
+    <string name="shortcut_assistant">שאלה</string>
+    <string name="shortcut_assistant_long">שאלה לעוזר</string>
+</resources>

@@ -1,3 +1,1 @@
-# Keep org.json / OkHttp models if needed in release builds.
--dontwarn okhttp3.**
--dontwarn okio.**
+# The libraries bring their own rules and the app uses no reflection.

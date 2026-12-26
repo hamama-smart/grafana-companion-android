@@ -1,124 +1,201 @@
 package io.github.yogevm15.grafana.ui.screens
 
-import androidx.compose.foundation.layout.Arrangement
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Cloud
-import androidx.compose.material.icons.outlined.Insights
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
+import io.github.yogevm15.grafana.R
+import io.github.yogevm15.grafana.data.ConnectProblem
+import io.github.yogevm15.grafana.ui.ConnectState
+import io.github.yogevm15.grafana.ui.components.StateAction
+import io.github.yogevm15.grafana.ui.components.StateMessage
+import io.github.yogevm15.grafana.ui.components.isLowWindow
+import io.github.yogevm15.grafana.ui.components.problemText
+import okhttp3.HttpUrl
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ConnectScreen(
-    initialUrl: String,
-    isConnecting: Boolean,
-    errorMessage: String?,
+    initialAddress: String,
+    state: ConnectState,
     onConnect: (String) -> Unit,
+    onConnectThrough: (HttpUrl) -> Unit,
+    onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var input by remember(initialUrl) {
-        mutableStateOf(initialUrl)
+    val address = rememberTextFieldState(initialAddress, TextRange(0, initialAddress.length))
+    val focus = LocalFocusManager.current
+    fun connect() {
+        if (address.text.isBlank() || state.isConnecting) return
+        focus.clearFocus()
+        onConnect(address.text.toString())
     }
+    BackHandler(enabled = state.returnTo != null || state.isConnecting, onBack = onCancel)
 
-    Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 24.dp, vertical = 48.dp),
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Insights,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.size(36.dp),
-                )
-                Text(
-                    text = "Grafana Companion",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = "Connect directly to your self-hosted Grafana server. Dashboards and Assistant use your normal Grafana session—no Cloud account or custom gateway required.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            Spacer(modifier = Modifier.height(28.dp))
-            OutlinedTextField(
-                value = input,
-                onValueChange = { input = it },
-                label = { Text("Grafana server URL") },
-                placeholder = { Text("https://grafana.example.com") },
-                leadingIcon = { Icon(Icons.Outlined.Cloud, contentDescription = null) },
-                singleLine = true,
-                enabled = !isConnecting,
-                isError = errorMessage != null,
-                supportingText = if (errorMessage != null) {
-                    { Text(errorMessage) }
-                } else {
-                    { Text("HTTPS required (HTTP allowed only for localhost / 127.0.0.1)") }
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        contentWindowInsets = WindowInsets.safeDrawing,
+        topBar = {
+            TopAppBar(
+                title = {},
+                navigationIcon = {
+                    if (state.returnTo != null) {
+                        IconButton(onClick = onCancel) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.action_back))
+                        }
+                    }
                 },
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Uri,
-                    imeAction = ImeAction.Go,
-                ),
-                keyboardActions = KeyboardActions(
-                    onGo = { if (!isConnecting) onConnect(input) },
-                ),
-                modifier = Modifier.fillMaxWidth(),
             )
-
-            Spacer(modifier = Modifier.height(20.dp))
-            Button(
-                onClick = { onConnect(input) },
-                enabled = !isConnecting && input.isNotBlank(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp),
+        },
+    ) { inner ->
+        Box(Modifier.fillMaxSize().padding(inner).imePadding(), contentAlignment = Alignment.TopCenter) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()).widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (isConnecting) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary,
+                if (!isLowWindow()) Box(
+                    Modifier.padding(bottom = 24.dp).size(112.dp).clip(MaterialShapes.Cookie12Sided.toShape()).background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        painterResource(R.drawable.ic_logo), contentDescription = null, modifier = Modifier.size(64.dp),
+                        colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onPrimaryContainer),
                     )
-                } else {
-                    Text("Connect")
+                }
+                Text(
+                    stringResource(R.string.connect_title), style = MaterialTheme.typography.headlineMediumEmphasized,
+                    textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() },
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    stringResource(R.string.connect_text), style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(32.dp))
+                val problem = state.problem
+                val isUnencrypted = address.text.trim().startsWith("http://", ignoreCase = true)
+                OutlinedTextField(
+                    state = address,
+                    label = { Text(stringResource(R.string.connect_field)) },
+                    placeholder = { Text(stringResource(R.string.connect_placeholder)) },
+                    leadingIcon = { Icon(Icons.Rounded.Dns, contentDescription = null) },
+                    enabled = !state.isConnecting,
+                    isError = problem != null,
+                    supportingText = when {
+                        problem != null -> {
+                            { Text(problemText(problem), Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+                        }
+                        isUnencrypted -> {
+                            { Text(stringResource(R.string.connect_unencrypted)) }
+                        }
+                        else -> null
+                    },
+                    // Addresses read left to right in every language.
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    keyboardOptions = KeyboardOptions(
+                        autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go,
+                    ),
+                    onKeyboardAction = { connect() },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(16.dp))
+                val connecting = stringResource(R.string.connect_connecting)
+                Button(
+                    onClick = ::connect,
+                    enabled = !state.isConnecting && address.text.isNotBlank(),
+                    contentPadding = ButtonDefaults.contentPaddingFor(56.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                ) {
+                    if (state.isConnecting) {
+                        CircularProgressIndicator(
+                            Modifier.size(24.dp).semantics { contentDescription = connecting }, strokeWidth = 3.dp,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    } else {
+                        Text(stringResource(R.string.action_connect), style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+                if (state.isConnecting) TextButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel)) }
+                if (problem is ConnectProblem.GuardedBy) {
+                    Spacer(Modifier.height(8.dp))
+                    FilledTonalButton(
+                        onClick = { onConnectThrough(problem.baseUrl) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    ) { Text(stringResource(R.string.connect_guarded_action), style = MaterialTheme.typography.titleMedium) }
                 }
             }
+        }
+    }
+}
+
+/** The server is known, but nothing was saved to show while it can't be reached. */
+@Composable
+fun UnreachableScreen(message: String, onRetry: () -> Unit, onChangeServer: () -> Unit, modifier: Modifier = Modifier) {
+    Scaffold(modifier.fillMaxSize(), contentWindowInsets = WindowInsets.safeDrawing) { inner ->
+        Box(Modifier.fillMaxSize().padding(inner), contentAlignment = Alignment.Center) {
+            StateMessage(
+                Icons.Rounded.CloudOff, stringResource(R.string.offline_title), text = message, isError = true,
+                action = StateAction(stringResource(R.string.action_retry), onRetry),
+                secondAction = StateAction(stringResource(R.string.action_change_server), onChangeServer),
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+            )
         }
     }
 }

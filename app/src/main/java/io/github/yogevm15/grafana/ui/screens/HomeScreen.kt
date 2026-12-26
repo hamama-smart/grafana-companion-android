@@ -1,290 +1,388 @@
 package io.github.yogevm15.grafana.ui.screens
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Dashboard
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.SpaceDashboard
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.github.yogevm15.grafana.data.AssistantStatus
+import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.data.DashboardSummary
-import io.github.yogevm15.grafana.ui.AppUiState
+import io.github.yogevm15.grafana.data.FiringAlert
+import io.github.yogevm15.grafana.data.RecentDashboard
+import io.github.yogevm15.grafana.ui.AppState
+import io.github.yogevm15.grafana.ui.components.DashboardRow
+import io.github.yogevm15.grafana.ui.components.RowIcon
+import io.github.yogevm15.grafana.ui.components.ScreenBar
+import io.github.yogevm15.grafana.ui.components.SectionHeader
+import io.github.yogevm15.grafana.ui.components.SkeletonRows
+import io.github.yogevm15.grafana.ui.components.StaleBanner
+import io.github.yogevm15.grafana.ui.components.StateAction
+import io.github.yogevm15.grafana.ui.components.StateMessage
+import io.github.yogevm15.grafana.ui.components.joinDetails
+import io.github.yogevm15.grafana.ui.components.problemText
+import io.github.yogevm15.grafana.ui.components.rowColors
+import io.github.yogevm15.grafana.ui.components.rowShapes
+import io.github.yogevm15.grafana.ui.components.screenBarBehavior
+import io.github.yogevm15.grafana.ui.components.timeAgo
+
+private const val MAX_STARRED = 8
+private const val MAX_RECENT = 6
+private const val MAX_ALERTS = 4
+
+class HomeActions(
+    val onRefresh: () -> Unit = {},
+    val onOpenDashboard: (uid: String, title: String) -> Unit = { _, _ -> },
+    val onOpenPage: (path: String) -> Unit = {},
+    val onToggleStar: (uid: String) -> Unit = {},
+    val onAsk: (prompt: String) -> Unit = {},
+    val onBrowse: () -> Unit = {},
+    val onBrowseStarred: () -> Unit = {},
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
-    state: AppUiState,
-    onRefresh: () -> Unit,
-    onOpenDashboard: (DashboardSummary) -> Unit,
-    onToggleStar: (DashboardSummary) -> Unit,
-    onOpenAssistant: () -> Unit,
-    onOpenBrowse: () -> Unit,
+    state: AppState,
+    actions: HomeActions,
+    contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
+    gridState: LazyGridState = rememberLazyGridState(),
 ) {
-    Column(modifier = modifier.fillMaxSize()) {
-        TopAppBar(
-            title = {
-                Column {
-                    Text(
-                        text = state.user?.let { "Hi, ${it.displayName}" } ?: "Grafana Companion",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = state.serverUrl.removePrefix("https://").removePrefix("http://"),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            },
-            actions = {
-                IconButton(onClick = onRefresh, enabled = !state.isRefreshing) {
-                    Icon(Icons.Outlined.Refresh, contentDescription = "Refresh")
-                }
-            },
-        )
-
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            if (!state.statusBanner.isNullOrBlank()) {
-                item {
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.errorContainer,
-                        ),
-                    ) {
-                        Text(
-                            text = state.statusBanner,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(12.dp),
-                        )
-                    }
-                }
-            }
-
-            item {
-                AssistantEntryCard(
-                    status = state.assistantStatus,
-                    onClick = onOpenAssistant,
-                )
-            }
-
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+    val scrollBehavior = screenBarBehavior()
+    Scaffold(
+        modifier = modifier.fillMaxSize().consumeWindowInsets(contentPadding).nestedScroll(scrollBehavior.nestedScrollConnection),
+        contentWindowInsets = WindowInsets.safeDrawing,
+        topBar = {
+            ScreenBar(
+                stringResource(R.string.home_hello, state.user?.displayName.orEmpty().trim().substringBefore(' ')), scrollBehavior,
+                subtitle = state.urls?.label,
+                actions = { RefreshMenu(actions.onRefresh) },
+            )
+        },
+    ) { inner ->
+        RefreshBox(state.isRefreshing, actions.onRefresh, Modifier.fillMaxSize().padding(top = inner.calculateTopPadding())) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val isWide = maxWidth >= 720.dp
+                val hasLargeText = LocalDensity.current.fontScale >= 1.3f
+                val columns = if (isWide) 4 else 2
+                val rowSpan: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(2) }
+                val cardSpan: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(if (hasLargeText) 2 else 1) }
+                val direction = LocalLayoutDirection.current
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(columns),
+                    state = gridState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = 16.dp + inner.calculateStartPadding(direction),
+                        end = 16.dp + inner.calculateEndPadding(direction),
+                        top = 4.dp,
+                        bottom = 24.dp + inner.calculateBottomPadding() + contentPadding.calculateBottomPadding(),
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (isWide) 8.dp else ListItemDefaults.SegmentedGap),
                 ) {
-                    Text(
-                        text = "Starred dashboards",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = "Browse all",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.clickable(onClick = onOpenBrowse),
-                    )
-                }
-            }
-
-            if (state.starredDashboards.isEmpty()) {
-                item {
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        ),
-                    ) {
-                        Text(
-                            text = "No starred dashboards yet. Open Browse and tap the star on any dashboard to pin it here.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(16.dp),
-                        )
+                    val rowColumns = columns / 2
+                    val problem = state.refreshProblem
+                    if (problem != null && state.library != null) {
+                        fullWidth("stale") { StaleBanner(problem, actions.onRefresh, Modifier.padding(bottom = 12.dp)) }
                     }
-                }
-            } else {
-                items(state.starredDashboards, key = { "starred-${it.uid}" }) { dash ->
-                    DashboardRowCard(
-                        dashboard = dash,
-                        onOpen = { onOpenDashboard(dash) },
-                        onToggleStar = { onToggleStar(dash) },
-                    )
-                }
-            }
-
-            if (state.recentDashboards.isNotEmpty()) {
-                item {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Recently opened",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-                items(state.recentDashboards, key = { "recent-${it.uid}" }) { dash ->
-                    DashboardRowCard(
-                        dashboard = dash,
-                        onOpen = { onOpenDashboard(dash) },
-                        onToggleStar = { onToggleStar(dash) },
-                    )
+                    if (state.offersAssistant) {
+                        fullWidth("ask") { AskBox(actions.onAsk, Modifier.padding(bottom = 4.dp)) }
+                    }
+                    state.alerts?.let { alerts(it, state.offersAssistant, rowColumns, rowSpan, actions) }
+                    content(state, rowColumns, rowSpan, cardSpan, actions)
                 }
             }
         }
     }
 }
 
-@Composable
-private fun AssistantEntryCard(
-    status: AssistantStatus,
-    onClick: () -> Unit,
+private fun LazyGridScope.fullWidth(key: String, content: @Composable () -> Unit) =
+    item(key = key, span = { GridItemSpan(maxLineSpan) }, contentType = key) { content() }
+
+private fun LazyGridScope.alerts(
+    alerts: List<FiringAlert>,
+    offersAssistant: Boolean,
+    columns: Int,
+    span: LazyGridItemSpanScope.() -> GridItemSpan,
+    actions: HomeActions,
 ) {
-    val subtitle = when (status) {
-        is AssistantStatus.Available -> when {
-            !status.configured -> "Plugin installed, provider key not configured yet"
-            status.defaultModel.isNotBlank() -> "Ready · ${status.defaultModel}"
-            else -> "Ready · ${status.modelCount} model(s)"
-        }
-        AssistantStatus.Checking -> "Checking Assistant availability…"
-        AssistantStatus.NotInstalled -> "grafana-assistant-app is not installed on this server"
-        is AssistantStatus.Error -> "Could not check assistant (${status.message})"
-        AssistantStatus.Unknown -> "Chat with your dashboards and sensor data"
-    }
-
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-        ),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.AutoAwesome,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(28.dp),
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Assistant",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+    if (alerts.isEmpty()) {
+        fullWidth("no-alerts") {
+            Row(
+                Modifier.padding(horizontal = 4.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
+                Text(stringResource(R.string.home_no_alerts), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        return
+    }
+    fullWidth("alerts-header") {
+        SectionHeader(
+            stringResource(R.string.home_alerts),
+            actionLabel = stringResource(R.string.action_show_all).takeIf { alerts.size > MAX_ALERTS },
+            onAction = { actions.onOpenPage("alerting/list?search=state%3Afiring") },
+        )
+    }
+    val shown = alerts.take(MAX_ALERTS)
+    itemsIndexed(shown, key = { index, alert -> "alert-$index-${alert.name}" }, span = { _, _ -> span() }, contentType = { _, _ -> "alert" }) { index, alert ->
+        AlertRow(alert, offersAssistant, index, shown.size, columns, actions, Modifier.animateItem())
     }
 }
 
 @Composable
-fun DashboardRowCard(
-    dashboard: DashboardSummary,
-    onOpen: () -> Unit,
-    onToggleStar: () -> Unit,
+private fun AlertRow(
+    alert: FiringAlert,
+    offersAssistant: Boolean,
+    index: Int,
+    count: Int,
+    columns: Int,
+    actions: HomeActions,
     modifier: Modifier = Modifier,
 ) {
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onOpen),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface,
-        ),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Dashboard,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+    val details = joinDetails(
+        alert.since?.let { timeAgo(it) },
+        if (alert.count > 1) pluralStringResource(R.plurals.alert_instances, alert.count, alert.count) else null,
+        alert.summary ?: alert.folder,
+    )
+    val prompt = stringResource(R.string.home_ask_why_prompt, alert.name)
+    SegmentedListItem(
+        onClick = { alert.path?.let(actions.onOpenPage) },
+        shapes = rowShapes(index, count, columns),
+        colors = rowColors(),
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        leadingContent = {
+            RowIcon(
+                Icons.Rounded.NotificationsActive,
+                container = MaterialTheme.colorScheme.errorContainer,
+                content = MaterialTheme.colorScheme.onErrorContainer,
             )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = dashboard.title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                val meta = buildList {
-                    dashboard.folderTitle?.let { add(it) }
-                    if (dashboard.tags.isNotEmpty()) add(dashboard.tags.take(3).joinToString(" · "))
-                }.joinToString("  •  ")
-                if (meta.isNotEmpty()) {
-                    Text(
-                        text = meta,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+        },
+        supportingContent = { Text(details, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        trailingContent = if (offersAssistant) {
+            {
+                IconButton(onClick = { actions.onAsk(prompt) }) {
+                    Icon(
+                        Icons.Outlined.AutoAwesome,
+                        contentDescription = stringResource(R.string.home_ask_why_named, alert.name),
+                        tint = MaterialTheme.colorScheme.primary,
                     )
                 }
             }
-            IconButton(onClick = onToggleStar) {
-                Icon(
-                    imageVector = if (dashboard.isStarred) Icons.Outlined.Star else Icons.Outlined.StarOutline,
-                    contentDescription = if (dashboard.isStarred) "Unstar dashboard" else "Star dashboard",
-                    tint = if (dashboard.isStarred) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
+        } else {
+            null
+        },
+    ) {
+        Text(alert.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+private fun LazyGridScope.content(
+    state: AppState,
+    columns: Int,
+    rowSpan: LazyGridItemSpanScope.() -> GridItemSpan,
+    cardSpan: LazyGridItemSpanScope.() -> GridItemSpan,
+    actions: HomeActions,
+) {
+    val library = state.library
+    if (library == null) {
+        fullWidth("loading") {
+            val problem = state.refreshProblem
+            if (problem == null) {
+                SkeletonRows(6, Modifier.padding(top = 12.dp))
+            } else {
+                StateMessage(
+                    Icons.Rounded.CloudOff, stringResource(R.string.offline_title), text = problemText(problem), isError = true,
+                    action = StateAction(stringResource(R.string.action_retry), actions.onRefresh),
                 )
             }
         }
+        return
     }
+    val starred = library.dashboards.filter { it.isStarred }.sortedBy { it.title.lowercase() }
+    val recents = state.recents.take(MAX_RECENT)
+    if (starred.isEmpty() && recents.isEmpty()) {
+        fullWidth("empty") {
+            StateMessage(
+                Icons.Outlined.StarOutline,
+                stringResource(R.string.home_empty_title),
+                text = stringResource(R.string.home_empty_text),
+                action = StateAction(stringResource(R.string.home_empty_action), actions.onBrowse),
+            )
+        }
+        return
+    }
+    if (starred.isNotEmpty()) {
+        fullWidth("starred-header") {
+            SectionHeader(
+                stringResource(R.string.home_starred),
+                actionLabel = stringResource(R.string.action_show_all).takeIf { starred.size > MAX_STARRED },
+                onAction = actions.onBrowseStarred,
+            )
+        }
+        itemsIndexed(starred.take(MAX_STARRED), key = { _, d -> "star-${d.uid}" }, span = { _, _ -> cardSpan() }, contentType = { _, _ -> "card" }) { _, dashboard ->
+            StarredCard(dashboard, { actions.onOpenDashboard(dashboard.uid, dashboard.title) }, Modifier.padding(bottom = if (columns == 1) 6.dp else 0.dp).animateItem())
+        }
+    }
+    if (recents.isNotEmpty()) {
+        fullWidth("recent-header") { SectionHeader(stringResource(R.string.home_recent)) }
+        itemsIndexed(recents, key = { _, d -> "recent-${d.uid}" }, span = { _, _ -> rowSpan() }, contentType = { _, _ -> "row" }) { index, recent ->
+            RecentRow(recent, library.dashboards.firstOrNull { it.uid == recent.uid }, index, recents.size, columns, actions, Modifier.animateItem())
+        }
+    }
+}
+
+@Composable
+private fun RecentRow(
+    recent: RecentDashboard,
+    dashboard: DashboardSummary?,
+    index: Int,
+    count: Int,
+    columns: Int,
+    actions: HomeActions,
+    modifier: Modifier = Modifier,
+) {
+    DashboardRow(
+        title = dashboard?.title ?: recent.title,
+        details = joinDetails(timeAgo(recent.openedAt), dashboard?.folderTitle ?: recent.folderTitle),
+        shapes = rowShapes(index, count, columns),
+        onOpen = { actions.onOpenDashboard(recent.uid, recent.title) },
+        isStarred = dashboard?.isStarred,
+        onToggleStar = { actions.onToggleStar(recent.uid) },
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun StarredCard(dashboard: DashboardSummary, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    Card(
+        onClick = onOpen,
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.largeIncreased,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        ),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().heightIn(min = 132.dp).padding(16.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Icon(Icons.Rounded.SpaceDashboard, contentDescription = null, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.size(12.dp))
+            Column {
+                Text(dashboard.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                dashboard.folderTitle?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+/** A question typed here goes straight to the assistant. */
+@Composable
+private fun AskBox(onAsk: (String) -> Unit, modifier: Modifier = Modifier) {
+    val text = rememberTextFieldState()
+    val focus = LocalFocusManager.current
+    val canSend by remember { derivedStateOf { text.text.isNotBlank() } }
+    fun send() {
+        val prompt = text.text.toString().trim()
+        if (prompt.isEmpty()) return
+        text.clearText()
+        focus.clearFocus()
+        onAsk(prompt)
+    }
+    TextField(
+        state = text,
+        modifier = modifier.fillMaxWidth(),
+        placeholder = { Text(stringResource(R.string.home_ask_hint)) },
+        leadingIcon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+        trailingIcon = {
+            FilledIconButton(
+                onClick = ::send,
+                enabled = canSend,
+                shapes = IconButtonDefaults.shapes(),
+                modifier = Modifier.padding(end = 4.dp),
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = stringResource(R.string.home_ask_send))
+            }
+        },
+        lineLimits = TextFieldLineLimits.MultiLine(1, 4),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
+        onKeyboardAction = { send() },
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+        ),
+    )
 }
