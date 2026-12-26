@@ -26,7 +26,7 @@ chmod -R a+rX "$work"
 docker run -d --name e2e-prom --network e2e -v "$work/prometheus.yml:/etc/prometheus/prometheus.yml:ro" prom/prometheus >/dev/null
 docker run -d --name e2e-mock --network e2e -v "$(realpath "$mock"):/mock.mjs:ro" node:24-alpine node /mock.mjs 0.0.0.0 8099 >/dev/null
 docker run -d --name e2e-grafana --network e2e -p "127.0.0.1:$port:$port" -e GF_SERVER_HTTP_PORT="$port" \
-  -e GF_PLUGINS_PREINSTALL_SYNC="grafana-llm-app@1.3.0,grafana-assistant-app@$PLUGIN@https://github.com/yogevm15/grafana-assistant-byok/releases/download/v$PLUGIN/grafana-assistant-app-$PLUGIN.zip" \
+  -e GF_PLUGINS_PREINSTALL_SYNC="grafana-llm-app@1.3.0,grafana-assistant-app@$PLUGIN@https://github.com/hamama-smart/grafana-assistant-byok/releases/download/v$PLUGIN/grafana-assistant-app-$PLUGIN.zip" \
   -e GF_PLUGINS_ALLOW_LOADING_UNSIGNED_PLUGINS=grafana-assistant-app \
   -e GF_PLUGINS_DISABLE_PLUGINS=grafana-assistantonboarding-app \
   -e GF_SECURITY_ADMIN_PASSWORD=admin-dev -e GF_SERVER_ROOT_URL="$url/" \

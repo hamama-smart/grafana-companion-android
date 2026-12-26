@@ -87,7 +87,7 @@ import io.github.yogevm15.grafana.ui.components.screenBarBehavior
 import io.github.yogevm15.grafana.ui.theme.hasWallpaperColors
 import io.github.yogevm15.grafana.util.ExternalLinks
 
-private const val SOURCE_URL = "https://github.com/yogevm15/grafana-companion-android"
+private const val SOURCE_URL = "https://github.com/hamama-smart/grafana-companion-android"
 
 class SettingsActions(
     val onSetTheme: (ThemeMode) -> Unit = {},

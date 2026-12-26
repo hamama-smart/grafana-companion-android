@@ -16,7 +16,7 @@ It talks directly to your Grafana: no Grafana Cloud, no gateway in between, no t
 
 ## The assistant
 
-It needs the [Assistant BYOK](https://github.com/yogevm15/grafana-assistant-byok) plugin 1.5 or newer on your Grafana, with an AI provider key set up there. The key stays on the server. Models, rules and monthly limits are the same as on the web; chats are kept on the phone.
+It needs the [Assistant BYOK](https://github.com/hamama-smart/grafana-assistant-byok) plugin 1.5 or newer on your Grafana, with an AI provider key set up there. The key stays on the server. Models, rules and monthly limits are the same as on the web; chats are kept on the phone.
 
 The assistant in the app reads and explains. To build or edit a dashboard, it offers the plugin's web version, which opens in the app.
 
@@ -44,7 +44,7 @@ The unit tests also draw every screen, into `app/build/screenshots` and `app/bui
 `e2e/device_test.py` uses the installed app like a person would, against a real Grafana with sample data and a scripted AI provider. GitHub Actions runs it on an emulator for every push, with the minified build. On your own computer:
 
 ```bash
-git clone https://github.com/yogevm15/grafana-assistant-byok ../plugin
+git clone https://github.com/hamama-smart/grafana-assistant-byok ../plugin
 e2e/server.sh ../plugin/dev/mock-provider.mjs
 pip install uiautomator2
 adb reverse tcp:3000 tcp:3000

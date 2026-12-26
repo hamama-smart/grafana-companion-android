@@ -53,7 +53,7 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/checkout@v6
         if: matrix.options == ''
-        with: { repository: yogevm15/grafana-assistant-byok, ref: v1.5.1, path: plugin, sparse-checkout: dev }
+        with: { repository: hamama-smart/grafana-assistant-byok, ref: v1.5.1, path: plugin, sparse-checkout: dev }
       - uses: actions/download-artifact@v7
         with: { name: app-test }
       - name: Allow hardware acceleration
