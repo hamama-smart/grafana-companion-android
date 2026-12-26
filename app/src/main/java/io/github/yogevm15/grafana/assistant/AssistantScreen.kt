@@ -81,6 +81,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -385,6 +386,7 @@ private fun ChatPage(
     var contextOpen by rememberSaveable { mutableStateOf(false) }
     var toolsNoticeClosed by rememberSaveable { mutableStateOf(false) }
 
+    val keyboard = LocalSoftwareKeyboardController.current
     val notices = NoticeActions(
         retry = { controller.refresh() },
         signIn = onSessionEnded,
@@ -398,6 +400,8 @@ private fun ChatPage(
         edit = {
             controller.startEdit()
             focus.requestFocus()
+            // Sending closes the keyboard but keeps the focus, so the focus alone doesn't bring it back.
+            keyboard?.show()
         },
         showVersion = { controller.showVersion(it) },
         share = { text -> context.start(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null)) },

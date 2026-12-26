@@ -849,8 +849,9 @@ class ScreenTest {
     @Test
     fun `sending closes the keyboard and keeps the focus`() {
         var hidden = 0
+        var shown = 0
         val keyboard = object : SoftwareKeyboardController {
-            override fun show() = Unit
+            override fun show() { shown++ }
             override fun hide() { hidden++ }
         }
         val session = grafana.session()
@@ -867,6 +868,10 @@ class ScreenTest {
         click(hasContentDescription("Send"))
         assertEquals(1, hidden)
         rule.onNode(hasSetTextAction()).assertIsFocused()
+        // The focus alone wouldn't open it again.
+        val before = shown
+        click(hasContentDescription("Edit message"))
+        assertEquals(before + 1, shown)
     }
 
     @Test

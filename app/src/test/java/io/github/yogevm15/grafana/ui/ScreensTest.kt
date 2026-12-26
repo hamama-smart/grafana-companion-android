@@ -131,6 +131,20 @@ class ScreensTest {
     }
 
     @Test
+    fun `an unencrypted server that nobody asked for has to be confirmed`() {
+        val asked = mutableListOf<String>()
+        var connect by mutableStateOf(ConnectState())
+        val found = ConnectProblem.Unencrypted("http://nas.local:3000/".toHttpUrl(), ConnectProblem.UntrustedCertificate("nas.local"))
+        show { ConnectScreen("", connect, { asked += it; connect = ConnectState(problem = found) }, {}, {}) }
+        rule.onNode(hasSetTextAction()).performTextInput("nas.local")
+        rule.onNodeWithText("Connect").performClick()
+        rule.onNodeWithText("doesn't trust the certificate", substring = true).assertExists()
+        rule.onNodeWithText("without encryption. Others", substring = true).assertExists()
+        rule.onNodeWithText("Connect without encryption").performClick()
+        assertEquals(listOf("nas.local", "http://nas.local:3000"), asked)
+    }
+
+    @Test
     fun `only a check the user asked for covers the sign-in page`() {
         var login by mutableStateOf(LoginState(isChecking = true))
         show { LoginFrame("https://grafana.example.com/login", login, {}, {}, {}, {}, {}) { Box(Modifier.fillMaxSize()) } }

@@ -249,5 +249,10 @@ class CookieGrafanaSession(
     override val user: GrafanaUser,
     private val http: SessionHttp,
 ) : GrafanaSession {
-    override suspend fun open(request: Request): Response = http.open(baseUrl, request)
+    override suspend fun open(request: Request): Response {
+        val response = http.open(baseUrl, request)
+        if (response.code !in 300..399) return response
+        response.useOnIo { }
+        throw UnauthorizedException()
+    }
 }

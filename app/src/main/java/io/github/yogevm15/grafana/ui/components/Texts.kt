@@ -34,6 +34,10 @@ fun problemText(problem: ConnectProblem): String = when (problem) {
     is ConnectProblem.DatabaseDown -> stringResource(R.string.problem_database_down, problem.host)
     is ConnectProblem.BasicAuth -> stringResource(R.string.problem_basic_auth, problem.host)
     is ConnectProblem.GuardedBy -> stringResource(R.string.problem_guarded, problem.guard)
+    is ConnectProblem.Unencrypted -> listOfNotNull(
+        problem.https?.let { problemText(it) },
+        stringResource(R.string.problem_unencrypted, problem.baseUrl.toString().trimEnd('/')),
+    ).joinToString("\n\n")
     is ConnectProblem.Unreachable -> stringResource(R.string.problem_unreachable, problem.host)
 }
 

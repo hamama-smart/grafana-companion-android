@@ -236,11 +236,13 @@ class AssistantController(
 
     /** Reads the configuration, tools, rules and preferences again. */
     fun refresh() {
-        scope.launch {
-            loading?.cancel()
-            if (now.config == null) set { copy(health = Health.Loading) }
-            loading = scope.launch { load() }
-        }
+        scope.launch { startLoading() }
+    }
+
+    private fun startLoading() {
+        loading?.cancel()
+        if (now.config == null) set { copy(health = Health.Loading) }
+        loading = scope.launch { load() }
     }
 
     /** The chat came on screen: picks up what an admin changed in the meantime. */
@@ -492,9 +494,11 @@ class AssistantController(
         show(Conversation.new())
     }
 
-    fun select(id: String) = scope.launch {
-        if (id == now.current.id) return@launch
-        val c = running?.takeIf { it.id == id } ?: store.load(id) ?: return@launch
+    fun select(id: String) = scope.launch { open(id) }
+
+    private fun open(id: String) {
+        if (id == now.current.id) return
+        val c = running?.takeIf { it.id == id } ?: store.load(id) ?: return
         endEdit()
         show(c)
     }
@@ -592,16 +596,26 @@ class AssistantController(
     fun handle(launch: AssistantLaunch) = scope.launch {
         if (handledLaunch == launch.id) return@launch
         handledLaunch = launch.id
+        launch.conversationId?.let { return@launch open(it) }
         if (launch.newConversation && now.current.exchanges.isNotEmpty()) {
             endEdit()
             show(Conversation.new())
         }
-        launch.context?.let(::attach)
+        // Without a page of its own, the question isn't about the page of an earlier one.
+        if (launch.context != null) attach(launch.context) else set { copy(context = null, panelTitle = null) }
         val prompt = launch.prompt?.trim().orEmpty()
         if (prompt.isEmpty()) return@launch
         endEdit()
         if (launch.autoSend) {
-            withTimeoutOrNull(LOAD_TIMEOUT_MS) { state.first { it.health != Health.Loading } }
+            withTimeoutOrNull(LOAD_TIMEOUT_MS) {
+                if (now.health != Health.Ready && now.health != Health.Loading) {
+                    // What was wrong the last time may have passed since. A load that
+                    // still runs may have come to its verdict before that.
+                    startLoading()
+                    while (now.health != Health.Ready && loading?.isActive == true) loading?.join()
+                }
+                state.first { it.health != Health.Loading }
+            }
             if (now.canAsk) {
                 answer(prompt, retry = false)
                 return@launch

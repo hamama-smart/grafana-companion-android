@@ -30,6 +30,7 @@ class WebHelpersTest {
         assertNull(ExternalLinks.intentFor("javascript:alert(1)"))
         assertNull(ExternalLinks.intentFor("file:///data/data/x"))
         assertNull(ExternalLinks.intentFor("content://x/y"))
+        for (scheme in listOf("file", "FILE", "content", "javascript")) assertNull(ExternalLinks.intentFor("intent:///x#Intent;scheme=$scheme;end"))
         assertEquals(Intent.ACTION_VIEW, ExternalLinks.intentFor("mailto:sam@example.com")?.action)
         val intent = ExternalLinks.intentFor("intent://x#Intent;scheme=app;component=com.example/.Secret;SEL;action=x;end")
         assertNotNull(intent)

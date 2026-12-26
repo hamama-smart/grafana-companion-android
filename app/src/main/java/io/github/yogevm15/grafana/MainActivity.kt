@@ -18,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.yogevm15.grafana.assistant.background.AnswerNotifications
 import io.github.yogevm15.grafana.data.ThemeMode
 import io.github.yogevm15.grafana.ui.AppViewModel
 import io.github.yogevm15.grafana.ui.GrafanaCompanionApp
@@ -61,7 +62,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handle(intent: Intent) {
         when (intent.action) {
-            Shortcuts.ACTION_ASSISTANT -> viewModel.askAssistant()
+            Shortcuts.ACTION_ASSISTANT -> viewModel.askAssistant(conversationId = intent.getStringExtra(AnswerNotifications.EXTRA_CONVERSATION))
             Shortcuts.ACTION_DASHBOARD -> intent.getStringExtra(Shortcuts.EXTRA_UID)?.let {
                 viewModel.openLink(GrafanaUrls.dashboardPath(it))
             }

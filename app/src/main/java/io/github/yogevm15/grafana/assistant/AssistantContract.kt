@@ -17,4 +17,6 @@ data class AssistantLaunch(
     val prompt: String? = null,
     val autoSend: Boolean = false,
     val newConversation: Boolean = false,
+    /** Opens this conversation, and does nothing else. */
+    val conversationId: String? = null,
 )

@@ -18,7 +18,8 @@ interface GrafanaSession {
      * Grafana asks for it. The caller closes the response; the body may be a
      * stream (server-sent events) with no overall time limit. Cancelling the
      * coroutine, also while the body is read, cancels the call. Any HTTP status
-     * except 401 is returned as is.
+     * except 401 and redirects is returned as is: Grafana's API never redirects,
+     * but a sign-in page in front of it does, once its own session is over.
      *
      * @throws UnauthorizedException when the session has ended
      * @throws java.io.IOException when Grafana can't be reached

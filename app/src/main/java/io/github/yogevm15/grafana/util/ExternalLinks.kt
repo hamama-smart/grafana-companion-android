@@ -3,6 +3,7 @@ package io.github.yogevm15.grafana.util
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.os.FileUriExposedException
 import androidx.core.net.toUri
 
 /** Opens links that don't belong in the app. */
@@ -21,6 +22,8 @@ object ExternalLinks {
         false
     } catch (_: SecurityException) {
         false
+    } catch (_: FileUriExposedException) {
+        false
     }
 
     /** The same rules as a browser: a page may start only what other apps offer to web pages. */
@@ -33,6 +36,7 @@ object ExternalLinks {
         } catch (_: java.net.URISyntaxException) {
             return null
         }
+        if (intent.data?.scheme?.lowercase() in BLOCKED) return null
         return intent.apply {
             addCategory(Intent.CATEGORY_BROWSABLE)
             component = null

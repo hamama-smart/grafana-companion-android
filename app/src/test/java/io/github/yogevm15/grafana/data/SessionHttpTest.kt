@@ -72,6 +72,16 @@ class SessionHttpTest {
     private suspend fun get(path: String) = session.open(session.request(path).build()).use { it.body.string() }
 
     @Test
+    fun `a sign-in page in front of Grafana means the session is over`() = runBlocking {
+        answer { MockResponse().setResponseCode(302).addHeader("Location", "https://sso.example.com/login") }
+        try {
+            get("api/plugins/x/resources/config")
+            fail("no exception")
+        } catch (_: UnauthorizedException) {
+        }
+    }
+
+    @Test
     fun `sends the shared cookie to the sub-path`() = runBlocking {
         answer { MockResponse().setBody("ok") }
         assertEquals("ok", get("api/user"))

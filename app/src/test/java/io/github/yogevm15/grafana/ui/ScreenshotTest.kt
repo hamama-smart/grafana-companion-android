@@ -56,6 +56,7 @@ import io.github.yogevm15.grafana.ui.theme.GrafanaCompanionTheme
 import io.github.yogevm15.grafana.util.TimeRange
 import io.github.yogevm15.grafana.web.PageFailure
 import java.io.File
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -188,6 +189,13 @@ class ScreenshotTest {
     @Test fun connectProblem() = connect(
         "connect-problem", Look.BLUE_DARK, ConnectState(problem = ConnectProblem.UntrustedCertificate("grafana.example.com"), returnTo = Phase.READY),
         "grafana.example.com",
+    )
+    @Test fun connectUnencrypted() = connect(
+        "connect-unencrypted", Look.LIGHT, ConnectState(problem = ConnectProblem.Unencrypted("http://nas.local:3000/".toHttpUrl())), "nas.local",
+    )
+    @Test @Config(qualifiers = "+iw-ldrtl") fun connectUnencryptedHebrew() = connect(
+        "connect-unencrypted-hebrew", Look.DARK,
+        ConnectState(problem = ConnectProblem.Unencrypted("http://nas.local:3000/".toHttpUrl(), ConnectProblem.UntrustedCertificate("nas.local"))), "nas.local",
     )
     @Test fun connecting() = connect("connect-busy", Look.DARK, ConnectState(isConnecting = true), "http://192.168.1.20:3000")
     @Test @Config(qualifiers = "+iw-ldrtl") fun connectHebrew() = connect(

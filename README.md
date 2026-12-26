@@ -23,7 +23,7 @@ The assistant in the app reads and explains. To build or edit a dashboard, it of
 ## Security
 
 - You sign in on Grafana's own page, so passwords, SSO and two-factor sign-in work as usual. The app stores no passwords, only Grafana's session cookie.
-- Plain `http://` is refused for addresses on the internet and allowed on private networks, with a warning.
+- Plain `http://` is refused for addresses on the internet and allowed on private networks, only after a warning.
 - Certificates from your own authority work once it's installed on the phone.
 - Links that lead away from your Grafana open in the browser.
 - Nothing is included in Android's backups. Signing out can also delete the chats on the phone.

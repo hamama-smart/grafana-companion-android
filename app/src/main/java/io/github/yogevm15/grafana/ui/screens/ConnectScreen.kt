@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -179,6 +180,16 @@ fun ConnectScreen(
                     }
                 }
                 if (state.isConnecting) TextButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel)) }
+                if (problem is ConnectProblem.Unencrypted) {
+                    Spacer(Modifier.height(8.dp))
+                    FilledTonalButton(
+                        onClick = {
+                            address.setTextAndPlaceCursorAtEnd(problem.baseUrl.toString().trimEnd('/'))
+                            connect()
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    ) { Text(stringResource(R.string.connect_unencrypted_action), style = MaterialTheme.typography.titleMedium) }
+                }
                 if (problem is ConnectProblem.GuardedBy) {
                     Spacer(Modifier.height(8.dp))
                     FilledTonalButton(

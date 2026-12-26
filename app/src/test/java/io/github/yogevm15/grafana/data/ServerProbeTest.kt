@@ -51,9 +51,24 @@ class ServerProbeTest {
     }
 
     @Test
-    fun `falls back to http on a local network`() {
+    fun `asks before it uses http that nobody typed`() {
         answer { MockResponse().setBody(healthy) }
-        assertEquals("http://$address/", (find(address) as ProbeResult.Found).baseUrl.toString())
+        assertEquals(ConnectProblem.Unencrypted(server.url("/")), problem(address))
+        assertEquals("http://$address/", (find("http://$address") as ProbeResult.Found).baseUrl.toString())
+        // Also before signing in to what guards it.
+        answer { MockResponse().setResponseCode(302).addHeader("Location", "https://sso.example.com/login") }
+        assertEquals(ConnectProblem.Unencrypted(server.url("/")), problem(address))
+    }
+
+    @Test
+    fun `says that the certificate is why only http is left`() {
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            if (chain.request().url.isHttps) throw SSLHandshakeException("x").apply { initCause(CertPathValidatorException("Trust anchor not found")) }
+            chain.proceed(chain.request())
+        }.build()
+        answer { MockResponse().setBody(healthy) }
+        val result = runBlocking { ServerProbe(SessionHttp(MemoryCookieStore(), client)).find(address) } as ProbeResult.Failed
+        assertEquals(ConnectProblem.Unencrypted(server.url("/"), ConnectProblem.UntrustedCertificate(server.hostName)), result.problem)
     }
 
     @Test

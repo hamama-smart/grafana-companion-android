@@ -31,6 +31,9 @@ sealed interface ConnectProblem {
 
     /** Another sign-in page guards the server. Signing in there may still lead to Grafana. */
     data class GuardedBy(val guard: String, val baseUrl: HttpUrl) : ConnectProblem
+
+    /** Found, but only over plain http, which the user didn't ask for. [https] is what is wrong with the certificate, if that is why. */
+    data class Unencrypted(val baseUrl: HttpUrl, val https: ConnectProblem? = null) : ConnectProblem
     data class Unreachable(val host: String) : ConnectProblem
 }
 
@@ -45,25 +48,37 @@ class ServerProbe(private val http: SessionHttp) {
     suspend fun find(input: String): ProbeResult = when (val parsed = ServerAddress.parse(input)) {
         ServerAddress.Parsed.Invalid -> ProbeResult.Failed(ConnectProblem.InvalidAddress)
         is ServerAddress.Parsed.PublicHttp -> ProbeResult.Failed(ConnectProblem.PublicHttp(parsed.host))
-        is ServerAddress.Parsed.Candidates -> tryAll(parsed.urls)
+        is ServerAddress.Parsed.Candidates -> tryAll(parsed.urls, httpAllowed = parsed.urls.none { it.isHttps })
     }
 
-    private suspend fun tryAll(candidates: List<HttpUrl>): ProbeResult {
+    private suspend fun tryAll(candidates: List<HttpUrl>, httpAllowed: Boolean): ProbeResult {
         val queue = ArrayDeque(candidates)
         val tried = mutableSetOf<HttpUrl>()
         val deadOrigins = mutableSetOf<String>()
         var problem: ConnectProblem? = null
+        var certificate: ConnectProblem? = null
         while (queue.isNotEmpty() && tried.size < MAX_TRIES) {
             val base = queue.removeFirst()
             if (origin(base) in deadOrigins || !tried.add(base)) continue
             when (val answer = ask(base)) {
-                is Answer.Ok -> return ProbeResult.Found(base, answer.health)
+                is Answer.Ok -> return if (base.isHttps || httpAllowed) {
+                    ProbeResult.Found(base, answer.health)
+                } else {
+                    ProbeResult.Failed(ConnectProblem.Unencrypted(base, certificate))
+                }
                 is Answer.MovedTo -> if (answer.base !in tried) queue.addFirst(answer.base)
                 is Answer.Bad -> {
                     if (answer.unreachable) deadOrigins += origin(base)
+                    if (answer.problem is ConnectProblem.UntrustedCertificate || answer.problem is ConnectProblem.WrongCertificateName) {
+                        certificate = answer.problem
+                    }
                     if (problem == null || rank(answer.problem) > rank(problem)) problem = answer.problem
                 }
             }
+        }
+        val guarded = problem as? ConnectProblem.GuardedBy
+        if (guarded != null && !guarded.baseUrl.isHttps && !httpAllowed) {
+            return ProbeResult.Failed(ConnectProblem.Unencrypted(guarded.baseUrl, certificate))
         }
         return ProbeResult.Failed(problem ?: ConnectProblem.InvalidAddress)
     }

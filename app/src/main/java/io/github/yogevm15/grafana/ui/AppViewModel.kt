@@ -16,6 +16,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.assistant.AssistantLaunch
 import io.github.yogevm15.grafana.assistant.AssistantPageContext
+import io.github.yogevm15.grafana.assistant.AssistantSessions
 import io.github.yogevm15.grafana.data.AppPreferences
 import io.github.yogevm15.grafana.data.AssistantStatus
 import io.github.yogevm15.grafana.data.BrowseFilter
@@ -224,6 +225,8 @@ class AppViewModel(
     private suspend fun forgetUser() {
         epoch++
         refreshJob?.cancel()
+        // Or a running answer would go on for the wrong user or server.
+        AssistantSessions.clear(getApplication())
         _backStack.value = BackStack()
         _assistantLaunch.value = null
         searchText.clearText()
@@ -696,9 +699,10 @@ class AppViewModel(
         prompt: String? = null,
         autoSend: Boolean = false,
         newConversation: Boolean = false,
+        conversationId: String? = null,
     ) {
-        if (context != null || prompt != null) {
-            _assistantLaunch.value = AssistantLaunch(System.nanoTime(), context, prompt, autoSend, newConversation)
+        if (context != null || prompt != null || conversationId != null) {
+            _assistantLaunch.value = AssistantLaunch(System.nanoTime(), context, prompt, autoSend, newConversation, conversationId)
         }
         _backStack.update { it.openAssistant() }
     }

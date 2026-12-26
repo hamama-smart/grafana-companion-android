@@ -195,6 +195,52 @@ class ControllerTest {
     }
 
     @Test
+    fun `a question from elsewhere isn't about the dashboard of an earlier one`() = runBlocking {
+        c.handle(AssistantLaunch(1, AssistantPageContext("abc", "Server health", "/d/abc", "2"))).join()
+        assertNotNull(c.state.value.context)
+        c.handle(AssistantLaunch(2, null, "Which servers are down?", autoSend = true, newConversation = true))
+        val s = until { live == null && current.exchanges.isNotEmpty() && !current.exchanges.last().pending }
+        assertNull(s.context)
+        assertNull(s.panelTitle)
+        assertNull(s.current.exchanges.single().context)
+        assertEquals("Which servers are down?", grafana.completions.single().getJSONArray("messages").objects().last().getString("content"))
+    }
+
+    @Test
+    fun `a question is sent once the assistant can be reached again`() = runBlocking {
+        c.close()
+        val works = grafana.config
+        grafana.config = { MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST) }
+        c = controller()
+        until { health == Health.Offline }
+        grafana.config = works
+        c.handle(AssistantLaunch(1, null, "Which servers are down?", autoSend = true, newConversation = true))
+        var s = until { live == null && current.exchanges.isNotEmpty() && !current.exchanges.last().pending }
+        assertEquals("Which servers are down?", s.current.exchanges.single().user)
+        assertEquals("", c.input.text)
+        // The same after signing in again, when a configuration is known already.
+        grafana.signedOut = true
+        c.refresh()
+        until { health == Health.SessionEnded }
+        grafana.signedOut = false
+        c.handle(AssistantLaunch(2, null, "And now?", autoSend = true, newConversation = true))
+        s = until { live == null && current.exchanges.singleOrNull()?.let { it.user == "And now?" && !it.pending } == true }
+        assertNull(s.lastExchange!!.failure)
+    }
+
+    @Test
+    fun `a notification opens the conversation it is about`() = runBlocking {
+        ready()
+        val first = ask("First").current.id
+        c.newChat().join()
+        ask("Second")
+        c.handle(AssistantLaunch(1, conversationId = first)).join()
+        assertEquals(first, c.state.value.current.id)
+        c.handle(AssistantLaunch(2, conversationId = "../gone")).join()
+        assertEquals(first, c.state.value.current.id)
+    }
+
+    @Test
     fun `an app tool draws a chart and opens pages only from the chat on screen`() = runBlocking {
         ready()
         val chart = """{"title":"Memory","datasourceUid":"prom","queries":[{"expr":"up"}],"unit":"bytes"}"""

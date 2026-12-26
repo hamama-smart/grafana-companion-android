@@ -6,6 +6,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
 import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.assistant.AssistantPageContext
+import io.github.yogevm15.grafana.assistant.AssistantSessions
 import io.github.yogevm15.grafana.data.AppPreferences
 import io.github.yogevm15.grafana.data.AssistantStatus
 import io.github.yogevm15.grafana.data.GrafanaApiClient
@@ -27,6 +28,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -155,10 +157,14 @@ class AppViewModelTest {
         val vm = signedIn()
         vm.openDashboard("a", null)
         vm.searchText.edit { append("web") }
+        val assistant = AssistantSessions.get(application, vm.state.value.session!!)
         vm.onSessionExpired()
+        // Until it is known who signs in next, its answer may go on.
+        assertSame(assistant, AssistantSessions.controller)
         grafana.userId = 2
         vm.checkLogin(byUser = false)
         waitFor("ready") { vm.state.value.phase == Phase.READY }
+        assertNull(AssistantSessions.controller)
         assertEquals(1, vm.backStack.value.entries.size)
         assertEquals("", vm.searchText.text.toString())
         assertTrue(vm.state.value.recents.isEmpty())
@@ -262,6 +268,7 @@ class AppViewModelTest {
         val vm = signedIn()
         vm.openFolder("ops")
         vm.setTags(setOf("linux"))
+        AssistantSessions.get(application, vm.state.value.session!!)
         val other = MockWebServer().apply {
             dispatcher = grafana
             start()
@@ -271,6 +278,7 @@ class AppViewModelTest {
         // The cookies of the first server don't go to the second.
         waitFor("sign-in") { vm.state.value.phase == Phase.LOGIN }
         assertNull(vm.state.value.library)
+        assertNull(AssistantSessions.controller)
         waitFor("filters") { vm.browse.value.filter.run { folderUid == null && tags.isEmpty() } }
         assertNull(runBlocking { cookies.getCookieHeader("") })
         other.shutdown()
