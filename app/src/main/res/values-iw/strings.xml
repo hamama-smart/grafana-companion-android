@@ -46,7 +46,7 @@
     <string name="problem_database_down">Grafana ב־%1$s לא מצליחה להגיע למסד הנתונים שלה</string>
     <string name="problem_basic_auth">%1$s מבקש סיסמת דפדפן לפני Grafana. האפליקציה לא יכולה להתחבר אליו.</string>
     <string name="problem_guarded">%1$s דורש כניסה לפני שמגיעים אל Grafana</string>
-    <string name="problem_unencrypted">Grafana עונה בכתובת %1$s, אבל ללא הצפנה. אחרים ברשת יוכלו לקרוא את הסיסמה.</string>
+    <string name="problem_unencrypted">רק %1$s עונה, והחיבור לא מוצפן. אחרים ברשת יוכלו לקרוא את הסיסמה.</string>
     <string name="problem_unreachable">אין גישה אל %1$s</string>
     <string name="problem_refused_by_grafana">התשובה של Grafana: %1$s</string>
     <string name="problem_page_title">לא ניתן לפתוח את הדף</string>

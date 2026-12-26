@@ -48,7 +48,7 @@
     <string name="problem_database_down">Grafana on %1$s can\'t reach its database</string>
     <string name="problem_basic_auth">%1$s asks for a browser password before Grafana. The app can\'t sign in to that.</string>
     <string name="problem_guarded">%1$s asks you to sign in before you reach Grafana</string>
-    <string name="problem_unencrypted">Grafana answers at %1$s, but without encryption. Others on the network could read your password.</string>
+    <string name="problem_unencrypted">Only %1$s answers, and it isn\'t encrypted. Others on the network could read your password.</string>
     <string name="problem_unreachable">Can\'t reach %1$s</string>
     <string name="problem_refused_by_grafana">Grafana answered: %1$s</string>
     <string name="problem_page_title">Can\'t open this page</string>

@@ -1,9 +1,7 @@
 package io.github.yogevm15.grafana.util
 
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.os.FileUriExposedException
 import androidx.core.net.toUri
 
 /** Opens links that don't belong in the app. */
@@ -18,11 +16,9 @@ object ExternalLinks {
     fun start(context: Context, intent: Intent): Boolean = try {
         context.startActivity(intent)
         true
-    } catch (_: ActivityNotFoundException) {
-        false
-    } catch (_: SecurityException) {
-        false
-    } catch (_: FileUriExposedException) {
+    } catch (_: RuntimeException) {
+        // No app for it, one that isn't open to others, or a link too long to pass on. Pages choose
+        // these links, so none of them may end the app.
         false
     }
 
@@ -34,6 +30,9 @@ object ExternalLinks {
         val intent = try {
             Intent.parseUri(link, Intent.URI_INTENT_SCHEME)
         } catch (_: java.net.URISyntaxException) {
+            return null
+        } catch (_: IllegalArgumentException) {
+            // An extra that isn't the number it claims to be.
             return null
         }
         if (intent.data?.scheme?.lowercase() in BLOCKED) return null

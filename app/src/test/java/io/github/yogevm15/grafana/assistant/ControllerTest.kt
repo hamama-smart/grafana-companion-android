@@ -223,6 +223,8 @@ class ControllerTest {
         c.refresh()
         until { health == Health.SessionEnded }
         grafana.signedOut = false
+        // Without waiting for what may take longer than the configuration.
+        grafana.storageAnswer = { grafana.json("{}").setHeadersDelay(30, java.util.concurrent.TimeUnit.SECONDS) }
         c.handle(AssistantLaunch(2, null, "And now?", autoSend = true, newConversation = true))
         s = until { live == null && current.exchanges.singleOrNull()?.let { it.user == "And now?" && !it.pending } == true }
         assertNull(s.lastExchange!!.failure)

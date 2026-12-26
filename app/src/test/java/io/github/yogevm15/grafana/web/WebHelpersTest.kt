@@ -30,6 +30,7 @@ class WebHelpersTest {
         assertNull(ExternalLinks.intentFor("javascript:alert(1)"))
         assertNull(ExternalLinks.intentFor("file:///data/data/x"))
         assertNull(ExternalLinks.intentFor("content://x/y"))
+        assertNull(ExternalLinks.intentFor("intent://x#Intent;scheme=app;i.a=b;end"))
         for (scheme in listOf("file", "FILE", "content", "javascript")) assertNull(ExternalLinks.intentFor("intent:///x#Intent;scheme=$scheme;end"))
         assertEquals(Intent.ACTION_VIEW, ExternalLinks.intentFor("mailto:sam@example.com")?.action)
         val intent = ExternalLinks.intentFor("intent://x#Intent;scheme=app;component=com.example/.Secret;SEL;action=x;end")
@@ -37,5 +38,13 @@ class WebHelpersTest {
         assertNull(intent!!.component)
         assertNull(intent.selector)
         assertTrue(Intent.CATEGORY_BROWSABLE in intent.categories)
+    }
+
+    @Test
+    fun `a link that Android refuses doesn't end the app`() {
+        val refusing = object : android.content.ContextWrapper(null) {
+            override fun startActivity(intent: Intent) = throw RuntimeException("Failure from system", android.os.TransactionTooLargeException())
+        }
+        assertEquals(false, ExternalLinks.open(refusing, "mailto:sam@example.com"))
     }
 }

@@ -109,6 +109,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -237,6 +238,19 @@ class AssistantController(
     /** Reads the configuration, tools, rules and preferences again. */
     fun refresh() {
         scope.launch { startLoading() }
+    }
+
+    /** Until questions can be sent, or loading has ended without that. */
+    private suspend fun awaitReady() = coroutineScope {
+        val ready = launch { state.first { it.health == Health.Ready } }
+        while (true) {
+            val load = loading?.takeIf { it.isActive && ready.isActive } ?: break
+            select {
+                ready.onJoin {}
+                load.onJoin {}
+            }
+        }
+        ready.cancel()
     }
 
     private fun startLoading() {
@@ -612,7 +626,7 @@ class AssistantController(
                     // What was wrong the last time may have passed since. A load that
                     // still runs may have come to its verdict before that.
                     startLoading()
-                    while (now.health != Health.Ready && loading?.isActive == true) loading?.join()
+                    awaitReady()
                 }
                 state.first { it.health != Health.Loading }
             }

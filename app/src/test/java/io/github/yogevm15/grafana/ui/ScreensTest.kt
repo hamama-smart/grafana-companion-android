@@ -139,7 +139,7 @@ class ScreensTest {
         rule.onNode(hasSetTextAction()).performTextInput("nas.local")
         rule.onNodeWithText("Connect").performClick()
         rule.onNodeWithText("doesn't trust the certificate", substring = true).assertExists()
-        rule.onNodeWithText("without encryption. Others", substring = true).assertExists()
+        rule.onNodeWithText("isn't encrypted. Others", substring = true).assertExists()
         rule.onNodeWithText("Connect without encryption").performClick()
         assertEquals(listOf("nas.local", "http://nas.local:3000"), asked)
     }
