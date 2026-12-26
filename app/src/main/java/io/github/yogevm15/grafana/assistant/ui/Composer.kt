@@ -64,6 +64,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -106,10 +107,13 @@ fun Composer(
     voice: Boolean = voiceAvailable(),
 ) {
     val haptics = LocalHapticFeedback.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val canSend = state.canAsk && input.text.isNotBlank()
-    val send = {
+    val send: () -> Unit = {
         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
         actions.send()
+        // The answer needs the room. The field keeps the focus, for a real keyboard.
+        keyboard?.hide()
     }
     val stop = {
         haptics.performHapticFeedback(HapticFeedbackType.Reject)

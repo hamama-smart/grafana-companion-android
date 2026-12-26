@@ -54,6 +54,13 @@ def gone(text=None, desc=None, contains=False, timeout=20):
     assert on_screen(text, desc, contains).wait_gone(timeout=timeout), f"still on the screen: {text or desc}"
 
 
+def wait(ready, problem, timeout=15):
+    end = time.time() + timeout
+    while not ready():
+        assert time.time() < end, problem
+        time.sleep(0.3)
+
+
 def tap(text=None, desc=None, contains=False, timeout=20):
     see(text, desc, contains, timeout).click()
 
@@ -302,8 +309,8 @@ def answer_while_in_the_background():
     else:
         sh("pm", "grant", APP, "android.permission.POST_NOTIFICATIONS")
     d.press("home")
-    time.sleep(3)
-    assert "AnswerService" in sh("dumpsys", "activity", "services", APP), "nothing keeps the answer going"
+    # A slow phone takes seconds to put the app away; only then is the service needed.
+    wait(lambda: "AnswerService" in sh("dumpsys", "activity", "services", APP), "nothing keeps the answer going")
     d.open_notification()
     time.sleep(1)
     shot("answering-notification")
@@ -317,6 +324,7 @@ def answer_while_in_the_background():
 
 def stop_an_answer():
     ask("Another slow answer")
+    wait(lambda: not keyboard(), "the keyboard covers the answer")
     see("word word", contains=True, timeout=30)
     tap(desc="Stop")
     see("You stopped this answer.", timeout=10)

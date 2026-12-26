@@ -20,6 +20,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -842,6 +844,29 @@ class ScreenTest {
         settle(2000)
         assertTrue(shown(hasContentDescription("Share")))
         assertTrue(!shown(hasContentDescription("Go to the latest message")))
+    }
+
+    @Test
+    fun `sending closes the keyboard and keeps the focus`() {
+        var hidden = 0
+        val keyboard = object : SoftwareKeyboardController {
+            override fun show() = Unit
+            override fun hide() { hidden++ }
+        }
+        val session = grafana.session()
+        rule.setContent {
+            CompositionLocalProvider(LocalSoftwareKeyboardController provides keyboard) {
+                Theme(false) { AssistantScreen(session, null, {}, {}, {}, {}, padding) }
+            }
+        }
+        until(hasSetTextAction())
+        rule.onNode(hasSetTextAction()).performClick()
+        rule.onNode(hasSetTextAction()).performTextInput("How are things?")
+        settle()
+        assertEquals(0, hidden)
+        click(hasContentDescription("Send"))
+        assertEquals(1, hidden)
+        rule.onNode(hasSetTextAction()).assertIsFocused()
     }
 
     @Test
