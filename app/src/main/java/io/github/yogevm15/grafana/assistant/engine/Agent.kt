@@ -50,22 +50,32 @@ fun truncate(text: String, max: Int = MAX_TOOL_RESULT_CHARS): String =
 
 /** Closes an unfinished answer so the conversation stays valid: every tool call gets a result. */
 fun closeAnswer(added: List<ChatMessage>, partial: String, note: String, notRun: String): List<ChatMessage> {
-    val answered = added.mapNotNullTo(HashSet()) { (it as? ChatMessage.Tool)?.toolCallId }
     val out = mutableListOf<ChatMessage>()
-    var open = emptyList<ToolCall>()
+    val open = mutableListOf<ToolCall>()
     fun settle() {
         open.forEach { out += ChatMessage.Tool(it.id, notRun) }
-        open = emptyList()
+        open.clear()
     }
     for (m in added) {
         if (m !is ChatMessage.Tool) settle()
         out += m
-        if (m is ChatMessage.Assistant) open = m.toolCalls.filter { it.id !in answered }
+        if (m is ChatMessage.Assistant) open += m.toolCalls
+        // By position: ids may repeat from one round to the next.
+        if (m is ChatMessage.Tool) open.indexOfFirst { it.id == m.toolCallId }.let { if (it >= 0) open.removeAt(it) }
     }
     settle()
     out += ChatMessage.Assistant(if (partial.isEmpty()) note else "$partial\n\n$note")
     return out
 }
+
+/**
+ * Servers that send `reasoning_content` want it on every assistant message, so
+ * the ones without it (notes of this app, or answers of another model) get an
+ * empty one. Nothing changes for other servers.
+ */
+fun withReasoning(messages: List<ChatMessage>): List<ChatMessage> =
+    if (messages.none { it is ChatMessage.Assistant && it.reasoning != null }) messages
+    else messages.map { if (it is ChatMessage.Assistant && it.reasoning == null) it.copy(reasoning = "") else it }
 
 /**
  * Answers the conversation in [messages], which ends with the user's message.
@@ -95,8 +105,17 @@ private class AgentRun(
     private val wire = mutableListOf<ChatMessage>()
     private val steps = mutableListOf<Step>()
     private val seenCalls = HashMap<String, Int>()
+    private val ids = messages.filterIsInstance<ChatMessage.Assistant>().flatMapTo(HashSet()) { m -> m.toolCalls.map { it.id } }
     private var usage = Usage()
     private var partial = ""
+
+    /** Some servers number the calls anew in every answer, or not at all. */
+    private fun unique(call: ToolCall): ToolCall {
+        var id = call.id
+        var n = 1
+        while (!ids.add(id)) id = "${call.id}_${n++}"
+        return call.copy(id = id)
+    }
 
     private fun emit() = onSteps(steps.toList())
 
@@ -118,15 +137,15 @@ private class AgentRun(
             val final = round++ >= MAX_TOOL_ROUNDS
             if (final) wire += ChatMessage.User(LIMIT_NOTE)
             val turn = completeRound(final)
-            val calls = if (final) emptyList() else turn.toolCalls.filter { it.name.isNotEmpty() }
+            val calls = if (final) emptyList() else turn.toolCalls.filter { it.name.isNotEmpty() }.map(::unique)
             // A call that was cut off is stored without its broken arguments: providers reject invalid JSON in the history.
             val stored = calls.map { if (argumentsComplete(it.arguments)) it else it.copy(arguments = "{}") }
             if (calls.isEmpty()) {
                 if (turn.content.isBlank() && turn.finishReason != "length") throw EmptyAnswerException()
-                added += ChatMessage.Assistant(turn.content)
+                added += ChatMessage.Assistant(turn.content, reasoning = turn.reasoning.takeIf { turn.returnReasoning })
                 return AgentOutcome(added, usage, limitReached = final, cutOff = turn.finishReason == "length")
             }
-            ChatMessage.Assistant(turn.content, stored).let { added += it; wire += it }
+            ChatMessage.Assistant(turn.content, stored, turn.reasoning.takeIf { turn.returnReasoning }).let { added += it; wire += it }
             runCalls(calls)
             onRound(added.toList())
         }
@@ -146,7 +165,7 @@ private class AgentRun(
             partial = turn.content
             emit()
         }
-        val turn = deps.complete(messages + wire, final, ::show)
+        val turn = deps.complete(withReasoning(messages + wire), final, ::show)
         show(turn)
         partial = ""
         usage += turn.usage
@@ -166,10 +185,13 @@ private class AgentRun(
             val first = steps.size
             batch.forEach { steps += Step.Tool(it.id, it.name, it.arguments, ToolStatus.Running) }
             emit()
-            val results = coroutineScope {
-                batch.mapIndexed { n, call -> async { runCall(call, first + n) } }.awaitAll()
+            val results = arrayOfNulls<ToolResult>(batch.size)
+            try {
+                coroutineScope { batch.mapIndexed { n, call -> async { results[n] = runCall(call, first + n) } }.awaitAll() }
+            } finally {
+                // What finished counts, also when the others were stopped.
+                batch.forEachIndexed { n, call -> results[n]?.let { record(call, it, images) } }
             }
-            batch.forEachIndexed { n, call -> record(call, results[n], images) }
             i = end
         }
         // Tool messages can't carry images, so they follow as a user message (this run only).

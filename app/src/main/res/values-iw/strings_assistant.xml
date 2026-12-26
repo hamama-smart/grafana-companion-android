@@ -7,7 +7,7 @@
     <string name="assistant_more">אפשרויות נוספות</string>
     <string name="assistant_history">שיחות</string>
     <string name="assistant_new_chat">שיחה חדשה</string>
-    <string name="assistant_rules">כללים</string>
+    <string name="assistant_settings">הגדרות</string>
     <string name="assistant_close">סגירה</string>
     <string name="assistant_cancel">ביטול</string>
     <string name="assistant_save">שמירה</string>
@@ -30,6 +30,7 @@
     <!-- Empty chat -->
     <string name="assistant_welcome">מה מעניין אותך לדעת?</string>
     <string name="assistant_welcome_context">אפשר לשאול על הדשבורד הזה</string>
+    <string name="assistant_welcome_panel">אפשר לשאול על הפאנל הזה</string>
     <string name="assistant_suggest_alerts">יש התראות פעילות עכשיו?</string>
     <string name="assistant_suggest_data">אילו נתונים יש לי כאן?</string>
     <string name="assistant_suggest_dashboards">באילו דשבורדים כדאי להתחיל?</string>
@@ -60,7 +61,34 @@
     <string name="assistant_mode_investigation">חקירה</string>
     <string name="assistant_mode_investigation_body">מחפש את הסיבה לבעיה, שלב אחר שלב</string>
     <string name="assistant_model">מודל</string>
-    <string name="assistant_model_context">הקשר של %1$s טוקנים</string>
+    <string name="assistant_choose_model">בחירת מודל</string>
+    <string name="assistant_model_context">הקשר של %1$s</string>
+    <string name="assistant_model_price">%1$s קלט / %2$s פלט למיליון טוקנים</string>
+    <string name="assistant_model_free">חינם</string>
+    <string name="assistant_model_images">תמונות</string>
+    <string name="assistant_models_search">חיפוש מודלים</string>
+    <string name="assistant_models_recommended">מומלצים</string>
+    <string name="assistant_models_all">כל המודלים</string>
+    <string name="assistant_models_default">ברירת מחדל</string>
+    <string name="assistant_models_more">יש עוד %1$d. אפשר למצוא אותם בחיפוש.</string>
+    <string name="assistant_models_loading">שאר המודלים נטענים…</string>
+    <string name="assistant_models_failed">לא הצלחנו לטעון את שאר המודלים.</string>
+    <string name="assistant_models_no_match">אין מודל מתאים.</string>
+
+    <!-- Monthly usage -->
+    <string name="assistant_month">החודש</string>
+    <string name="assistant_month_of">%1$s מתוך %2$s</string>
+    <string name="assistant_month_no_limit">אין לך תקרה חודשית.</string>
+    <string name="assistant_month_limit_resets">התקרה תתאפס ב-%1$s.</string>
+    <string name="assistant_month_near">ניצלת %1$d%% מהתקרה החודשית (%2$s).</string>
+    <string name="assistant_month_reached">ניצלת את כל התקרה החודשית (%1$s).</string>
+    <string name="assistant_month_resets">היא תתאפס ב-%1$s.</string>
+    <string name="assistant_month_resets_raise">היא תתאפס ב-%1$s; מנהלי Grafana יכולים להעלות אותה.</string>
+    <string name="assistant_month_raise">מנהלי Grafana יכולים להעלות אותה.</string>
+    <string name="assistant_limit_none">מנהלי Grafana לא נתנו לך גישה לעוזר.</string>
+    <string name="assistant_check_again">בדיקה חוזרת</string>
+
+    <!-- Reasoning effort -->
     <string name="assistant_effort">עומק החשיבה</string>
     <string name="assistant_effort_body">יותר חשיבה איטית יותר, אבל עדיפה לשאלות קשות.</string>
     <string name="assistant_effort_none">ללא</string>
@@ -191,6 +219,8 @@
     <!-- Charts -->
     <string name="assistant_chart_enlarge">הגדלת התרשים</string>
     <string name="assistant_chart_latest">אחרון</string>
+    <string name="assistant_chart_lowest">הנמוך ביותר</string>
+    <string name="assistant_chart_highest">הגבוה ביותר</string>
     <string name="assistant_chart_other">אחר</string>
     <string name="assistant_chart_series_summary">%1$s: אחרון %2$s, מינימום %3$s, מקסימום %4$s</string>
     <string name="assistant_show_all">הצגת כל ה-%1$d</string>

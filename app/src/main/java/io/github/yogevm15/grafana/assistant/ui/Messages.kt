@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Toll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -46,7 +48,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -96,6 +97,7 @@ class MessageActions(
     val share: (String) -> Unit = {},
     val signIn: () -> Unit = {},
     val openConfiguration: () -> Unit = {},
+    val chooseModel: () -> Unit = {},
 )
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -208,15 +210,17 @@ fun failureText(f: Failure): String = when (f.kind) {
     FailureKind.SessionEnded -> stringResource(R.string.assistant_error_session)
     FailureKind.Empty -> stringResource(R.string.assistant_error_empty)
     FailureKind.RateLimited -> stringResource(R.string.assistant_error_rate_limited)
-    FailureKind.Provider -> f.message.ifEmpty { stringResource(R.string.assistant_error_unknown) }
+    FailureKind.UsageLimit, FailureKind.UnknownCost, FailureKind.Provider -> f.message.ifEmpty { stringResource(R.string.assistant_error_unknown) }
 }
 
 /** How an answer ended when it isn't simply finished, and what to do about it. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun OutcomeCard(e: Exchange, last: Boolean, busy: Boolean, isAdmin: Boolean, actions: MessageActions) {
+fun OutcomeCard(e: Exchange, last: Boolean, busy: Boolean, blocked: Boolean, isAdmin: Boolean, actions: MessageActions) {
     val failure = e.failure
-    val calm = failure == null || failure.kind == FailureKind.Stopped
+    // The notice above the message field already says what to do about the limit.
+    val limited = failure?.kind == FailureKind.UsageLimit
+    val calm = failure == null || limited || failure.kind == FailureKind.Stopped
     val text = when {
         e.pending -> stringResource(R.string.assistant_interrupted)
         failure != null -> failureText(failure)
@@ -224,6 +228,7 @@ fun OutcomeCard(e: Exchange, last: Boolean, busy: Boolean, isAdmin: Boolean, act
         else -> stringResource(R.string.assistant_limit_reached)
     }
     val colors = MaterialTheme.colorScheme
+    val plain = ButtonDefaults.textButtonColors(contentColor = if (calm) colors.primary else colors.onErrorContainer)
     Surface(
         Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
@@ -232,21 +237,24 @@ fun OutcomeCard(e: Exchange, last: Boolean, busy: Boolean, isAdmin: Boolean, act
     ) {
         Column(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp)) {
             Text(text, style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content))
-            if (last) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (last && !(limited && blocked && !busy)) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 val again = failure != null || e.pending
-                val proceed = e.steps.isNotEmpty() && failure?.kind != FailureKind.SessionEnded
+                val configure = failure?.kind == FailureKind.Provider && isAdmin && NEEDS_ADMIN.containsMatchIn(failure.message)
+                val choose = failure?.kind == FailureKind.UnknownCost
+                val proceed = e.steps.isNotEmpty() && failure?.kind != FailureKind.SessionEnded && !configure && !choose
                 if (failure?.kind == FailureKind.SessionEnded) Button(actions.signIn) { Text(stringResource(R.string.assistant_sign_in)) }
-                if (failure?.kind == FailureKind.Provider && isAdmin && NEEDS_ADMIN.containsMatchIn(failure.message)) {
+                if (choose) FilledTonalButton(actions.chooseModel) { Text(stringResource(R.string.assistant_choose_model)) }
+                if (configure) {
                     Button(actions.openConfiguration) { Text(stringResource(R.string.assistant_open_configuration)) }
                 }
-                if (proceed) FilledTonalButton(actions.proceed, enabled = !busy) { Text(stringResource(R.string.assistant_continue)) }
+                if (proceed) FilledTonalButton(actions.proceed, enabled = !blocked) { Text(stringResource(R.string.assistant_continue)) }
                 if (again) {
-                    if (proceed) TextButton(actions.retry, enabled = !busy) { Text(stringResource(R.string.assistant_try_again)) }
-                    else FilledTonalButton(actions.retry, enabled = !busy) { Text(stringResource(R.string.assistant_try_again)) }
+                    if (proceed || configure || choose) TextButton(actions.retry, enabled = !blocked, colors = plain) { Text(stringResource(R.string.assistant_try_again)) }
+                    else FilledTonalButton(actions.retry, enabled = !blocked) { Text(stringResource(R.string.assistant_try_again)) }
                 }
                 // A failed second attempt doesn't take the first answer away.
                 if (e.versions.size > 1 && e.version > 0 && !calm) {
-                    TextButton({ actions.showVersion(e.version - 1) }, enabled = !busy) { Text(stringResource(R.string.assistant_previous_answer)) }
+                    TextButton({ actions.showVersion(e.version - 1) }, enabled = !busy, colors = plain) { Text(stringResource(R.string.assistant_previous_answer)) }
                 }
             }
         }
@@ -255,19 +263,20 @@ fun OutcomeCard(e: Exchange, last: Boolean, busy: Boolean, isAdmin: Boolean, act
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AnswerFooter(e: Exchange, last: Boolean, busy: Boolean, modelLabel: String?, actions: MessageActions) {
+fun AnswerFooter(e: Exchange, last: Boolean, busy: Boolean, blocked: Boolean, modelLabel: String?, actions: MessageActions) {
     val content = LocalContentActions.current
     var menu by remember { mutableStateOf(false) }
     var select by rememberSaveable { mutableStateOf(false) }
     var usage by rememberSaveable { mutableStateOf(false) }
     val tint = MaterialTheme.colorScheme.onSurfaceVariant
     Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // The icons, not their touch targets, line up with the text above.
+        Row(Modifier.offset(x = (-14).dp), verticalAlignment = Alignment.CenterVertically) {
             if (e.answer.isNotEmpty()) {
                 CopyButton(stringResource(R.string.assistant_copy_answer)) { content.copy(e.answer) }
                 IconButton({ actions.share(e.answer) }) { Icon(Icons.Outlined.Share, stringResource(R.string.assistant_share), Modifier.size(20.dp), tint) }
             }
-            if (last && e.failure == null && !e.pending) IconButton(actions.retry, enabled = !busy) {
+            if (last && e.failure == null && !e.pending) IconButton(actions.retry, enabled = !blocked) {
                 Icon(Icons.Outlined.Refresh, stringResource(R.string.assistant_answer_again), Modifier.size(22.dp), tint)
             }
             Box {
@@ -292,7 +301,7 @@ fun AnswerFooter(e: Exchange, last: Boolean, busy: Boolean, modelLabel: String?,
             }
         }
         usageLine(e.usage, modelLabel)?.let {
-            Text(it, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelMedium, color = tint)
+            Text(it, style = MaterialTheme.typography.labelMedium, color = tint)
         }
     }
     if (select) ModalBottomSheet({ select = false }) {
@@ -315,8 +324,8 @@ private fun usageLine(u: Usage?, modelLabel: String?): String? {
     return listOfNotNull(
         modelLabel,
         if (tokens > 0) stringResource(R.string.assistant_tokens, number(tokens)) else null,
-        u.cost?.let { "\u2066${costText(it)}\u2069" },
-    ).joinToString(" · ").ifEmpty { null }
+        u.cost?.let { costText(it) },
+    ).joinToString(" · ") { "\u2068$it\u2069" }.ifEmpty { null }
 }
 
 @Composable
@@ -367,7 +376,7 @@ fun LinkCard(link: StepLink) {
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(actions.openWebAssistant) { Text(stringResource(R.string.assistant_open_web)) }
-                    OutlinedButton({ actions.copy(link.title) }) { Text(stringResource(R.string.assistant_copy_request)) }
+                    TextButton({ actions.copy(link.title) }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSecondaryContainer)) { Text(stringResource(R.string.assistant_copy_request)) }
                 }
             }
         }

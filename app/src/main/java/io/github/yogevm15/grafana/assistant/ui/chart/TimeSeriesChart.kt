@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.assistant.engine.Series
@@ -59,7 +60,7 @@ fun TimeSeriesChart(
 ) {
     val scheme = MaterialTheme.colorScheme
     val measurer = rememberTextMeasurer()
-    val label = MaterialTheme.typography.labelMedium.copy(color = scheme.onSurfaceVariant)
+    val label = MaterialTheme.typography.labelMedium.copy(color = scheme.onSurfaceVariant, textDirection = TextDirection.Ltr)
     val haptics = LocalHapticFeedback.current
     val shown = remember(series, hidden) { series.indices.filter { it !in hidden } }
     val lines = remember(series, shown, stacked) { if (stacked) stack(shown.map { series[it] }) else shown.map { series[it].values } }
@@ -124,24 +125,39 @@ fun TimeSeriesChart(
                         var points = 0
                         var firstX = 0f
                         var lastX = 0f
+                        // Missing values leave a gap, unless they are most of the series (queries on different steps).
+                        val gaps = !stacked && values.count { !it.isFinite() } * 3 < values.size
+                        var broken = false
+                        val base = y(axis.min.coerceAtLeast(0.0).coerceIn(axis.min, axis.max))
+                        val fill = if (stacked || lines.size == 1) Path() else null
                         for (i in values.indices) {
                             val v = values[i]
-                            if (!v.isFinite() || i >= s.times.size) continue
+                            if (!v.isFinite() || i >= s.times.size) { broken = gaps; continue }
                             val px = x(s.times[i])
                             val py = y(v)
-                            if (points == 0) { path.moveTo(px, py); firstX = px } else path.lineTo(px, py)
+                            if (points == 0 || broken) {
+                                if (points > 0 && !stacked) fill?.run { lineTo(lastX, base); lineTo(firstX, base); close() }
+                                // A point on its own shows as a dot: the line's round ends.
+                                path.moveTo(px, py)
+                                path.lineTo(px, py)
+                                fill?.moveTo(px, py)
+                                firstX = px
+                                broken = false
+                            } else {
+                                path.lineTo(px, py)
+                                fill?.lineTo(px, py)
+                            }
                             lastX = px
                             points++
                         }
-                        val area = if (points > 1 && (stacked || lines.size == 1)) {
-                            Path().apply {
-                                addPath(path)
+                        val area = if (points > 1 && fill != null) {
+                            fill.apply {
                                 if (stacked && n > 0) {
                                     val below = lines[n - 1]
                                     for (i in below.indices.reversed()) if (below[i].isFinite()) lineTo(x(series[shown[n - 1]].times[i]), y(below[i]))
                                 } else {
-                                    lineTo(lastX, y(axis.min.coerceAtLeast(0.0).coerceIn(axis.min, axis.max)))
-                                    lineTo(firstX, y(axis.min.coerceAtLeast(0.0).coerceIn(axis.min, axis.max)))
+                                    lineTo(lastX, base)
+                                    lineTo(firstX, base)
                                 }
                                 close()
                             }

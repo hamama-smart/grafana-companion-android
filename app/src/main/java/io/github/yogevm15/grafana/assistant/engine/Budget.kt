@@ -51,7 +51,7 @@ class TokenEstimator {
         is ChatMessage.System -> MessageTokens(text = of(m.content))
         is ChatMessage.Assistant -> MessageTokens(
             // A call costs its name, arguments and about 60 characters of JSON around them.
-            text = of(m.content) + m.toolCalls.sumOf { ofLength(it.name.length + it.arguments.length + 60) },
+            text = of(m.content) + of(m.reasoning.orEmpty()) + m.toolCalls.sumOf { ofLength(it.name.length + it.arguments.length + 60) },
         )
         is ChatMessage.User -> m.parts?.fold(MessageTokens()) { sum, p ->
             when (p) {

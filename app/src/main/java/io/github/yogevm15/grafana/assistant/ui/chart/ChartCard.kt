@@ -97,8 +97,9 @@ private sealed interface Load {
 
 /** A chart inside an answer. */
 @Composable
-fun ChartCard(spec: ChartSpec, modifier: Modifier = Modifier, zone: ZoneId = ZoneId.systemDefault()) {
+fun ChartCard(spec: ChartSpec, modifier: Modifier = Modifier) {
     val actions = LocalContentActions.current
+    val zone = actions.zone()
     var attempt by remember { mutableIntStateOf(0) }
     val load by produceState<Load>(Load.Running, spec, attempt) {
         value = Load.Running
@@ -166,14 +167,11 @@ private fun Header(spec: ChartSpec, zone: ZoneId, buttons: @Composable () -> Uni
                 Modifier.semantics { heading() },
                 style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content),
             )
-            if (spec.type != ChartType.Table) {
-                val span = spec.to - spec.from
-                Text(
-                    "\u2066${fullTime(spec.from, span.coerceAtLeast(3600_000), zone)} – ${fullTime(spec.to, span.coerceAtLeast(3600_000), zone)}\u2069",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            Text(
+                "\u2068${timeRange(spec.from, spec.to, zone)}\u2069",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         buttons()
     }
@@ -189,6 +187,7 @@ private fun ColumnScope.ChartBody(spec: ChartSpec, data: ChartData, zone: ZoneId
     val format = remember(unit, spec.decimals) { ValueFormat(unit, spec.decimals) }
     val overTime = series.any { it.times.size > 1 && it.times[0] > 1_000_000_000L }
     when {
+        spec.type == ChartType.Table && overTime && series.size > 1 -> SeriesTable(series, format, limit)
         spec.type == ChartType.Table || series.none { it.finite.isNotEmpty() } -> DataTable(data, spec, zone, limit)
         spec.type == ChartType.Stat || spec.type == ChartType.Gauge -> Stats(spec, series, format, unit)
         spec.type == ChartType.PieChart && series.size > 1 -> Pie(spec, series, format)
@@ -382,27 +381,55 @@ private fun ColumnScope.Pie(spec: ChartSpec, series: List<Series>, format: Value
     }
 }
 
+/** Many series over time don't fit a phone as rows of times: one row per series instead. */
+@Composable
+private fun ColumnScope.SeriesTable(series: List<Series>, format: ValueFormat, limit: Int) {
+    val head = listOf(R.string.assistant_name, R.string.assistant_chart_latest, R.string.assistant_chart_lowest, R.string.assistant_chart_highest).map { stringResource(it) }
+    Limited(series.size, limit) { count ->
+        TableLayout(count + 1, head.size, Modifier.padding(top = 8.dp)) { r, c ->
+            val s = series.getOrNull(r - 1)
+            val v = when (c) {
+                1 -> s?.last
+                2 -> s?.finite?.minOrNull()
+                else -> s?.finite?.maxOrNull()
+            }
+            Cell(if (s == null) head[c] else if (c == 0) s.name else v?.let(format::format) ?: "–", header = s == null, number = c > 0)
+        }
+    }
+}
+
+@Composable
+private fun Cell(text: String, header: Boolean, number: Boolean) = Text(
+    text,
+    style = MaterialTheme.typography.bodyMedium.copy(
+        fontWeight = if (header) FontWeight.SemiBold else FontWeight.Normal,
+        textAlign = if (number) TextAlign.End else TextAlign.Start,
+        fontFeatureSettings = if (number) "tnum" else null,
+    ),
+)
+
 @Composable
 private fun ColumnScope.DataTable(data: ChartData, spec: ChartSpec, zone: ZoneId, limit: Int) {
     val table = data.table ?: return
     val formats = remember(table, spec) { table.columns.map { ValueFormat(it.unit ?: spec.unit, spec.decimals) } }
+    // Newest first, so the rows shown are the ones that matter.
+    val reversed = remember(table) {
+        table.columns.firstOrNull { it.kind == FieldKind.Time }?.values?.filterIsInstance<Long>()?.let { it.size > 1 && it.last() > it.first() } == true
+    }
     Limited(table.rows, limit) { count ->
         val rows = count.coerceAtMost(200)
         TableLayout(rows + 1, table.columns.size, Modifier.padding(top = 8.dp)) { r, c ->
             val f = table.columns[c]
             val number = f.kind == FieldKind.Number
-            Text(
-                if (r == 0) f.displayName ?: f.name else when (val v = f.values.getOrNull(r - 1)) {
+            Cell(
+                if (r == 0) f.displayName ?: f.name else when (val v = f.values.getOrNull(if (reversed) table.rows - r else r - 1)) {
                     null -> "–"
                     is Double -> formats[c].format(v)
                     is Long -> fullTime(v, 0, zone)
                     else -> v.toString()
                 },
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontWeight = if (r == 0) FontWeight.SemiBold else FontWeight.Normal,
-                    textAlign = if (number) TextAlign.End else TextAlign.Start,
-                    fontFeatureSettings = if (number) "tnum" else null,
-                ),
+                header = r == 0,
+                number = number,
             )
         }
     }

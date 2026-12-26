@@ -78,8 +78,8 @@ import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.assistant.engine.AssistantMode
 import io.github.yogevm15.grafana.assistant.engine.ContextInfo
+import io.github.yogevm15.grafana.assistant.net.ModelOption
 import io.github.yogevm15.grafana.assistant.state.ChatState
-import io.github.yogevm15.grafana.assistant.state.Health
 import io.github.yogevm15.grafana.assistant.ui.markdown.isRtl
 
 class ComposerActions(
@@ -104,8 +104,7 @@ fun Composer(
     voice: Boolean = voiceAvailable(),
 ) {
     val haptics = LocalHapticFeedback.current
-    val ready = state.health == Health.Ready
-    val canSend = ready && !state.busy && input.text.isNotBlank()
+    val canSend = state.canAsk && input.text.isNotBlank()
     val send = {
         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
         actions.send()
@@ -170,9 +169,10 @@ fun Composer(
                 },
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                OptionsButton(state, actions.openOptions, Modifier.weight(1f, fill = false))
-                if (context != null) ContextRing(context, actions.openContext)
-                Box(Modifier.weight(0.01f))
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    OptionsButton(state, actions.openOptions, Modifier.weight(1f, fill = false))
+                    if (context != null) ContextRing(context, actions.openContext)
+                }
                 if (voice) VoiceButton { spoken ->
                     val text = input.text.trimEnd().let { if (it.isEmpty()) spoken else "$it $spoken" }
                     onInput(TextFieldValue(text, TextRange(text.length)))
@@ -201,16 +201,18 @@ fun Composer(
 /** The model, reasoning effort and mode in use; opens the sheet to change them. */
 @Composable
 private fun OptionsButton(state: ChatState, onClick: () -> Unit, modifier: Modifier) {
-    val model = state.config?.model(state.model) ?: return Box(modifier.heightIn(min = 48.dp))
+    val id = state.model
+    if (state.config == null || id == null) return Box(modifier.heightIn(min = 48.dp))
+    val model = state.config.model(id) ?: ModelOption(id, id.substringAfterLast('/'), reasoning = false, vision = false)
     val parts = listOfNotNull(
         model.label,
         state.effort?.takeIf { model.reasoning }?.let { effortLabel(it) },
         stringResource(R.string.assistant_mode_investigation).takeIf { state.mode == AssistantMode.Investigation },
     )
     val description = stringResource(R.string.assistant_options_description, parts.joinToString(", "))
-    TextButton(onClick, modifier.heightIn(min = 48.dp).semantics { contentDescription = description }) {
+    TextButton(onClick, modifier.heightIn(min = 48.dp)) {
         Text(
-            parts.joinToString(" · "), Modifier.weight(1f, fill = false).clearAndSetSemantics {},
+            parts.joinToString(" · ") { "\u2068$it\u2069" }, Modifier.weight(1f, fill = false).clearAndSetSemantics { contentDescription = description },
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         Icon(Icons.Outlined.ExpandMore, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -221,10 +223,10 @@ private fun OptionsButton(state: ChatState, onClick: () -> Unit, modifier: Modif
 @Composable
 private fun ContextRing(info: ContextInfo, onClick: () -> Unit) {
     val description = stringResource(R.string.assistant_context_used, info.percent)
-    IconButton(onClick, Modifier.semantics { contentDescription = description }) {
+    IconButton(onClick) {
         CircularProgressIndicator(
             progress = { info.percent / 100f },
-            modifier = Modifier.size(20.dp).clearAndSetSemantics {},
+            modifier = Modifier.size(20.dp).clearAndSetSemantics { contentDescription = description },
             color = if (info.percent >= 90) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
             strokeWidth = 3.dp,
             trackColor = MaterialTheme.colorScheme.outlineVariant,

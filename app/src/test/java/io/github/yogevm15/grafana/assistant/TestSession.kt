@@ -13,9 +13,12 @@ import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
@@ -33,7 +36,16 @@ class TestSession(override val baseUrl: HttpUrl, override val user: GrafanaUser 
             override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) =
                 synchronized(this@TestSession.cookies) { cookies.forEach { this@TestSession.cookies[it.name] = it } }
         })
+        .addInterceptor { chain ->
+            val own = settings
+            if (own == null || "/user-storage/grafana-assistant-app:" !in chain.request().url.encodedPath) chain.proceed(chain.request())
+            else Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(JSONObject().put("spec", JSONObject().put("data", JSONObject(own))).toString().toResponseBody()).build()
+        }
         .build()
+
+    /** Used instead of the user's settings on a shared server, which stay as they are. */
+    var settings: Map<String, String>? = null
 
     @OptIn(InternalCoroutinesApi::class)
     override suspend fun open(request: Request): Response {

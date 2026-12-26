@@ -45,6 +45,8 @@ class EndToEndTest {
         assumeTrue("No test server", up)
         session = TestSession("http://127.0.0.1:3005/".toHttpUrl(), GrafanaUser(1, 1, "admin", "Admin", "", "Admin", true))
         session.signIn("admin", "admin-dev")
+        // One that costs nothing, since the server may have a monthly limit.
+        session.settings = mapOf("preferences" to """{"model":"mock/free"}""")
         c = AssistantController(session, ConversationStore(tmp.root), backoff = 0.1)
         runBlocking {
             val s = until { health != Health.Loading && tools != GrafanaTools.Loading && toolChars > 0 }
@@ -153,5 +155,19 @@ class EndToEndTest {
             session.open(session.request(path).delete().build()).close()
         }
         assertNull(storage.read(info))
+    }
+
+    @Test
+    fun `reads all models and the month's usage`() = runBlocking {
+        val before = until { usage != null }.usage!!
+        // The remembered model isn't a recommended one, so the whole list is read.
+        val s = until { config!!.models.any { !it.recommended } && !modelsLoading }
+        assertEquals("mock/free", s.model)
+        assertTrue(s.config!!.models.any { !it.recommended && it.promptPrice != null })
+        assertEquals(s.config!!.models.size, s.config!!.models.distinctBy { it.id }.size)
+        assertNull(s.modelsError)
+        assertNull(ask("Hello").failure)
+        until { usage!!.tokens > before.tokens }
+        Unit
     }
 }

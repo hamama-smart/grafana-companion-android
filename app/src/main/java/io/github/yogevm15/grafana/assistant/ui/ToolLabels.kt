@@ -68,4 +68,14 @@ fun toolHint(step: Step.Tool): String {
     return HINTS.firstNotNullOfOrNull { args.str(it)?.ifBlank { null } }?.replace(Regex("\\s+"), " ")?.trim()?.take(200).orEmpty()
 }
 
+/** Whether [toolHint] is a query or an identifier rather than words. */
+fun isCodeHint(step: Step.Tool): Boolean {
+    val args = parseArguments(step.args)
+    return when (HINTS.firstOrNull { !args.str(it).isNullOrBlank() }) {
+        "title", "name" -> false
+        "query" -> step.name.startsWith("query_") || step.name == "search_tempo_traces"
+        else -> true
+    }
+}
+
 fun failedCount(steps: List<Step>): Int = steps.count { it is Step.Tool && it.status == ToolStatus.Error }

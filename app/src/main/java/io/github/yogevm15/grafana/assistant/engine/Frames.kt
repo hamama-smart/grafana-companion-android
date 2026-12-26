@@ -72,7 +72,7 @@ private fun frame(o: JSONObject, refId: String): Frame {
         Field(
             name = f.str("name").orEmpty(),
             kind = kind,
-            labels = f.obj("labels")?.let { l -> l.keys().asSequence().associateWith { l.opt(it).toString() } }.orEmpty(),
+            labels = f.obj("labels")?.let { l -> l.keys().asSequence().associateWith { l.opt(it)?.toString().orEmpty() } }.orEmpty(),
             displayName = config?.str("displayNameFromDS")?.ifEmpty { null } ?: config?.str("displayName")?.ifEmpty { null },
             unit = config?.str("unit")?.ifEmpty { null },
             values = columns?.optJSONArray(i)?.let { a ->

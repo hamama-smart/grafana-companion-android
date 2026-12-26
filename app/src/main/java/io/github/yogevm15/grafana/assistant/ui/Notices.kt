@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Troubleshoot
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -36,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -52,6 +54,7 @@ class NoticeActions(
     val signIn: () -> Unit = {},
     val openConfiguration: () -> Unit = {},
     val openLlmConfiguration: () -> Unit = {},
+    val checkUsage: () -> Unit = {},
 )
 
 private class NoticeText(val icon: ImageVector, val title: String, val body: String, val button: String?, val onClick: () -> Unit)
@@ -132,13 +135,22 @@ fun NotifyBanner(onAllow: () -> Unit, onDismiss: () -> Unit) =
     Banner(Icons.Outlined.NotificationsActive, stringResource(R.string.assistant_notify_ask), stringResource(R.string.assistant_notify_allow), onAllow, onDismiss)
 
 @Composable
-private fun Banner(icon: ImageVector, text: String, button: String?, onClick: () -> Unit, onDismiss: (() -> Unit)? = null) {
-    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer) {
-        Row(Modifier.heightIn(min = 56.dp).padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, Modifier.padding(end = 12.dp).size(20.dp))
-            Text(text, Modifier.weight(1f).padding(vertical = 8.dp), style = MaterialTheme.typography.bodyMedium)
-            if (button != null) TextButton(onClick) { Text(button) }
-            if (onDismiss != null) IconButton(onDismiss) { Icon(Icons.Outlined.Close, stringResource(R.string.assistant_dismiss), Modifier.size(20.dp)) }
+internal fun Banner(icon: ImageVector, text: String, button: String?, onClick: () -> Unit, onDismiss: (() -> Unit)? = null, error: Boolean = false) {
+    val colors = MaterialTheme.colorScheme
+    val on = if (error) colors.onErrorContainer else colors.onSecondaryContainer
+    // Beside a long or large text the button would leave it a narrow column.
+    val below = button != null && (text.length > 90 || LocalDensity.current.fontScale > 1.2f)
+    val action = @Composable { if (button != null) TextButton(onClick, colors = ButtonDefaults.textButtonColors(contentColor = on)) { Text(button) } }
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = if (error) colors.errorContainer else colors.secondaryContainer, contentColor = on) {
+        Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
+            Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, null, Modifier.padding(end = 12.dp).size(20.dp))
+                Text(text, Modifier.weight(1f).padding(top = 8.dp, bottom = if (below) 0.dp else 8.dp, end = if (onDismiss == null && (below || button == null)) 12.dp else 0.dp), style = MaterialTheme.typography.bodyMedium)
+                if (!below) action()
+                if (onDismiss != null) IconButton(onDismiss) { Icon(Icons.Outlined.Close, stringResource(R.string.assistant_dismiss), Modifier.size(20.dp)) }
+            }
+            // Its words line up with the text above.
+            if (below) Box(Modifier.padding(start = 20.dp)) { action() }
         }
     }
 }
@@ -171,11 +183,17 @@ fun Welcome(state: ChatState, onPick: (String) -> Unit, modifier: Modifier = Mod
             Alignment.Center,
         ) { Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer) }
         Text(
-            stringResource(if (state.context != null) R.string.assistant_welcome_context else R.string.assistant_welcome),
+            stringResource(
+                when {
+                    state.context?.panelId != null -> R.string.assistant_welcome_panel
+                    state.context != null -> R.string.assistant_welcome_context
+                    else -> R.string.assistant_welcome
+                },
+            ),
             Modifier.padding(bottom = 8.dp).semantics { heading() },
             style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold),
         )
-        val enabled = state.health == Health.Ready && !state.busy
+        val enabled = state.canAsk
         suggestions.forEach { s ->
             val text = stringResource(s.text)
             Card(

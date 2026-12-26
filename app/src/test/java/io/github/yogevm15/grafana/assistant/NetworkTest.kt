@@ -206,4 +206,17 @@ class UserStorageTest {
         assertEquals("grafana-assistant-app:u1", meta.getString("name"))
         assertEquals("u1", meta.getJSONObject("labels").getString("user"))
     }
+
+    @Test
+    fun `every word of a search must match the name or ID`() {
+        val models = listOf(
+            io.github.yogevm15.grafana.assistant.net.ModelOption("acme/open-mini:free", "Open Mini", false, false),
+            io.github.yogevm15.grafana.assistant.net.ModelOption("acme/writer", "Acme Writer", false, false),
+        )
+        fun find(q: String) = io.github.yogevm15.grafana.assistant.ui.searchModels(models, q).map { it.label }
+        assertEquals(listOf("Open Mini", "Acme Writer"), find("  "))
+        assertEquals(listOf("Open Mini"), find("FREE open"))
+        assertEquals(listOf("Open Mini", "Acme Writer"), find("acme/"))
+        assertEquals(emptyList<String>(), find("writer mini"))
+    }
 }

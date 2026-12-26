@@ -9,6 +9,7 @@ import io.github.yogevm15.grafana.assistant.engine.Rule
 import io.github.yogevm15.grafana.assistant.engine.Step
 import io.github.yogevm15.grafana.assistant.net.AssistantConfig
 import io.github.yogevm15.grafana.assistant.net.Datasource
+import io.github.yogevm15.grafana.assistant.net.MonthlyUsage
 
 /** Whether the assistant can be used on this server. */
 sealed interface Health {
@@ -58,11 +59,23 @@ data class ChatState(
     val contextSize: Int? = null,
     val mode: AssistantMode = AssistantMode.Assistant,
     val userRules: List<Rule> = emptyList(),
+    /** Reading the models beyond the recommended ones. */
+    val modelsLoading: Boolean = false,
+    /** Why some models are missing from the list; empty when there's no reason given. */
+    val modelsError: String? = null,
+    /** This month's usage; null when unknown or not counted. */
+    val usage: MonthlyUsage? = null,
     /** Size of the tool definitions sent with every request, for the context meter. */
     val toolChars: Int = 0,
     val datasources: List<Datasource> = emptyList(),
 ) {
     val busy: Boolean get() = live != null || compacting
+
+    /** A new question can be sent. */
+    val canAsk: Boolean get() = health == Health.Ready && !blocked
+
+    /** Something is running, or the monthly limit is reached. */
+    val blocked: Boolean get() = busy || usage?.reached == true
 
     /** The steps being written in the conversation on screen. */
     val liveSteps: List<Step>? get() = live?.takeIf { it.conversationId == current.id }?.steps

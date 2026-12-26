@@ -77,5 +77,14 @@ fun timeLabel(t: Long, span: Long, zone: ZoneId, locale: Locale = Locale.getDefa
     return DateTimeFormatter.ofPattern(pattern, locale).format(Instant.ofEpochMilli(t).atZone(zone))
 }
 
+/** A time range; the end's date is left out when it's the same day. */
+fun timeRange(from: Long, to: Long, zone: ZoneId, locale: Locale = Locale.getDefault()): String {
+    val start = Instant.ofEpochMilli(from).atZone(zone)
+    val end = Instant.ofEpochMilli(to).atZone(zone)
+    val full = DateTimeFormatter.ofPattern("d MMM, HH:mm", locale)
+    val short = if (start.toLocalDate() == end.toLocalDate()) DateTimeFormatter.ofPattern("HH:mm", locale) else full
+    return "${full.format(start)} – ${short.format(end)}"
+}
+
 fun fullTime(t: Long, span: Long, zone: ZoneId, locale: Locale = Locale.getDefault()): String =
     DateTimeFormatter.ofPattern(if (span < 3600_000L) "d MMM, HH:mm:ss" else "d MMM, HH:mm", locale).format(Instant.ofEpochMilli(t).atZone(zone))

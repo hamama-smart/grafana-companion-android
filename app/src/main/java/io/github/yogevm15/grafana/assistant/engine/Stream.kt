@@ -8,6 +8,8 @@ data class AssistantTurn(
     val content: String = "",
     /** The model's reasoning, if it streams it. */
     val reasoning: String = "",
+    /** It came as `reasoning_content`: such servers want it back with the conversation. */
+    val returnReasoning: Boolean = false,
     val toolCalls: List<ToolCall> = emptyList(),
     val usage: Usage? = null,
     /** Why the model stopped ("stop", "tool_calls", "length"); null while streaming. */
@@ -24,6 +26,7 @@ class TurnBuilder {
 
     private val content = StringBuilder()
     private val reasoning = StringBuilder()
+    private var returnReasoning = false
     private val calls = sortedMapOf<Int, Call>()
     private var usage: Usage? = null
     var finishReason: String? = null
@@ -44,7 +47,12 @@ class TurnBuilder {
         val delta = choice.obj("delta") ?: return
         delta.str("content")?.let(content::append)
         // OpenRouter calls it reasoning; DeepSeek, vLLM and others reasoning_content.
-        (delta.str("reasoning") ?: delta.str("reasoning_content"))?.let(reasoning::append)
+        val thought = delta.str("reasoning")
+        if (thought != null) reasoning.append(thought)
+        else delta.str("reasoning_content")?.let {
+            reasoning.append(it)
+            returnReasoning = true
+        }
         for (d in delta.arr("tool_calls")?.objects().orEmpty()) {
             val call = calls.getOrPut(d.int("index") ?: indexFor(d.str("id"))) { Call() }
             d.str("id")?.let { call.id = it }
@@ -64,6 +72,7 @@ class TurnBuilder {
     fun build(): AssistantTurn = AssistantTurn(
         content.toString(),
         reasoning.toString(),
+        returnReasoning,
         calls.map { (i, c) -> ToolCall(c.id.ifEmpty { "call_$i" }, c.name, c.arguments.toString()) },
         usage,
         finishReason,

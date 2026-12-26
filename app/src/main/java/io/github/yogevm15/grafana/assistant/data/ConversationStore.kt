@@ -106,6 +106,10 @@ class ConversationStore(private val dir: File) {
 
     companion object {
         private const val PREFIX = "c-"
+        private const val FOLDER = "assistant"
+
+        /** Deletes what is kept of every user on every server. */
+        fun deleteAll(root: File) = File(root, FOLDER).deleteRecursively()
 
         fun Conversation.summary() = ConversationSummary(id, title, updatedAt)
 
@@ -116,7 +120,7 @@ class ConversationStore(private val dir: File) {
         /** The folder for one user on one server; its name says nothing about either. */
         fun folder(root: File, baseUrl: String, orgId: Long, login: String): File {
             val hash = MessageDigest.getInstance("SHA-256").digest("$baseUrl\n$orgId\n$login".toByteArray())
-            return File(root, "assistant/" + hash.take(12).joinToString("") { "%02x".format(it) })
+            return File(root, "$FOLDER/" + hash.take(12).joinToString("") { "%02x".format(it) })
         }
     }
 }

@@ -87,7 +87,7 @@ fun History(
     }
     val now = remember(conversations) { LocalDate.now() }
     Column(modifier.fillMaxSize()) {
-        if (conversations.isNotEmpty()) SearchField(query) { query = it }
+        if (conversations.isNotEmpty()) SearchField(query, stringResource(R.string.assistant_history_search)) { query = it }
         if (found.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(32.dp), Alignment.Center) {
                 Text(
@@ -116,8 +116,7 @@ fun History(
 }
 
 @Composable
-private fun SearchField(query: String, onQuery: (String) -> Unit) {
-    val label = stringResource(R.string.assistant_history_search)
+internal fun SearchField(query: String, label: String, onQuery: (String) -> Unit) {
     TextField(
         query, onQuery,
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).semantics { contentDescription = label },

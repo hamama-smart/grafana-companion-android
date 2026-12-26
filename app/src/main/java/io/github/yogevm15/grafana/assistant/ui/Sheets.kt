@@ -1,6 +1,7 @@
 package io.github.yogevm15.grafana.assistant.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -78,7 +80,7 @@ private fun Choice(title: String, body: String?, selected: Boolean, onClick: () 
 /** Model, reasoning effort and mode. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun OptionsSheetContent(state: ChatState, onModel: (String) -> Unit, onEffort: (String) -> Unit, onMode: (AssistantMode) -> Unit) = Sheet {
+fun OptionsSheetContent(state: ChatState, onChooseModel: () -> Unit, onEffort: (String) -> Unit, onMode: (AssistantMode) -> Unit) = Sheet {
     val config = state.config ?: return@Sheet
     SheetTitle(stringResource(R.string.assistant_options))
     Section(stringResource(R.string.assistant_mode))
@@ -93,14 +95,19 @@ fun OptionsSheetContent(state: ChatState, onModel: (String) -> Unit, onEffort: (
         ) { onMode(AssistantMode.Investigation) }
     }
     Section(stringResource(R.string.assistant_model))
-    Column(Modifier.selectableGroup()) {
-        config.models.forEach { m ->
-            Choice(
-                m.label,
-                m.contextLength?.let { stringResource(R.string.assistant_model_context, formatTokens(it)) },
-                m.id == state.model,
-            ) { onModel(m.id) }
+    val model = config.model(state.model)
+    Row(
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(onClickLabel = stringResource(R.string.assistant_choose_model), onClick = onChooseModel)
+            .heightIn(min = 56.dp).padding(vertical = 4.dp),
+        Arrangement.spacedBy(16.dp),
+        Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(model?.label ?: state.model.orEmpty(), style = MaterialTheme.typography.bodyLarge)
+            val details = model?.let { modelDetails(it) }.orEmpty()
+            if (details.isNotEmpty()) Text(details, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (config.model(state.model)?.reasoning == true && config.efforts.isNotEmpty()) {
         Section(stringResource(R.string.assistant_effort))

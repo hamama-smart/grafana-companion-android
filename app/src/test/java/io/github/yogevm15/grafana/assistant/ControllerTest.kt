@@ -350,4 +350,198 @@ class ControllerTest {
         assertEquals(1, s.current.exchanges.size)
         assertEquals(1, grafana.completions.size)
     }
+
+    // --- models and limits -----------------------------------------------------------
+
+    private fun remember(model: String) {
+        grafana.storage["preferences"] = JSONObject().put("model", model).toString()
+    }
+
+    @Test
+    fun `older versions of the plugin have only the recommended models and no limits`() = runBlocking {
+        ready()
+        c.loadModels()
+        until { !modelsLoading && grafana.count("/resources/models") == 1 }
+        val s = ask("Hello")
+        assertNull(s.modelsError)
+        assertNull(s.usage)
+        assertEquals(listOf("example/large", "example/small"), s.config!!.models.map { it.id })
+        assertTrue(s.canAsk)
+    }
+
+    @Test
+    fun `the full list is read only when needed`() = runBlocking {
+        grafana.models = { grafana.json(FakeGrafana.MODELS) }
+        ready()
+        ask("Hello")
+        assertEquals(0, grafana.count("/resources/models"))
+        c.loadModels()
+        val s = until { config!!.models.size > 2 }
+        assertEquals(155, s.config!!.models.size)
+        assertEquals(listOf("example/large", "example/small"), s.config!!.models.filter { it.recommended }.map { it.id })
+        // The configuration doesn't have the price.
+        assertEquals(3.0, s.config!!.model("example/large")!!.promptPrice!!, 0.0)
+        c.setModel("acme/writer")
+        until { model == "acme/writer" }
+        ask("And you?")
+        assertEquals("acme/writer", grafana.completions.last().getString("model"))
+        c.loadModels()
+        c.refresh()
+        ask("Still?")
+        assertEquals(1, grafana.count("/resources/models"))
+        assertEquals("acme/writer", c.state.value.model)
+    }
+
+    @Test
+    fun `a remembered model outside the recommended ones is kept`() = runBlocking {
+        remember("acme/writer")
+        c.close()
+        grafana.models = { grafana.json(FakeGrafana.MODELS).setBodyDelay(600, java.util.concurrent.TimeUnit.MILLISECONDS) }
+        c = controller()
+        val seen = java.util.concurrent.CopyOnWriteArrayList<AssistantEvent>()
+        val listener = launch(Dispatchers.Default, CoroutineStart.UNDISPATCHED) { c.events.collect { seen += it } }
+        // Kept before the list has been read; a question waits for it.
+        until { model == "acme/writer" && modelsLoading && health == Health.Ready }
+        ask("Hello")
+        assertEquals("acme/writer", grafana.completions.single().getString("model"))
+        val s = c.state.value
+        assertEquals(1, grafana.count("/resources/models"))
+        assertEquals("acme/writer", s.model)
+        assertEquals(1_048_576, s.config!!.model(s.model)!!.contextLength)
+        assertTrue(seen.none { it is AssistantEvent.ModelReplaced })
+        listener.cancel()
+    }
+
+    @Test
+    fun `a remembered model is replaced only once the whole list says it's gone`() = runBlocking {
+        remember("acme/removed")
+        c.close()
+        grafana.models = { MockResponse().setResponseCode(502).setBody("""{"error":"The provider can't be reached"}""") }
+        c = controller()
+        assertEquals("acme/removed", until { modelsError != null }.model)
+        grafana.models = { grafana.json(FakeGrafana.MODELS) }
+        val replaced = async(start = CoroutineStart.UNDISPATCHED) { c.events.first { it is AssistantEvent.ModelReplaced } }
+        c.loadModels()
+        assertEquals("example/large", until { model != "acme/removed" }.model)
+        withTimeout(5000) { assertEquals(AssistantEvent.ModelReplaced("Example Large"), replaced.await()) }
+    }
+
+    @Test
+    fun `a remembered model is replaced when the plugin only has recommended ones`() = runBlocking {
+        remember("acme/writer")
+        c.close()
+        c = controller()
+        assertEquals("example/large", until { model == "example/large" && grafana.count("/resources/models") > 0 }.model)
+    }
+
+    @Test
+    fun `a failed list later on changes nothing`() = runBlocking {
+        remember("acme/writer")
+        c.close()
+        grafana.models = { grafana.json(FakeGrafana.MODELS) }
+        var time = 0L
+        c = AssistantController(session, ConversationStore(tmp.root), backoff = 0.0, clock = { System.currentTimeMillis() + time })
+        until { config?.models.orEmpty().size > 2 }
+        time = 3600_000
+        grafana.models = { grafana.json("""{"models":[{"id":"example/large","label":"Example Large","recommended":true}],"error":"The provider's list can't be read"}""") }
+        c.loadModels()
+        val s = until { modelsError != null }
+        assertEquals(155, s.config!!.models.size)
+        assertEquals("acme/writer", s.model)
+    }
+
+    @Test
+    fun `an incomplete list says why`() = runBlocking {
+        remember("acme/writer")
+        c.close()
+        grafana.models = { grafana.json("""{"models":[{"id":"example/large","label":"Example Large","recommended":true}],"error":"The provider's list can't be read"}""") }
+        c = controller()
+        val s = until { modelsError != null }
+        assertEquals("The provider's list can't be read", s.modelsError)
+        assertEquals("acme/writer", s.model)
+    }
+
+    @Test
+    fun `the usage is read on opening and after each answer`() = runBlocking {
+        c.close()
+        var used = 7.0
+        grafana.usage = { grafana.usage(10.0, used) }
+        c = controller()
+        assertEquals(70, until { usage != null }.usage!!.percent)
+        assertFalse(c.state.value.usage!!.near)
+        ready()
+        used = 9.99
+        ask("Hello")
+        val near = until { usage!!.used > 9 }.usage!!
+        assertEquals(99, near.percent)
+        assertTrue(near.near && !near.reached)
+        assertTrue(c.state.value.canAsk)
+    }
+
+    @Test
+    fun `nothing is sent at the limit until it's raised`() = runBlocking {
+        c.close()
+        grafana.usage = { grafana.usage(10.0, 10.0) }
+        c = controller()
+        ready()
+        until { usage != null }
+        assertFalse(c.state.value.canAsk)
+        c.input = TextFieldValue("Question")
+        c.sendInput()
+        c.send("Suggestion").join()
+        c.handle(AssistantLaunch(5, null, "From a panel", autoSend = true)).join()
+        assertEquals(0, grafana.completions.size)
+        // What was asked for waits in the message field.
+        assertTrue(c.input.text, c.input.text.contains("From a panel"))
+        grafana.usage = { grafana.usage(20.0, 10.0) }
+        c.checkUsage()
+        until { canAsk }
+        c.sendInput()
+        until { live == null && current.exchanges.isNotEmpty() && !current.exchanges.last().pending }
+        assertEquals(1, grafana.completions.size)
+    }
+
+    @Test
+    fun `a limit of zero is no access`() = runBlocking {
+        c.close()
+        grafana.usage = { grafana.usage(0.0, 0.0) }
+        c = controller()
+        val s = until { usage != null && health == Health.Ready }
+        assertEquals(100, s.usage!!.percent)
+        assertFalse(s.canAsk)
+    }
+
+    @Test
+    fun `too many answers at once is waited out, unlike the limit`() = runBlocking {
+        grafana.usage = { grafana.usage(10.0, 2.0) }
+        ready()
+        fun busy() = Reply { grafana.json("""{"error":"You already have 3 answers running. Wait for one to finish.","code":"usage_busy","status":429,"retryAfter":5}""").setResponseCode(429) }
+        grafana.replies += busy()
+        grafana.replies += Reply.text("Here you go")
+        val notices = java.util.concurrent.CopyOnWriteArrayList<RetryNotice>()
+        val listener = launch(Dispatchers.Default, CoroutineStart.UNDISPATCHED) { c.state.collect { s -> s.retry?.let { notices += it } } }
+        val s = ask("Hello")
+        listener.cancel()
+        assertEquals("Here you go", s.lastExchange!!.answer)
+        assertEquals(2, grafana.completions.size)
+        grafana.replies.clear()
+        grafana.replies += busy()
+        val failure = ask("Again").lastExchange!!.failure!!
+        assertEquals(FailureKind.Provider, failure.kind)
+        assertEquals("You already have 3 answers running. Wait for one to finish.", failure.message)
+        assertTrue(c.state.value.canAsk)
+    }
+
+    @Test
+    fun `refusals about money are shown as they are and not retried`() = runBlocking {
+        ready()
+        grafana.replies += Reply.refusal(400, "unknown_cost", "This model has no known price. Pick another (429)")
+        grafana.replies += Reply.refusal(402, "usage_limit", "You've reached your monthly limit")
+        val unknown = ask("One").lastExchange!!.failure!!
+        assertEquals(FailureKind.UnknownCost to "This model has no known price. Pick another (429)", unknown.kind to unknown.message)
+        assertEquals(1, grafana.completions.size)
+        val limit = ask("Two").lastExchange!!.failure!!
+        assertEquals(FailureKind.UsageLimit to "You've reached your monthly limit", limit.kind to limit.message)
+        assertEquals(2, grafana.completions.size)
+    }
 }

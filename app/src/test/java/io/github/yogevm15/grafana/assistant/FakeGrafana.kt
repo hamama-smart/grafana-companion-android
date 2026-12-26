@@ -64,6 +64,11 @@ class Reply(val make: () -> MockResponse) {
         fun error(code: Int, error: String, status: Int? = null, retryAfter: Double? = null) = Reply {
             MockResponse().setResponseCode(code).setBody(JSONObject().put("error", error).putOpt("status", status).putOpt("retryAfter", retryAfter).toString())
         }
+
+        /** A decision of the backend itself. */
+        fun refusal(code: Int, reason: String, error: String) = Reply {
+            MockResponse().setResponseCode(code).setBody(JSONObject().put("error", error).put("code", reason).put("status", code).toString())
+        }
     }
 }
 
@@ -76,6 +81,9 @@ class FakeGrafana(subPath: String = "") : AutoCloseable {
     /** The model's next answers; the last one repeats. */
     val replies = CopyOnWriteArrayList<Reply>()
     var config: () -> MockResponse = { json(CONFIG) }
+    /** Null like in plugin versions without them: 404. */
+    var models: (() -> MockResponse)? = null
+    var usage: (() -> MockResponse)? = null
     var llmSettings: () -> MockResponse = { json("""{"enabled":true,"jsonData":{}}""") }
     var tools = TOOLS
     var toolResult: (name: String, args: JSONObject) -> MockResponse? = { _, _ -> null }
@@ -102,11 +110,19 @@ class FakeGrafana(subPath: String = "") : AutoCloseable {
 
     fun json(body: String) = MockResponse().setHeader("Content-Type", "application/json").setBody(body)
 
+    fun usage(limit: Double?, used: Double) = json(
+        """{"month":"2026-12","limit":$limit,"used":$used,"usage":{"cost":$used,"tokens":1250000,"requests":42},"resetsAt":"2027-01-01T00:00:00Z"}""",
+    )
+
+    fun count(path: String) = requests.count { it.path!!.substringBefore('?').endsWith(path) }
+
     private fun answer(path: String, request: RecordedRequest): MockResponse {
         if (signedOut) return MockResponse().setResponseCode(401).setBody("{}")
         val body = request.body.clone().readUtf8()
         return when {
             path.endsWith("/resources/config") -> config()
+            path.endsWith("/resources/models") && models != null -> models!!()
+            path.endsWith("/resources/usage") && usage != null -> usage!!()
             path.endsWith("/chat/completions") -> {
                 completions += JSONObject(body)
                 val next = if (replies.size > 1) replies.removeAt(0) else replies.firstOrNull()
@@ -159,6 +175,14 @@ class FakeGrafana(subPath: String = "") : AutoCloseable {
             {"id":"example/small","label":"Example Small","reasoning":false,"vision":false,"contextLength":32000,"defaultContext":32000}],
             "defaultModel":"example/large","efforts":["none","low","medium","high"],"defaultEffort":"medium",
             "orgRules":[{"id":"o1","text":"Times are in UTC.","enabled":true}],"isAdmin":true}"""
+        /** The two recommended models and many others. */
+        val MODELS = """{"models":[
+            {"id":"example/large","label":"Example Large","reasoning":true,"vision":true,"contextLength":200000,"defaultContext":128000,"promptPrice":3,"completionPrice":15,"recommended":true},
+            {"id":"example/small","label":"Example Small","reasoning":false,"vision":false,"contextLength":32000,"defaultContext":32000,"promptPrice":0.15,"completionPrice":0.6,"recommended":true},
+            {"id":"acme/open-mini:free","label":"Open Mini (free)","reasoning":false,"vision":false,"contextLength":131072,"defaultContext":128000,"promptPrice":0,"completionPrice":0,"recommended":false},
+            {"id":"acme/writer","label":"Acme Writer","reasoning":true,"vision":true,"contextLength":1048576,"defaultContext":200000,"promptPrice":1.25,"completionPrice":10,"recommended":false},
+            {"id":"acme/unpriced","label":"Acme Unpriced","reasoning":false,"vision":false,"contextLength":64000,"defaultContext":64000,"recommended":false},
+            ${(1..150).joinToString(",") { """{"id":"vendor/model-$it","label":"Vendor Model $it","reasoning":false,"vision":${it % 3 == 0},"contextLength":128000,"defaultContext":128000,"promptPrice":0.2,"completionPrice":0.8,"recommended":false}""" }}]}"""
         const val SETTINGS = """{"namespace":"default","rendererAvailable":false,"apps":{},"datasources":{
             "Prometheus":{"uid":"prom","type":"prometheus","name":"Prometheus","isDefault":true,"meta":{}},
             "-- Grafana --":{"uid":"grafana","type":"datasource","name":"-- Grafana --","meta":{"builtIn":true}}}}"""

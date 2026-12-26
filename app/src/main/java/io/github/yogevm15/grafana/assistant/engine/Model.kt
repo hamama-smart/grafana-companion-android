@@ -18,7 +18,12 @@ sealed interface ChatMessage {
 
     /** [parts] carries images for one run only; such messages are never stored. */
     data class User(val content: String, val parts: List<ContentPart>? = null) : ChatMessage
-    data class Assistant(val content: String, val toolCalls: List<ToolCall> = emptyList()) : ChatMessage
+    data class Assistant(
+        val content: String,
+        val toolCalls: List<ToolCall> = emptyList(),
+        /** The model's reasoning, for servers that send `reasoning_content` and want it back; null for others. */
+        val reasoning: String? = null,
+    ) : ChatMessage
     data class Tool(val toolCallId: String, val content: String) : ChatMessage
 }
 
@@ -143,6 +148,7 @@ fun ChatMessage.toJson(): JSONObject = when (this) {
     )
     is ChatMessage.Assistant -> JSONObject().put("role", "assistant").put("content", content).also {
         if (toolCalls.isNotEmpty()) it.put("tool_calls", toolCalls.toJsonArray(ToolCall::toJson))
+        if (reasoning != null) it.put("reasoning_content", reasoning)
     }
     is ChatMessage.Tool -> JSONObject().put("role", "tool").put("tool_call_id", toolCallId).put("content", content)
 }
@@ -156,6 +162,7 @@ fun chatMessageFrom(o: JSONObject): ChatMessage? = when (o.str("role")) {
             val f = it.obj("function")
             ToolCall(it.str("id").orEmpty(), f?.str("name").orEmpty(), f?.str("arguments").orEmpty())
         },
+        o.str("reasoning_content"),
     )
     "tool" -> ChatMessage.Tool(o.str("tool_call_id").orEmpty(), o.str("content").orEmpty())
     else -> null

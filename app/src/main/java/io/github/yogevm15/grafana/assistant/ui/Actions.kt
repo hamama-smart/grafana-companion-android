@@ -8,6 +8,7 @@ import io.github.yogevm15.grafana.assistant.engine.explorePath
 import io.github.yogevm15.grafana.assistant.net.Datasource
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.ZoneId
 
 /** What parts of an answer can do. The same instance lives as long as the screen. */
 @Immutable
@@ -20,6 +21,8 @@ class ContentActions(
     val exploreChart: (ChartSpec) -> Unit = {},
     val openPath: (String) -> Unit = {},
     val openWebAssistant: () -> Unit = {},
+    /** The time zone charts are read in. */
+    val zone: () -> ZoneId = ZoneId::systemDefault,
     val chartData: suspend (ChartSpec, fresh: Boolean) -> ChartData = { _, _ -> ChartData(emptyList()) },
 )
 

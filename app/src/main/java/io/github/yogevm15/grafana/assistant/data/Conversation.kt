@@ -23,7 +23,15 @@ import org.json.JSONObject
 import java.util.UUID
 
 /** Why an answer ended early. The wording for the user is up to the UI. */
-enum class FailureKind { Stopped, Offline, Lost, SessionEnded, Empty, RateLimited, Provider }
+enum class FailureKind {
+    Stopped, Offline, Lost, SessionEnded, Empty, RateLimited, Provider,
+
+    /** The user's monthly limit is reached. */
+    UsageLimit,
+
+    /** The model has no known price, which a user with a limit needs. */
+    UnknownCost,
+}
 
 data class Failure(val kind: FailureKind, val message: String = "")
 

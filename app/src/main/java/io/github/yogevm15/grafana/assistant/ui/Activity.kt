@@ -112,7 +112,7 @@ fun ActivityRow(steps: List<Step>, live: Boolean, initiallyOpen: Boolean = false
                 )
                 Column(Modifier.weight(1f)) {
                     Text(title, style = MaterialTheme.typography.labelLarge)
-                    if (subtitle.isNotEmpty()) Hint(subtitle, code = tools.size == 1 || live)
+                    if (subtitle.isNotEmpty()) Hint(subtitle, code = (if (live) running else tools.singleOrNull())?.let(::isCodeHint) == true)
                 }
                 Icon(Icons.Outlined.ExpandMore, null, Modifier.rotate(turn), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -129,7 +129,7 @@ fun ActivityRow(steps: List<Step>, live: Boolean, initiallyOpen: Boolean = false
                             is Step.Tool -> StepRow(
                                 { StepIcon(step.status) }, toolLabel(step),
                                 if (step.status == ToolStatus.Error) step.result?.lineSequence()?.firstOrNull().orEmpty() else toolHint(step),
-                                code = step.status != ToolStatus.Error, lines = 2,
+                                code = step.status != ToolStatus.Error && isCodeHint(step), lines = 2,
                             ) { details = step }
                             is Step.Text -> Unit
                         }

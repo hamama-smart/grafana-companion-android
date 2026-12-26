@@ -37,11 +37,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.Rule
 import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -49,6 +49,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -113,11 +114,13 @@ import io.github.yogevm15.grafana.assistant.ui.LocalContentActions
 import io.github.yogevm15.grafana.assistant.ui.MenuItem
 import io.github.yogevm15.grafana.assistant.ui.MessageActions
 import io.github.yogevm15.grafana.assistant.ui.Messages
+import io.github.yogevm15.grafana.assistant.ui.ModelPicker
 import io.github.yogevm15.grafana.assistant.ui.NoticeActions
 import io.github.yogevm15.grafana.assistant.ui.NotifyBanner
 import io.github.yogevm15.grafana.assistant.ui.OptionsSheetContent
-import io.github.yogevm15.grafana.assistant.ui.Rules
+import io.github.yogevm15.grafana.assistant.ui.Settings
 import io.github.yogevm15.grafana.assistant.ui.ToolsBanner
+import io.github.yogevm15.grafana.assistant.ui.UsageBanner
 import io.github.yogevm15.grafana.assistant.ui.exploreQuery
 import io.github.yogevm15.grafana.assistant.ui.failureText
 import io.github.yogevm15.grafana.assistant.ui.linkTarget
@@ -133,7 +136,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class Page { Chat, History, Rules }
+private enum class Page { Chat, History, Settings }
 
 private const val CONFIGURATION_PATH = "/plugins/$PLUGIN_ID?page=configuration"
 private const val LLM_CONFIGURATION_PATH = "/plugins/grafana-llm-app"
@@ -199,6 +202,7 @@ private fun rememberContentActions(
             exploreChart = { spec -> open(explorePath(controller.session.user.orgId, spec)) },
             openPath = { open(it) },
             openWebAssistant = { openWeb() },
+            zone = controller::zone,
             chartData = controller::chartData,
         )
     }
@@ -307,10 +311,11 @@ private fun Assistant(
                                 Bar(stringResource(R.string.assistant_history), { setPage(Page.Chat) })
                                 History(state.conversations, state.current.id, state.live?.conversationId, history, contentPadding = PaddingValues(bottom = 16.dp))
                             }
-                            Page.Rules -> {
-                                Bar(stringResource(R.string.assistant_rules), { setPage(Page.Chat) })
-                                Rules(
-                                    state.userRules, state.config?.orgRules.orEmpty(), { controller.saveRules(it) },
+                            Page.Settings -> {
+                                LaunchedEffect(Unit) { controller.checkUsage() }
+                                Bar(stringResource(R.string.assistant_settings), { setPage(Page.Chat) })
+                                Settings(
+                                    state.usage, state.userRules, state.config?.orgRules.orEmpty(), { controller.saveRules(it) },
                                     Modifier.align(Alignment.CenterHorizontally).widthIn(max = 720.dp),
                                     PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
                                 )
@@ -319,18 +324,18 @@ private fun Assistant(
                     }
                 }
             }
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = if (page == Page.Chat) 120.dp else 0.dp))
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = if (shown == Page.Chat) 140.dp else 0.dp))
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Bar(title: String, onBack: (() -> Unit)?, actions: @Composable () -> Unit = {}) = TopAppBar(
+private fun Bar(title: String, onBack: (() -> Unit)?, small: Boolean = false, actions: @Composable () -> Unit = {}) = TopAppBar(
     title = {
         Text(
-            title, Modifier.semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.titleLarge.copy(textDirection = TextDirection.Content),
+            title, Modifier.semantics { heading() }, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            style = (if (small) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge).copy(textDirection = TextDirection.Content),
         )
     },
     navigationIcon = {
@@ -363,6 +368,8 @@ private fun ChatPage(
     val scroll = rememberFollowState(rows)
     val info by rememberContextInfo(controller)
     var options by rememberSaveable { mutableStateOf(false) }
+    var picking by rememberSaveable { mutableStateOf(false) }
+    var nearClosed by rememberSaveable { mutableStateOf(false) }
     var contextOpen by rememberSaveable { mutableStateOf(false) }
     var toolsNoticeClosed by rememberSaveable { mutableStateOf(false) }
 
@@ -371,6 +378,7 @@ private fun ChatPage(
         signIn = onSessionEnded,
         openConfiguration = { onOpenInGrafana(CONFIGURATION_PATH) },
         openLlmConfiguration = { onOpenInGrafana(LLM_CONFIGURATION_PATH) },
+        checkUsage = { controller.checkUsage() },
     )
     val messages = MessageActions(
         retry = { controller.retry() },
@@ -383,10 +391,11 @@ private fun ChatPage(
         share = { text -> context.start(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null)) },
         signIn = onSessionEnded,
         openConfiguration = notices.openConfiguration,
+        chooseModel = { picking = true },
     )
 
     val empty = state.current.exchanges.isEmpty()
-    Bar(state.current.title.ifEmpty { stringResource(R.string.assistant_title) }, null) {
+    Bar(state.current.title.ifEmpty { stringResource(R.string.assistant_title) }, null, small = state.current.title.isNotEmpty()) {
         var menu by remember { mutableStateOf(false) }
         if (!wide) {
             IconButton({ focusManager.clearFocus(); setPage(Page.History) }) { Icon(Icons.Outlined.History, stringResource(R.string.assistant_history)) }
@@ -395,7 +404,7 @@ private fun ChatPage(
         Box {
             IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.assistant_more)) }
             DropdownMenu(menu, { menu = false }) {
-                MenuItem(R.string.assistant_rules, Icons.AutoMirrored.Outlined.Rule) { menu = false; focusManager.clearFocus(); setPage(Page.Rules) }
+                MenuItem(R.string.assistant_settings, Icons.Outlined.Settings) { menu = false; focusManager.clearFocus(); setPage(Page.Settings) }
                 MenuItem(R.string.assistant_open_web, Icons.Outlined.Language) { menu = false; onOpenWebAssistant() }
             }
         }
@@ -404,7 +413,7 @@ private fun ChatPage(
         if (empty) EmptyChat(state, notices, { controller.send(it) }, Modifier.weight(1f))
         else Messages(rows, state, scroll, messages, Modifier.weight(1f).fillMaxWidth())
         Column(
-            Modifier.align(Alignment.CenterHorizontally).widthIn(max = 720.dp).padding(horizontal = 12.dp).padding(top = 8.dp, bottom = 12.dp),
+            Modifier.align(Alignment.CenterHorizontally).widthIn(max = 744.dp).padding(horizontal = 12.dp).padding(top = 8.dp, bottom = 12.dp),
             Arrangement.spacedBy(8.dp),
         ) {
             val slow = rememberAskToNotify(state.liveSteps != null)
@@ -413,7 +422,12 @@ private fun ChatPage(
             }
             if (!empty) HealthBanner(state.health, notices)
             if (state.health == Health.Ready && !toolsNoticeClosed) ToolsBanner(state, notices) { toolsNoticeClosed = true }
-            Composer(
+            state.usage?.takeIf { state.health == Health.Ready && it.near && (it.reached || !nearClosed) }?.let { usage ->
+                UsageBanner(usage, notices.checkUsage) { nearClosed = true }
+            }
+            // Nothing can be sent until an admin or signing in has fixed it.
+            val usable = state.health == Health.Loading || state.health == Health.Ready || state.health == Health.Offline
+            if (usable) Composer(
                 state, controller.input, { controller.input = it }, info, focus,
                 ComposerActions(
                     send = {
@@ -435,12 +449,22 @@ private fun ChatPage(
     LaunchedEffect(busyHere) { if (busyHere) scroll.jump(rows.items.size) }
 
     Announcement(finished)
-    if (options) ModalBottomSheet({ options = false }) {
-        OptionsSheetContent(state, { controller.setModel(it) }, { controller.setEffort(it) }, { controller.setMode(it) })
+    if (options) ModalBottomSheet({ options = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        OptionsSheetContent(state, { picking = true }, { controller.setEffort(it) }, { controller.setMode(it) })
+    }
+    if (picking) {
+        val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        LaunchedEffect(Unit) { controller.loadModels() }
+        ModalBottomSheet({ picking = false }, sheetState = sheet) {
+            ModelPicker(state) { id ->
+                controller.setModel(id)
+                scope.launch { sheet.hide() }.invokeOnCompletion { picking = false }
+            }
+        }
     }
     val details = info
     if (contextOpen && details != null) ModalBottomSheet({ contextOpen = false }) {
-        ContextSheetContent(details, state.busy, { controller.setContextSize(it) }, { controller.compactNow(); scope.launch { contextOpen = false } })
+        ContextSheetContent(details, !state.canAsk, { controller.setContextSize(it) }, { controller.compactNow(); scope.launch { contextOpen = false } })
     }
 }
 

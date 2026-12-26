@@ -11,15 +11,15 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -29,7 +29,6 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.assistant.data.*
@@ -97,7 +96,7 @@ class ScreenTest {
 
     @Composable
     private fun Theme(dark: Boolean, content: @Composable () -> Unit) = MaterialTheme(
-        if (dark) dynamicDarkColorScheme(LocalContext.current) else dynamicLightColorScheme(LocalContext.current), content = content,
+        if (dark) darkColorScheme() else lightColorScheme(), content = content,
     )
 
     private fun show(dark: Boolean = false, launch: AssistantLaunch? = null) {
@@ -121,7 +120,7 @@ class ScreenTest {
 
     /** Lets background work and animations go on; the clock doesn't run by itself because spinners never end. */
     private fun settle(ms: Long = 600) {
-        repeat((ms / 32).toInt()) {
+        repeat((ms / 32).toInt().coerceAtLeast(1)) {
             Thread.sleep(8)
             shadowOf(Looper.getMainLooper()).idle()
             rule.mainClock.advanceTimeBy(32)
@@ -129,7 +128,8 @@ class ScreenTest {
     }
 
     private fun until(what: SemanticsMatcher) {
-        repeat(200) {
+        val end = System.nanoTime() + 30_000_000_000
+        while (System.nanoTime() < end) {
             if (rule.onAllNodes(what, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) return
             settle(100)
         }
@@ -144,9 +144,18 @@ class ScreenTest {
 
     private val list get() = rule.onAllNodes(hasScrollToIndexAction())
 
+    private fun scrollTo(what: SemanticsMatcher) {
+        for (i in 0..60) {
+            if (runCatching { list[0].performScrollToIndex(i) }.isFailure) break
+            settle(64)
+            if (rule.onAllNodes(what).fetchSemanticsNodes().isNotEmpty()) return
+        }
+        error("Not in the list: ${what.description}")
+    }
+
     /** Draws every window (sheets and menus are their own) and checks what can be pressed. */
     private fun shot(name: String, targets: Boolean = true) {
-        settle(200)
+        settle(500)
         @Suppress("PrivateApi", "UNCHECKED_CAST", "DiscouragedPrivateApi")
         val views = Class.forName("android.view.WindowManagerGlobal").let { g ->
             val global = g.getMethod("getInstance").invoke(null)
@@ -177,6 +186,10 @@ class ScreenTest {
             val b = n.touchBoundsInRoot
             when {
                 n.config.contains(SemanticsProperties.EditableText) -> null
+                // Links in a text: TalkBack reads them from the text itself.
+                n.config.any { it.key.name == "LinkTestMarker" } -> null
+                // Scrolled out of sight.
+                b.width <= 0 || b.height <= 0 -> null
                 label.isBlank() -> "no label at $b"
                 // Cut by the edge of a list.
                 b.width / density < 47.5f || b.height / density < 47.5f && !n.isAtEdge() -> "small target: \"$label\" ${b.width / density} x ${b.height / density}"
@@ -306,7 +319,7 @@ class ScreenTest {
         list[0].performScrollToIndex(0)
         until(hasText("worker-1"))
         shot("answer-light-top")
-        list[0].performScrollToNode(hasText("What happened"))
+        scrollTo(hasText("What happened"))
         shot("answer-light-middle")
         // Tapping a link opens Grafana's page in the app.
         assertTrue(opened.isEmpty())
@@ -320,7 +333,7 @@ class ScreenTest {
         list[0].performScrollToIndex(0)
         until(hasText("worker-1"))
         shot("answer-dark-top")
-        list[0].performScrollToNode(hasText("What happened"))
+        scrollTo(hasText("What happened"))
         shot("answer-dark-middle")
         click(hasContentDescription("Scroll", substring = true) or hasContentDescription("Go to the latest message"))
         shot("answer-dark-end")
@@ -378,7 +391,7 @@ class ScreenTest {
     fun `empty chat`() {
         device(phone)
         show()
-        until(hasText("Example Large", substring = true))
+        until(hasContentDescription("Example Large", substring = true))
         shot("welcome")
         assertTrue(rule.onAllNodes(hasText("What do you want to know?")).fetchSemanticsNodes().isNotEmpty())
     }
@@ -397,7 +410,7 @@ class ScreenTest {
     fun `empty chat in Hebrew`() {
         device("iw-rIL-ldrtl-$phone", dark = true)
         show(dark = true, launch = AssistantLaunch(1, context))
-        until(hasText("Example Large", substring = true))
+        until(hasContentDescription("Example Large", substring = true))
         shot("welcome-hebrew")
     }
 
@@ -405,7 +418,7 @@ class ScreenTest {
     fun `streaming, tools and stop`() {
         device(phone)
         show()
-        until(hasText("Example Large", substring = true))
+        until(hasContentDescription("Example Large", substring = true))
         grafana.replies += Reply.calls("list_datasources" to "{}", reasoning = "First I need to know what data there is.")
         grafana.replies += Reply.hanging("There is one data source, **Prometheus**. It has metrics of three servers:\n\n- `api-1`\n- `api-2`\n- **worker", "The list is short.")
         rule.onNode(hasSetTextAction()).performTextInput("What data do I have here?")
@@ -416,6 +429,8 @@ class ScreenTest {
         shot("streaming")
         click(hasContentDescription("Stop"))
         until(hasText("You stopped this answer."))
+        // Bold that was never closed is still bold.
+        assertTrue(rule.onAllNodes(hasText("**", substring = true)).fetchSemanticsNodes().isEmpty())
         shot("stopped")
         grafana.replies.clear()
         grafana.replies += Reply.text("All three are up.")
@@ -428,7 +443,7 @@ class ScreenTest {
     fun `waiting for a busy provider`() {
         device(phone)
         show()
-        until(hasText("Example Large", substring = true))
+        until(hasContentDescription("Example Large", substring = true))
         grafana.replies += Reply.error(502, "Busy (429)", 429, 20.0)
         rule.onNode(hasSetTextAction()).performTextInput("Hello")
         click(hasContentDescription("Send"))
@@ -456,7 +471,7 @@ class ScreenTest {
         assertEquals("/plugins/grafana-assistant-app?page=configuration", opened.last())
         list[0].performScrollToIndex(0)
         shot("failures-top")
-        list[0].performScrollToNode(hasText("Open web version"))
+        scrollTo(hasText("Open web version"))
         click(hasText("Open web version"))
         assertEquals(1, web)
     }
@@ -468,6 +483,24 @@ class ScreenTest {
         show()
         until(hasText("This answer was interrupted."))
         shot("interrupted")
+    }
+
+    @Test
+    fun `signing out during an answer leaves nothing behind`() {
+        device(phone)
+        save(english)
+        show()
+        until(hasContentDescription("Example Large", substring = true))
+        grafana.replies += Reply.hanging("Half an answer")
+        rule.onNode(hasSetTextAction()).performTextInput("Hello")
+        click(hasContentDescription("Send"))
+        until(hasText("Half an answer"))
+        val folder = File(rule.activity.noBackupFilesDir, "assistant")
+        assertTrue(folder.exists())
+        kotlinx.coroutines.runBlocking { AssistantSessions.deleteAll(rule.activity) }
+        settle(1000)
+        assertEquals(emptyList<File>(), folder.walk().filter { it.isFile }.toList())
+        AssistantSessions.clear()
     }
 
     @Test
@@ -537,14 +570,15 @@ class ScreenTest {
     @Test
     fun `rules`() {
         device(phone)
+        grafana.usage = { grafana.usage(20.0, 7.42) }
         grafana.storage["rules"] = """[{"id":"1","text":"Show temperatures in Celsius","enabled":true},{"id":"2","text":"Call the servers by their location, not by their number","enabled":false}]"""
         show()
-        until(hasText("Example Large", substring = true))
+        until(hasContentDescription("Example Large", substring = true))
         click(hasContentDescription("More options"))
         shot("menu")
-        click(hasText("Rules"))
+        click(hasText("Settings"))
         until(hasText("Show temperatures in Celsius"))
-        shot("rules")
+        shot("settings")
         click(hasText("Show temperatures in Celsius"))
         shot("rule-edit")
     }
@@ -554,13 +588,75 @@ class ScreenTest {
         device(phone, dark = true)
         save(english)
         show(dark = true)
-        until(hasText("Example Large", substring = true))
+        until(hasContentDescription("Example Large", substring = true))
         click(hasContentDescription("Model and mode", substring = true))
         shot("options")
         click(hasText("Investigation"))
-        rule.onAllNodes(hasText("Investigation")).fetchSemanticsNodes()
-        rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher }
+        grafana.models = { grafana.json(FakeGrafana.MODELS) }
+        click(hasText("Example Large"))
+        until(hasText("Vendor Model 1"))
+        shot("models")
+        list[list.fetchSemanticsNodes().lastIndex].performScrollToIndex(102)
+        until(hasText("55 more", substring = true))
+        shot("models-end")
+        rule.onNode(hasContentDescription("Search models")).performTextInput("acme FREE")
         settle()
+        shot("models-search")
+        click(hasText("Open Mini (free)"))
+        until(hasContentDescription("Open Mini (free)", substring = true))
+        shot("options-chosen")
+    }
+
+    @Test
+    fun `models in Hebrew with large text`() {
+        device("iw-rIL-ldrtl-$phone", fontScale = 1.5f)
+        grafana.models = { grafana.json(FakeGrafana.MODELS) }
+        show()
+        click(hasContentDescription("Example Large", substring = true))
+        click(hasText("Example Large"))
+        until(hasText("Acme Writer"))
+        shot("models-hebrew")
+    }
+
+    @Test
+    fun `monthly limit`() {
+        device(phone)
+        save(english)
+        grafana.usage = { grafana.usage(20.0, 17.3) }
+        show()
+        until(hasText("You've used 86%", substring = true))
+        shot("limit-near")
+        click(hasContentDescription("Dismiss"))
+        assertTrue(rule.onAllNodes(hasText("You've used 86%", substring = true)).fetchSemanticsNodes().isEmpty())
+        grafana.usage = { grafana.usage(20.0, 20.4) }
+        grafana.replies += Reply.refusal(402, "usage_limit", "You have reached your monthly limit of $20.00")
+        rule.onNode(hasSetTextAction()).performTextInput("One more")
+        click(hasContentDescription("Send"))
+        until(hasText("Check again"))
+        shot("limit-reached")
+        rule.onNode(hasContentDescription("Send")).assertIsNotEnabled()
+        grafana.usage = { grafana.usage(50.0, 20.4) }
+        click(hasText("Check again"))
+        settle(1000)
+        assertTrue(rule.onAllNodes(hasText("Check again")).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun `no access, in Hebrew`() {
+        device("iw-rIL-ldrtl-$phone", dark = true, fontScale = 1.5f)
+        grafana.usage = { grafana.usage(0.0, 0.0) }
+        show(dark = true)
+        until(hasText("בדיקה חוזרת"))
+        shot("limit-zero-hebrew")
+    }
+
+    @Test
+    fun `limit reached in an empty chat`() {
+        device(phone, dark = true)
+        grafana.usage = { grafana.usage(20.0, 20.0) }
+        show(dark = true)
+        until(hasText("Check again"))
+        shot("limit-empty")
     }
 
     @Test

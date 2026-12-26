@@ -17,8 +17,8 @@ import io.github.yogevm15.grafana.assistant.data.FailureKind
 import io.github.yogevm15.grafana.assistant.state.AssistantEvent
 
 object AnswerNotifications {
-    /** Set on the intent that opens the app from a notification: show the assistant. */
-    const val EXTRA_OPEN_ASSISTANT = "io.github.yogevm15.grafana.OPEN_ASSISTANT"
+    /** The action of the app's own shortcut to the assistant. */
+    const val ACTION_ASSISTANT = "io.github.yogevm15.grafana.action.ASSISTANT"
 
     const val RUNNING_ID = 4101
     private const val FINISHED_ID = 4102
@@ -34,7 +34,7 @@ object AnswerNotifications {
     private fun builder(context: Context, channel: String): NotificationCompat.Builder {
         val open = context.packageManager.getLaunchIntentForPackage(context.packageName)
             ?.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            ?.putExtra(EXTRA_OPEN_ASSISTANT, true)
+            ?.setAction(ACTION_ASSISTANT)
         return NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.assistant_notification)
             .setContentIntent(open?.let { PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT) })

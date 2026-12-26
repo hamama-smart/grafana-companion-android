@@ -53,7 +53,7 @@ class ChatItemBuilder {
             } else {
                 val known = finished[e]?.takeIf { it.first == last }?.second
                 out += known ?: buildList {
-                    answer(this, i, e.steps, streaming = false)
+                    answer(this, i, e.steps, streaming = false, unfinished = e.failure != null || e.pending || e.cutOff)
                     if (e.failure != null || e.pending || e.cutOff || e.limitReached) add(ChatItem.Outcome("$i-outcome", e, last))
                     if (e.answer.isNotEmpty() || (last && (e.versions.size > 1 || e.usage != null))) add(ChatItem.Footer("$i-footer", e, last))
                 }.also { finished[e] = last to it }
@@ -62,7 +62,7 @@ class ChatItemBuilder {
         return out
     }
 
-    private fun answer(out: MutableList<ChatItem>, i: Int, steps: List<Step>, streaming: Boolean) {
+    private fun answer(out: MutableList<ChatItem>, i: Int, steps: List<Step>, streaming: Boolean, unfinished: Boolean = streaming) {
         var n = 0
         val activity = mutableListOf<Step>()
         val extras = mutableListOf<(String) -> ChatItem>()
@@ -88,8 +88,9 @@ class ChatItemBuilder {
                 }
                 is Step.Text -> if (step.text.isNotBlank()) {
                     flush(false)
-                    val open = streaming && at == steps.lastIndex
-                    val blocks = if (open) parseMarkdown(step.text) else parsed.getOrPut(step.text) { parseMarkdown(step.text) }
+                    // Markdown that breaks off is shown as if it were closed.
+                    val open = unfinished && at == steps.lastIndex
+                    val blocks = if (streaming && open) parseMarkdown(step.text) else parsed.getOrPut(step.text) { parseMarkdown(step.text) }
                     blocks.forEachIndexed { b, block -> out += ChatItem.Text("$i-t$n-$b", block, rtl, open && b == blocks.lastIndex) }
                     n++
                 }

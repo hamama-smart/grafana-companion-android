@@ -147,15 +147,15 @@ fun Messages(
 @Composable
 private fun Row(item: ChatItem, state: ChatState, actions: MessageActions) {
     when (item) {
-        is ChatItem.User -> UserMessage(item.exchange, item.showContext, item.last && !state.busy, actions)
+        is ChatItem.User -> UserMessage(item.exchange, item.showContext, item.last && !state.blocked, actions)
         is ChatItem.Activity -> ActivityRow(item.steps, item.live)
         is ChatItem.Text -> MarkdownRow(item)
         is ChatItem.Chart -> io.github.yogevm15.grafana.assistant.ui.chart.ChartCard(item.spec)
         is ChatItem.Link -> LinkCard(item.link)
         is ChatItem.Image -> ToolImage(item.dataUrl)
         is ChatItem.Waiting -> WaitingRow(state.retry)
-        is ChatItem.Outcome -> OutcomeCard(item.exchange, item.last, state.busy, state.config?.isAdmin == true, actions)
-        is ChatItem.Footer -> AnswerFooter(item.exchange, item.last, state.busy, state.modelLabel(item.exchange.model), actions)
+        is ChatItem.Outcome -> OutcomeCard(item.exchange, item.last, state.busy, state.blocked, state.config?.isAdmin == true, actions)
+        is ChatItem.Footer -> AnswerFooter(item.exchange, item.last, state.busy, state.blocked, state.modelLabel(item.exchange.model), actions)
         is ChatItem.Summary -> SummaryDivider(item.summary)
     }
 }

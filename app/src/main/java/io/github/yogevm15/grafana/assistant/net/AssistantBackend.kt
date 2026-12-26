@@ -7,6 +7,7 @@ import io.github.yogevm15.grafana.assistant.engine.TurnBuilder
 import io.github.yogevm15.grafana.assistant.engine.arr
 import io.github.yogevm15.grafana.assistant.engine.double
 import io.github.yogevm15.grafana.assistant.engine.int
+import io.github.yogevm15.grafana.assistant.engine.long
 import io.github.yogevm15.grafana.assistant.engine.obj
 import io.github.yogevm15.grafana.assistant.engine.objects
 import io.github.yogevm15.grafana.assistant.engine.parseObject
@@ -17,12 +18,15 @@ import io.github.yogevm15.grafana.assistant.engine.toJson
 import io.github.yogevm15.grafana.assistant.engine.toJsonArray
 import io.github.yogevm15.grafana.data.GrafanaSession
 import io.github.yogevm15.grafana.data.UnauthorizedException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.time.Instant
 import kotlin.random.Random
 
 const val PLUGIN_ID = "grafana-assistant-app"
@@ -36,6 +40,11 @@ data class ModelOption(
     val vision: Boolean = false,
     val contextLength: Int? = null,
     val defaultContext: Int? = null,
+    /** Dollars per million tokens; null when nobody knows, both 0 when it's free. */
+    val promptPrice: Double? = null,
+    val completionPrice: Double? = null,
+    /** One of the admin's recommended models. */
+    val recommended: Boolean = false,
 ) {
     /** The context size to use: the user's choice or the default, within the model's window. */
     fun contextSize(chosen: Int?): Int {
@@ -46,6 +55,7 @@ data class ModelOption(
 
 data class AssistantConfig(
     val configured: Boolean,
+    /** The recommended models, then the others known so far (see [ModelCatalog]). */
     val models: List<ModelOption>,
     val defaultModel: String,
     val efforts: List<String>,
@@ -54,6 +64,50 @@ data class AssistantConfig(
     val isAdmin: Boolean,
 ) {
     fun model(id: String?): ModelOption? = models.firstOrNull { it.id == id }
+
+    fun with(catalog: ModelCatalog?): AssistantConfig {
+        val recommended = models.filter { it.recommended }
+        val ids = recommended.mapTo(HashSet()) { it.id }
+        // The full list knows the prices, the configuration doesn't.
+        val full = catalog?.models.orEmpty().associateBy { it.id }
+        return copy(models = recommended.map { full[it.id]?.copy(recommended = true) ?: it } + catalog?.models.orEmpty().filter { it.id !in ids })
+    }
+}
+
+/** Every model the provider offers. [error] says why some are missing. */
+data class ModelCatalog(val models: List<ModelOption>, val error: String? = null)
+
+/** What the user used this month and may use, in dollars. */
+data class MonthlyUsage(
+    /** Null: no limit. 0: no access. */
+    val limit: Double?,
+    val used: Double,
+    val tokens: Long,
+    val resetsAt: Instant?,
+) {
+    val reached: Boolean get() = limit != null && used >= limit
+
+    /** Share of the limit used; 100 only once it's reached. */
+    val percent: Int get() = if (limit == null) 0 else if (reached) 100 else (used / limit * 100).toInt()
+    val near: Boolean get() = percent >= NEAR_LIMIT
+}
+
+/** From this share of the limit on, the user is told. */
+private const val NEAR_LIMIT = 80
+
+private fun modelFrom(m: JSONObject, recommended: Boolean): ModelOption? {
+    val id = m.str("id") ?: return null
+    return ModelOption(
+        id,
+        m.str("label")?.ifEmpty { null } ?: id,
+        m.optBoolean("reasoning"),
+        m.optBoolean("vision"),
+        m.int("contextLength")?.takeIf { it > 0 },
+        m.int("defaultContext")?.takeIf { it > 0 },
+        m.double("promptPrice"),
+        m.double("completionPrice"),
+        recommended,
+    )
 }
 
 /** This Grafana doesn't have the assistant plugin (or it's turned off). */
@@ -72,7 +126,18 @@ class ProviderException(
     val status: Int,
     val transient: Boolean = false,
     val retryAfterMs: Long = 0,
+    /** Set when the backend itself refused: [USAGE_LIMIT], [UNKNOWN_COST] or [USAGE_BUSY]. */
+    val code: String? = null,
 ) : Exception(message)
+
+/** The user's monthly limit is reached. */
+const val USAGE_LIMIT = "usage_limit"
+
+/** The user has a limit, and nobody knows what the model costs. */
+const val UNKNOWN_COST = "unknown_cost"
+
+/** The user has a limit and too many answers running; unlike the others it passes by itself. */
+const val USAGE_BUSY = "usage_busy"
 
 data class RetryInfo(val attempt: Int, val delayMs: Long, val status: Int)
 
@@ -105,22 +170,37 @@ class AssistantBackend(
         if (!res.ok || o == null) throw ProviderException(o?.str("error") ?: res.message ?: "Grafana answered ${res.code}.", res.code)
         return AssistantConfig(
             configured = o.optBoolean("configured"),
-            models = o.arr("models")?.objects().orEmpty().mapNotNull { m ->
-                val id = m.str("id") ?: return@mapNotNull null
-                ModelOption(
-                    id,
-                    m.str("label")?.ifEmpty { null } ?: id,
-                    m.optBoolean("reasoning"),
-                    m.optBoolean("vision"),
-                    m.int("contextLength")?.takeIf { it > 0 },
-                    m.int("defaultContext")?.takeIf { it > 0 },
-                )
-            },
+            models = o.arr("models")?.objects().orEmpty().mapNotNull { modelFrom(it, recommended = true) },
             defaultModel = o.str("defaultModel").orEmpty(),
             efforts = o.arr("efforts")?.strings().orEmpty(),
             defaultEffort = o.str("defaultEffort").orEmpty(),
             orgRules = parseRules(o.opt("orgRules")),
             isAdmin = o.optBoolean("isAdmin"),
+        )
+    }
+
+    /** All the models the user can pick, often hundreds. Older versions of the plugin only have the recommended ones. */
+    suspend fun models(): ModelCatalog {
+        val res = session().get("$BASE/models")
+        if (res.code == 404) return ModelCatalog(emptyList())
+        val o = parseObject(res.body)
+        if (!res.ok || o == null) throw ProviderException(o?.str("error") ?: "Grafana answered ${res.code}.", res.code)
+        return withContext(Dispatchers.Default) {
+            ModelCatalog(o.arr("models")?.objects().orEmpty().mapNotNull { modelFrom(it, it.optBoolean("recommended")) }, o.str("error")?.ifEmpty { null })
+        }
+    }
+
+    /** The user's own usage this month; null when the plugin is older and doesn't count it. */
+    suspend fun usage(): MonthlyUsage? {
+        val res = session().get("$BASE/usage")
+        if (res.code == 404) return null
+        val o = parseObject(res.body)
+        if (!res.ok || o == null) throw ProviderException(o?.str("error") ?: "Grafana answered ${res.code}.", res.code)
+        return MonthlyUsage(
+            limit = o.double("limit"),
+            used = o.double("used") ?: return null,
+            tokens = o.obj("usage")?.long("tokens") ?: 0,
+            resetsAt = o.str("resetsAt")?.let { runCatching { Instant.parse(it) }.getOrNull() },
         )
     }
 
@@ -214,6 +294,9 @@ class AssistantBackend(
         fun errorFrom(code: Int, body: String): Exception {
             val o = parseObject(body)
             if (code == 404 && o?.str("error") == null) return PluginMissingException()
+            // Decisions of the backend, worded for the user: shown as they are and never tried again.
+            val reason = o?.str("code")
+            if (reason == USAGE_LIMIT || reason == UNKNOWN_COST) return ProviderException(o.str("error").orEmpty(), code, code = reason)
             val detail = o?.obj("detail")
             val raw = detail?.obj("error")?.obj("metadata")?.str("raw") ?: detail?.obj("error")?.str("message") ?: detail?.str("message")
             val error = o?.str("error") ?: o?.str("message")
@@ -228,7 +311,7 @@ class AssistantBackend(
                 ?: detail?.obj("error")?.int("code")?.takeIf { it in 400..599 }
                 ?: code
             val permanent = status == code && code == 503 && error?.contains("API key") == true
-            return ProviderException(message, status, status in TRANSIENT && !permanent, ((o?.double("retryAfter") ?: 0.0) * 1000).toLong())
+            return ProviderException(message, status, status in TRANSIENT && !permanent, ((o?.double("retryAfter") ?: 0.0) * 1000).toLong(), reason)
         }
     }
 }

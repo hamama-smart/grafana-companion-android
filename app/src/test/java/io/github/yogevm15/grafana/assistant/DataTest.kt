@@ -224,3 +224,18 @@ class ConversationTest {
     @Test
     fun `an array of queries stays JSON`() = assertEquals("up", JSONArray(spec.queries).getJSONObject(0).getString("expr"))
 }
+
+class DeleteTest {
+    @get:JUnitRule
+    val tmp = TemporaryFolder()
+
+    @Test
+    fun `deletes what is kept of every user`() {
+        val folders = listOf("a", "b").map { ConversationStore.folder(tmp.root, "https://grafana.example.com/", 1, it) }
+        folders.forEach { ConversationStore(it).save(Conversation("1", "Hi", 1, emptyList(), listOf(Exchange("Hi", listOf(Step.Text("Hello")))))) }
+        assertTrue(folders.all { it.exists() })
+        ConversationStore.deleteAll(tmp.root)
+        assertTrue(folders.none { it.exists() })
+        assertEquals(emptyList<ConversationSummary>(), ConversationStore(folders[0]).list())
+    }
+}

@@ -16,6 +16,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Keeps the assistant of the signed-in user for as long as the process lives,
@@ -57,13 +58,33 @@ object AssistantSessions {
         return next
     }
 
-    /** Ends the assistant, e.g. when the user signs out. Saved conversations stay on the phone. */
+    /**
+     * Ends the assistant, e.g. when the user signs out: stops a running answer,
+     * keeping what is written so far. Saved conversations stay on the phone.
+     * Can be called at any time and more than once.
+     */
     fun clear() {
         watch?.cancel()
-        controller?.close()
+        controller?.let { closing = it.close() }
         controller = null
         key = null
     }
+
+    /**
+     * Ends the assistant and deletes the conversations, drafts and copies of
+     * rules of every server and user from this phone. The rules in Grafana stay.
+     */
+    suspend fun deleteAll(context: Context) {
+        clear()
+        val app = context.applicationContext
+        AnswerNotifications.clearFinished(app)
+        // An answer that was running writes once more as it ends.
+        closing?.join()
+        withContext(Dispatchers.IO) { ConversationStore.deleteAll(app.noBackupFilesDir) }
+    }
+
+    /** The end of the last assistant that was closed. */
+    private var closing: Job? = null
 
     private var watching = false
 

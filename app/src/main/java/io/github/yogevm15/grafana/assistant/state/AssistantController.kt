@@ -71,9 +71,13 @@ import io.github.yogevm15.grafana.assistant.net.GrafanaInfo
 import io.github.yogevm15.grafana.assistant.net.LostConnectionException
 import io.github.yogevm15.grafana.assistant.net.McpAvailability
 import io.github.yogevm15.grafana.assistant.net.McpClient
+import io.github.yogevm15.grafana.assistant.net.ModelCatalog
 import io.github.yogevm15.grafana.assistant.net.OfflineException
 import io.github.yogevm15.grafana.assistant.net.PluginMissingException
 import io.github.yogevm15.grafana.assistant.net.ProviderException
+import io.github.yogevm15.grafana.assistant.net.UNKNOWN_COST
+import io.github.yogevm15.grafana.assistant.net.USAGE_BUSY
+import io.github.yogevm15.grafana.assistant.net.USAGE_LIMIT
 import io.github.yogevm15.grafana.assistant.net.UserStorage
 import io.github.yogevm15.grafana.assistant.net.get
 import io.github.yogevm15.grafana.assistant.tools.AppTools
@@ -99,6 +103,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -121,6 +126,7 @@ class AssistantController(
     dispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
     /** Scales the waits between attempts; tests set it to 0. */
     backoff: Double = 1.0,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
     @Volatile
     var session: GrafanaSession = session
@@ -144,11 +150,18 @@ class AssistantController(
     @Volatile
     var visible: Boolean = false
 
+    @Volatile
     private var info: GrafanaInfo? = null
+
+    /** The time zone the user reads Grafana in. */
+    val zone: ZoneId get() = info?.zone ?: ZoneId.systemDefault()
     private var infoAt = 0L
     private var mcpTools: List<McpTool>? = null
     private var mcpToolsAt = 0L
     private var configAt = 0L
+    private var catalog: ModelCatalog? = null
+    private var catalogAt = 0L
+    private var catalogJob: Job? = null
     private var preferences = JSONObject()
     private var loading: Job? = null
 
@@ -199,8 +212,11 @@ class AssistantController(
         if (health != Health.Ready && health != Health.Loading) refresh()
     }
 
-    /** Ends everything; the conversations stay on the phone. */
-    fun close() = scope.cancel()
+    /** Ends everything; the conversations stay on the phone. Nothing is written once the returned job has ended. */
+    fun close(): Job {
+        scope.cancel()
+        return scope.coroutineContext.job
+    }
 
     // --- loading ---------------------------------------------------------------
 
@@ -217,8 +233,8 @@ class AssistantController(
     fun onShown() {
         visible = true
         scope.launch {
-            val stale = System.currentTimeMillis() - configAt > CONFIG_TTL_MS
-            if (loading?.isActive != true && (stale || now.health != Health.Ready)) refresh()
+            val stale = clock() - configAt > CONFIG_TTL_MS
+            if (loading?.isActive != true && (stale || now.health != Health.Ready)) refresh() else readUsage()
         }
     }
 
@@ -232,8 +248,8 @@ class AssistantController(
         launch {
             val health = try {
                 val config = backend.config()
-                configAt = System.currentTimeMillis()
-                set { copy(config = config) }
+                configAt = clock()
+                set { copy(config = config.with(catalog)) }
                 applyPreferences()
                 if (config.configured) Health.Ready else Health.NotConfigured(config.isAdmin)
             } catch (e: Exception) {
@@ -252,6 +268,7 @@ class AssistantController(
             grafanaInfo()?.let { loadUserStorage(it) }
             toolSet(now.model)
         }
+        launch { readUsage() }
         Unit
     }
 
@@ -290,13 +307,63 @@ class AssistantController(
     private fun applyPreferences() {
         val config = now.config ?: return
         val wanted = preferences.str("model")
-        val model = config.model(wanted) ?: config.model(config.defaultModel) ?: config.models.firstOrNull()
+        if (wanted != null && config.model(wanted)?.recommended != true) loadModels()
         val effort = preferences.str("effort")?.takeIf { it in config.efforts } ?: config.defaultEffort
+        if (wanted != null && config.model(wanted) == null && (catalog == null || catalog?.error != null)) {
+            // It may well be offered: only the whole list can tell.
+            set { copy(model = wanted, effort = effort, contextSize = chosenSize(wanted)) }
+            return
+        }
+        val model = config.model(wanted) ?: config.model(config.defaultModel) ?: config.models.firstOrNull()
         set { copy(model = model?.id, effort = effort, contextSize = chosenSize(model?.id)) }
         if (wanted != null && model != null && model.id != wanted && replacedModel != wanted) {
             replacedModel = wanted
             _events.tryEmit(AssistantEvent.ModelReplaced(model.label))
         }
+    }
+
+    /** Reads the models beyond the recommended ones, unless they were just read. */
+    fun loadModels() = scope.launch {
+        val fresh = catalog?.error == null && clock() - catalogAt < CONFIG_TTL_MS
+        if (fresh || catalogJob?.isActive == true) return@launch
+        set { copy(modelsLoading = true, modelsError = null) }
+        catalogJob = scope.launch {
+            var error: String? = null
+            try {
+                val read = backend.models()
+                error = read.error
+                // A partial list doesn't replace a complete one.
+                if (read.error == null || catalog == null) catalog = read
+                if (read.error == null) catalogAt = clock()
+            } catch (_: Exception) {
+                currentCoroutineContext().ensureActive()
+                error = ""
+            }
+            set { copy(modelsLoading = false, modelsError = error, config = config?.with(catalog)) }
+            if (error == null) applyPreferences()
+        }
+    }
+
+    private var usageRead = 0
+
+    /** Reads this month's usage; what is known stays when that fails, since the backend enforces the limit itself. */
+    private suspend fun readUsage() {
+        val turn = ++usageRead
+        try {
+            val usage = backend.usage()
+            if (turn == usageRead) set { copy(usage = usage) }
+        } catch (_: Exception) {
+            currentCoroutineContext().ensureActive()
+        }
+    }
+
+    /** Looks whether an admin has raised the limit. */
+    fun checkUsage() = scope.launch { readUsage() }
+
+    private fun readUsageSoon() = scope.launch {
+        // The backend counts an answer just after its last word.
+        delay(USAGE_DELAY_MS)
+        readUsage()
     }
 
     private fun chosenSize(model: String?): Int? = model?.let { preferences.obj("contextSizes")?.int(it) }
@@ -502,7 +569,7 @@ class AssistantController(
         endEdit()
         if (launch.autoSend) {
             withTimeoutOrNull(LOAD_TIMEOUT_MS) { state.first { it.health != Health.Loading } }
-            if (now.health == Health.Ready && !now.busy) {
+            if (now.canAsk) {
                 answer(prompt, retry = false)
                 return@launch
             }
@@ -516,7 +583,7 @@ class AssistantController(
     fun sendInput() {
         val text = input.text.trim()
         val s = now
-        if (text.isEmpty() || s.busy || s.health != Health.Ready) return
+        if (text.isEmpty() || !s.canAsk) return
         val retry = s.editing
         input = if (retry) draftBeforeEdit else TextFieldValue()
         set { copy(editing = false) }
@@ -524,10 +591,11 @@ class AssistantController(
     }
 
     /** Sends a suggestion; the composer keeps its draft. */
-    fun send(text: String) = scope.launch { if (now.health == Health.Ready) answer(text, retry = false) }
+    fun send(text: String) = scope.launch { if (now.canAsk) answer(text, retry = false) }
 
     /** Asks the last message again; the answers so far stay available. */
     fun retry() = scope.launch {
+        if (now.busy || now.usage?.reached == true) return@launch
         endEdit()
         now.lastExchange?.let { answer(it.user, retry = true) }
     }
@@ -633,6 +701,11 @@ class AssistantController(
         }
 
         suspend fun run(): AgentOutcome {
+            // The remembered model may only be in the full list, which says how large its context is and what it can do.
+            if (now.config?.model(now.model) == null) {
+                loadModels().join()
+                catalogJob?.join()
+            }
             val compacted = compactIfNeeded()
             val s = now
             val tools = toolSet(s.model)
@@ -719,7 +792,8 @@ class AssistantController(
             set { copy(live = null, retry = null, health = if (ended) Health.SessionEnded else health) }
             _events.tryEmit(AssistantEvent.Finished(finished.id, finished.title, finished.exchanges.last()))
             // The model may have been removed since the configuration was read.
-            if ((end.failure as? ProviderException)?.status == 400) refresh()
+            if ((end.failure as? ProviderException)?.let { it.status == 400 && it.code != UNKNOWN_COST } == true) refresh()
+            readUsageSoon()
         }
     }
 
@@ -728,7 +802,16 @@ class AssistantController(
         is EmptyAnswerException -> Failure(FailureKind.Empty)
         is LostConnectionException -> Failure(FailureKind.Lost)
         is OfflineException, is IOException -> Failure(FailureKind.Offline)
-        is ProviderException -> Failure(if (e.status == 429) FailureKind.RateLimited else FailureKind.Provider, e.message.orEmpty())
+        is ProviderException -> Failure(
+            when {
+                e.code == USAGE_LIMIT -> FailureKind.UsageLimit
+                e.code == UNKNOWN_COST -> FailureKind.UnknownCost
+                // This one says what to wait for.
+                e.status == 429 && e.code != USAGE_BUSY -> FailureKind.RateLimited
+                else -> FailureKind.Provider
+            },
+            e.message.orEmpty(),
+        )
         else -> Failure(FailureKind.Provider, e.message ?: e.javaClass.simpleName)
     }
 
@@ -744,7 +827,7 @@ class AssistantController(
             PromptInput(
                 userName = user.displayName,
                 userRole = user.role,
-                timezone = (info?.zone ?: ZoneId.systemDefault()).id,
+                timezone = zone.id,
                 now = Instant.now(),
                 mode = s.mode,
                 userRules = rulesForPrompt(s.userRules),
@@ -785,7 +868,7 @@ class AssistantController(
 
     /** Summarizes the older messages now, because the user asked for it. */
     fun compactNow() = scope.launch {
-        if (now.busy) return@launch
+        if (!now.canAsk) return@launch
         val c = now.current
         set { copy(compacting = true) }
         var event: AssistantEvent? = null
@@ -807,6 +890,7 @@ class AssistantController(
         job.join()
         work = null
         set { copy(compacting = false, retry = null) }
+        readUsageSoon()
         event?.let(_events::tryEmit)
     }
 
@@ -841,6 +925,7 @@ class AssistantController(
     private companion object {
         const val DRAW_MS = 40L
         const val CONFIG_TTL_MS = 5 * 60_000L
+        const val USAGE_DELAY_MS = 500L
         const val INFO_TTL_MS = 60_000L
         const val TOOLS_TTL_MS = 60_000L
         const val LOAD_TIMEOUT_MS = 20_000L

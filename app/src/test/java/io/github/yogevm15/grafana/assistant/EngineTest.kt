@@ -30,6 +30,8 @@ class StreamTest {
         assertEquals("Hello", t.content)
         assertEquals("Let me think", t.reasoning)
         assertEquals("stop", t.finishReason)
+        assertTrue(t.returnReasoning)
+        assertFalse(turn(delta("""{"reasoning":"Hm"}""")).returnReasoning)
         assertEquals(Usage(10, 5, 3, 0.01), t.usage)
     }
 
@@ -79,19 +81,19 @@ class AgentTest {
     private fun call(name: String, args: String = "{}", id: String = name) = ToolCall(id, name, args)
 
     private fun run(
-        vararg turns: AssistantTurn, together: Boolean = false, tool: suspend (String) -> ToolResult = { ToolResult("ok $it") },
+        vararg turns: AssistantTurn, together: Boolean = false, history: List<ChatMessage> = question, tool: suspend (String) -> ToolResult = { ToolResult("ok $it") },
     ): AgentOutcome = runBlocking {
         var n = 0
         val deps = AgentDeps(
             { messages, _, update -> sent += messages; turns[minOf(n++, turns.lastIndex)].also(update) },
             { name, _ -> tool(name) }, { together },
         )
-        runAgent(question, deps, { steps += it })
+        runAgent(history, deps, { steps += it })
     }
 
     @Test
     fun `runs tools until the model answers`() {
-        val o = run(AssistantTurn("Looking", "hm", listOf(call("a"))), AssistantTurn("Done"))
+        val o = run(AssistantTurn("Looking", "hm", toolCalls = listOf(call("a"))), AssistantTurn("Done"))
         assertEquals(
             listOf(ChatMessage.Assistant("Looking", listOf(call("a"))), ChatMessage.Tool("a", "ok a"), ChatMessage.Assistant("Done")),
             o.added,
@@ -126,6 +128,30 @@ class AgentTest {
         assertEquals("42", (o.added[1] as ChatMessage.Tool).content)
         assertEquals("Half an ans\n\n[This answer failed here: boom]", (o.added[2] as ChatMessage.Assistant).content)
         assertEquals("Half an ans", (steps.last().last() as Step.Text).text)
+    }
+
+    @Test
+    fun `gives reasoning_content back to servers that send it, and only to them`() {
+        val think = AssistantTurn(reasoning = "Hmm", returnReasoning = true, toolCalls = listOf(call("a")))
+        val old = listOf(ChatMessage.User("Hi"), ChatMessage.Assistant("Hello"), ChatMessage.User("Go on"))
+        val o = run(think, AssistantTurn("Done"), history = old)
+        assertEquals(listOf(null), sent[0].filterIsInstance<ChatMessage.Assistant>().map { it.reasoning })
+        assertEquals(listOf("", "Hmm"), sent[1].filterIsInstance<ChatMessage.Assistant>().map { it.reasoning })
+        assertEquals("Hmm", (o.added[0] as ChatMessage.Assistant).reasoning)
+        assertEquals(o.added[0], chatMessageFrom(o.added[0].toJson()))
+        assertEquals("", withReasoning(sent[1])[1].toJson().getString("reasoning_content"))
+        assertTrue(!old[1].toJson().has("reasoning_content"))
+        sent.clear()
+        run(think.copy(returnReasoning = false), AssistantTurn("Done"), history = old)
+        assertTrue(sent[1].filterIsInstance<ChatMessage.Assistant>().all { it.reasoning == null })
+    }
+
+    @Test
+    fun `calls numbered anew in every round get their own ids`() {
+        val o = run(AssistantTurn(toolCalls = listOf(call("call_0"))), AssistantTurn(toolCalls = listOf(call("call_0"))), AssistantTurn("Done"))
+        val asked = o.added.filterIsInstance<ChatMessage.Assistant>().flatMap { m -> m.toolCalls.map { it.id } }
+        assertEquals(listOf("call_0", "call_0_1"), asked)
+        assertEquals(asked, o.added.filterIsInstance<ChatMessage.Tool>().map { it.toolCallId })
     }
 
     @Test

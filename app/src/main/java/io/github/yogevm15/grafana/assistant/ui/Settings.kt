@@ -41,15 +41,21 @@ import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.assistant.engine.Rule
 import io.github.yogevm15.grafana.assistant.engine.newRule
+import io.github.yogevm15.grafana.assistant.net.MonthlyUsage
 
-/** The user's rules, and the organization's to read. */
+/** This month's usage, the user's rules, and the organization's to read. */
 @Composable
-fun Rules(rules: List<Rule>, orgRules: List<Rule>, onSave: (List<Rule>) -> Unit, modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues()) {
+fun Settings(usage: MonthlyUsage?, rules: List<Rule>, orgRules: List<Rule>, onSave: (List<Rule>) -> Unit, modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues()) {
     var editing by remember { mutableStateOf<Rule?>(null) }
     LazyColumn(modifier.fillMaxSize(), contentPadding = contentPadding, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (usage != null) {
+            item { Header(stringResource(R.string.assistant_month)) }
+            item { UsageSummary(usage) }
+        }
+        item { Header(stringResource(R.string.assistant_your_rules)) }
         item {
             Text(
-                stringResource(R.string.assistant_rules_body), Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                stringResource(R.string.assistant_rules_body), Modifier.padding(horizontal = 8.dp),
                 style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -64,12 +70,7 @@ fun Rules(rules: List<Rule>, orgRules: List<Rule>, onSave: (List<Rule>) -> Unit,
         }
         val org = orgRules.filter { it.enabled }
         if (org.isNotEmpty()) {
-            item {
-                Text(
-                    stringResource(R.string.assistant_org_rules), Modifier.padding(start = 8.dp, top = 16.dp).semantics { heading() },
-                    style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
-                )
-            }
+            item { Header(stringResource(R.string.assistant_org_rules)) }
             items(org, key = { "org-${it.id}" }) { RuleCard(it, Modifier, null, null) }
         }
     }
@@ -85,6 +86,12 @@ fun Rules(rules: List<Rule>, orgRules: List<Rule>, onSave: (List<Rule>) -> Unit,
         )
     }
 }
+
+@Composable
+private fun Header(text: String) = Text(
+    text, Modifier.padding(start = 8.dp, top = 16.dp).semantics { heading() },
+    style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+)
 
 @Composable
 private fun RuleCard(rule: Rule, modifier: Modifier, onEdit: (() -> Unit)?, onToggle: ((Boolean) -> Unit)?) {

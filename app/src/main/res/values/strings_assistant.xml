@@ -8,7 +8,7 @@
     <string name="assistant_more">More options</string>
     <string name="assistant_history">Chats</string>
     <string name="assistant_new_chat">New chat</string>
-    <string name="assistant_rules">Rules</string>
+    <string name="assistant_settings">Settings</string>
     <string name="assistant_close">Close</string>
     <string name="assistant_cancel">Cancel</string>
     <string name="assistant_save">Save</string>
@@ -31,6 +31,7 @@
     <!-- Empty chat -->
     <string name="assistant_welcome">What do you want to know?</string>
     <string name="assistant_welcome_context">Ask about this dashboard</string>
+    <string name="assistant_welcome_panel">Ask about this panel</string>
     <string name="assistant_suggest_alerts">Are any alerts firing now?</string>
     <string name="assistant_suggest_data">What data do I have here?</string>
     <string name="assistant_suggest_dashboards">Which dashboards should I look at first?</string>
@@ -61,7 +62,34 @@
     <string name="assistant_mode_investigation">Investigation</string>
     <string name="assistant_mode_investigation_body">Looks for the cause of a problem, step by step</string>
     <string name="assistant_model">Model</string>
-    <string name="assistant_model_context">%1$s tokens of context</string>
+    <string name="assistant_choose_model">Choose a model</string>
+    <string name="assistant_model_context">%1$s context</string>
+    <string name="assistant_model_price">%1$s in / %2$s out per M tokens</string>
+    <string name="assistant_model_free">Free</string>
+    <string name="assistant_model_images">images</string>
+    <string name="assistant_models_search">Search models</string>
+    <string name="assistant_models_recommended">Recommended</string>
+    <string name="assistant_models_all">All models</string>
+    <string name="assistant_models_default">Default</string>
+    <string name="assistant_models_more">%1$d more. Search to find them.</string>
+    <string name="assistant_models_loading">Loading the other models…</string>
+    <string name="assistant_models_failed">Couldn\'t load the other models.</string>
+    <string name="assistant_models_no_match">No model matches.</string>
+
+    <!-- Monthly usage -->
+    <string name="assistant_month">This month</string>
+    <string name="assistant_month_of">%1$s of %2$s</string>
+    <string name="assistant_month_no_limit">You have no monthly limit.</string>
+    <string name="assistant_month_limit_resets">Your limit starts over on %1$s.</string>
+    <string name="assistant_month_near">You\'ve used %1$d%% of your monthly limit (%2$s).</string>
+    <string name="assistant_month_reached">You\'ve reached your monthly limit (%1$s).</string>
+    <string name="assistant_month_resets">It starts over on %1$s.</string>
+    <string name="assistant_month_resets_raise">It starts over on %1$s; a Grafana admin can raise it.</string>
+    <string name="assistant_month_raise">A Grafana admin can raise it.</string>
+    <string name="assistant_limit_none">Your Grafana admin hasn\'t given you access to the assistant.</string>
+    <string name="assistant_check_again">Check again</string>
+
+    <!-- Reasoning effort -->
     <string name="assistant_effort">Thinking effort</string>
     <string name="assistant_effort_body">More thinking is slower but better for hard questions.</string>
     <string name="assistant_effort_none">Off</string>
@@ -192,6 +220,8 @@
     <!-- Charts -->
     <string name="assistant_chart_enlarge">Enlarge chart</string>
     <string name="assistant_chart_latest">Latest</string>
+    <string name="assistant_chart_lowest">Lowest</string>
+    <string name="assistant_chart_highest">Highest</string>
     <string name="assistant_chart_other">Other</string>
     <string name="assistant_chart_series_summary">%1$s: latest %2$s, lowest %3$s, highest %4$s</string>
     <string name="assistant_show_all">Show all %1$d</string>
