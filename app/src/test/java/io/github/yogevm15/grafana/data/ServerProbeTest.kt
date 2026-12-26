@@ -110,4 +110,32 @@ class ServerProbeTest {
         )
         assertEquals(ConnectProblem.NotHttps("h"), of(SSLHandshakeException("WRONG_VERSION_NUMBER")))
     }
+
+    @Test
+    fun `offers to sign in where a sign-in proxy may be in the way`() {
+        val base = server.url("/")
+        val guarded = ConnectProblem.GuardedBy(server.hostName, base)
+        answer { MockResponse().setResponseCode(401).setBody("{}") }
+        assertEquals(guarded, problem("http://$address"))
+        answer { MockResponse().setResponseCode(403).setBody("<html>Sign in</html>") }
+        assertEquals(guarded, problem("http://$address"))
+        answer { MockResponse().setResponseCode(302).addHeader("Location", "/oauth2/start?rd=%2F") }
+        assertEquals(guarded, problem("http://$address"))
+    }
+
+    @Test
+    fun `a page that wants a password doesn't hide a better reason`() {
+        // Only the sub-path leads to Grafana. The rest of the host belongs to something else.
+        answer { MockResponse().setResponseCode(if (it.path!!.startsWith("/grafana/")) 502 else 401) }
+        assertEquals(ConnectProblem.ServerError(server.hostName, 502), problem("http://$address/grafana/d/abc"))
+    }
+
+    @Test
+    fun `never reads the network on the calling thread`() {
+        val client = OkHttpClient.Builder().socketFactory(ForbiddenThreadSockets(Thread.currentThread())).build()
+        val probe = ServerProbe(SessionHttp(MemoryCookieStore(), client))
+        answer { MockResponse().setResponseCode(302).addHeader("Location", "https://sso.example.com/").setBody("x".repeat(300_000)) }
+        val result = runBlocking { probe.find("http://$address") } as ProbeResult.Failed
+        assertEquals(ConnectProblem.GuardedBy("sso.example.com", server.url("/")), result.problem)
+    }
 }

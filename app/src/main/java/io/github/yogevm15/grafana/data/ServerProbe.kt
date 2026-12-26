@@ -12,6 +12,7 @@ import javax.net.ssl.SSLException
 import javax.net.ssl.SSLPeerUnverifiedException
 import okhttp3.HttpUrl
 import okhttp3.Request
+import okhttp3.Response
 
 /** Why a server can't be used, in terms a person can act on. */
 sealed interface ConnectProblem {
@@ -76,30 +77,36 @@ class ServerProbe(private val http: SessionHttp) {
     private suspend fun ask(base: HttpUrl): Answer {
         val url = base.resolve(HEALTH)!!
         val host = base.host
-        try {
-            http.send(Request.Builder().url(url).header("Accept", "application/json").build(), TIMEOUT_MS).use { response ->
-                if (response.code in 300..399) {
-                    val target = response.header("Location")?.let(url::resolve)
-                        ?: return Answer.Bad(ConnectProblem.NotGrafana(host))
-                    return when {
-                        target.encodedPath.endsWith("/$HEALTH") && (target.isHttps || ServerAddress.isLocalHost(target.host)) ->
-                            Answer.MovedTo(target.newBuilder().query(null).encodedPath(target.encodedPath.removeSuffix(HEALTH)).build())
-                        target.host != host -> Answer.Bad(ConnectProblem.GuardedBy(target.host, base))
-                        else -> Answer.Bad(ConnectProblem.NotGrafana(host))
-                    }
-                }
-                val health = GrafanaApiClient.parseHealth(response.readText())
-                return when {
-                    health != null && response.isSuccessful && health.database.equals("ok", ignoreCase = true) -> Answer.Ok(health)
-                    health != null -> Answer.Bad(ConnectProblem.DatabaseDown(host))
-                    response.code == 401 && response.header("WWW-Authenticate")?.startsWith("Basic", ignoreCase = true) == true ->
-                        Answer.Bad(ConnectProblem.BasicAuth(host))
-                    response.code >= 500 -> Answer.Bad(ConnectProblem.ServerError(host, response.code))
-                    else -> Answer.Bad(ConnectProblem.NotGrafana(host))
-                }
-            }
+        return try {
+            http.send(Request.Builder().url(url).header("Accept", "application/json").build(), TIMEOUT_MS).useOnIo { response -> judge(base, response) }
         } catch (e: IOException) {
-            return Answer.Bad(problemOf(e, host), unreachable = true)
+            Answer.Bad(problemOf(e, host), unreachable = true)
+        }
+    }
+
+    private fun judge(base: HttpUrl, response: Response): Answer {
+        val host = base.host
+        if (response.code in 300..399) {
+            val target = response.header("Location")?.let(response.request.url::resolve)
+                ?: return Answer.Bad(ConnectProblem.NotGrafana(host))
+            val isHealth = target.encodedPath.endsWith("/$HEALTH")
+            return when {
+                isHealth && (target.isHttps || ServerAddress.isLocalHost(target.host)) ->
+                    Answer.MovedTo(target.newBuilder().query(null).encodedPath(target.encodedPath.removeSuffix(HEALTH)).build())
+                isHealth && target.host == host -> Answer.Bad(ConnectProblem.NotGrafana(host))
+                else -> Answer.Bad(ConnectProblem.GuardedBy(target.host, base))
+            }
+        }
+        val health = GrafanaApiClient.parseHealth(response.body.string())
+        return when {
+            health != null && response.isSuccessful && health.database.equals("ok", ignoreCase = true) -> Answer.Ok(health)
+            health != null -> Answer.Bad(ConnectProblem.DatabaseDown(host))
+            response.code == 401 && response.header("WWW-Authenticate")?.startsWith("Basic", ignoreCase = true) == true ->
+                Answer.Bad(ConnectProblem.BasicAuth(host))
+            // Grafana lets anyone ask for its health. A sign-in proxy doesn't redirect requests that want JSON.
+            response.code == 401 || response.code == 403 -> Answer.Bad(ConnectProblem.GuardedBy(host, base))
+            response.code >= 500 -> Answer.Bad(ConnectProblem.ServerError(host, response.code))
+            else -> Answer.Bad(ConnectProblem.NotGrafana(host))
         }
     }
 
@@ -112,10 +119,12 @@ class ServerProbe(private val http: SessionHttp) {
 
         /** When several addresses fail, the answer that says most about the real cause wins. */
         private fun rank(problem: ConnectProblem) = when (problem) {
-            is ConnectProblem.DatabaseDown -> 7
-            is ConnectProblem.GuardedBy, is ConnectProblem.BasicAuth -> 6
-            is ConnectProblem.ServerError -> 5
-            is ConnectProblem.UntrustedCertificate, is ConnectProblem.WrongCertificateName -> 4
+            is ConnectProblem.DatabaseDown -> 8
+            // On the same host it may just as well be a router or another app that wants a password.
+            is ConnectProblem.GuardedBy -> if (problem.guard == problem.baseUrl.host) 4 else 7
+            is ConnectProblem.BasicAuth -> 7
+            is ConnectProblem.ServerError -> 6
+            is ConnectProblem.UntrustedCertificate, is ConnectProblem.WrongCertificateName -> 5
             is ConnectProblem.NotGrafana -> 3
             is ConnectProblem.TimedOut, is ConnectProblem.HostNotFound -> 2
             is ConnectProblem.Refused, is ConnectProblem.Unreachable -> 1

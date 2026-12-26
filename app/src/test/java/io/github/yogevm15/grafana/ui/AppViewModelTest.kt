@@ -1,5 +1,6 @@
 package io.github.yogevm15.grafana.ui
 
+import android.annotation.SuppressLint
 import android.app.Application
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
@@ -19,6 +20,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
@@ -272,5 +274,153 @@ class AppViewModelTest {
         waitFor("filters") { vm.browse.value.filter.run { folderUid == null && tags.isEmpty() } }
         assertNull(runBlocking { cookies.getCookieHeader("") })
         other.shutdown()
+    }
+
+    private fun unreachable(): AppViewModel {
+        AppPreferences(application).serverUrl = server.url("/").toString().trimEnd('/')
+        grafana.userAnswer = 503
+        return create().also { vm -> waitFor("unreachable") { vm.state.value.phase == Phase.UNREACHABLE } }
+    }
+
+    @Test
+    fun `a check that runs by itself doesn't take the user off the connect screen`() {
+        val vm = unreachable()
+        for (answer in listOf(503, 200)) {
+            grafana.userAnswer = answer
+            grafana.userDelayMs = 300
+            val before = server.requestCount
+            val fresh = scope.launch { vm.keepFresh() }
+            waitFor("check") { server.requestCount > before }
+            vm.openConnect()
+            repeat(3) { settle() }
+            assertEquals(Phase.CONNECT, vm.state.value.phase)
+            assertNull(vm.state.value.session)
+            fresh.cancel()
+            vm.cancelConnect()
+            assertEquals(Phase.UNREACHABLE, vm.state.value.phase)
+        }
+    }
+
+    @Test
+    fun `changing the server ends a sign-in check`() {
+        val vm = signedIn()
+        vm.onSessionExpired()
+        grafana.userDelayMs = 300
+        vm.checkLogin(byUser = true)
+        settle()
+        vm.openConnect()
+        repeat(3) { settle() }
+        assertEquals(Phase.CONNECT, vm.state.value.phase)
+        vm.cancelConnect()
+        assertEquals(Phase.LOGIN, vm.state.value.phase)
+        assertFalse(vm.state.value.login.isChecking)
+    }
+
+    @Test
+    fun `a check asked for by the user takes the place of an unseen one`() {
+        val vm = signedIn()
+        vm.onSessionExpired()
+        grafana.userDelayMs = 200
+        grafana.isSignedIn = false
+        vm.checkLogin(byUser = false)
+        assertFalse(vm.state.value.login.byUser)
+        vm.checkLogin(byUser = true)
+        assertTrue(vm.state.value.login.byUser)
+        waitFor("answer") { vm.state.value.login.reason == LoginState.Reason.NOT_SIGNED_IN_YET }
+    }
+
+    @SuppressLint("RestrictedApi")
+    @Test
+    fun `a link that waits for the sign-in survives the end of the process`() {
+        AppPreferences(application).serverUrl = server.url("/").toString().trimEnd('/')
+        grafana.isSignedIn = false
+        val saved = SavedStateHandle()
+        val first = create(saved)
+        waitFor("sign-in") { first.state.value.phase == Phase.LOGIN }
+        first.openLink("d/b")
+        val vm = create(SavedStateHandle.createHandle(saved.savedStateProvider().saveState(), null))
+        waitFor("sign-in") { vm.state.value.phase == Phase.LOGIN }
+        grafana.isSignedIn = true
+        vm.checkLogin(byUser = true)
+        waitFor("page") { (vm.backStack.value.current as? Destination.Page)?.path == "d/b" }
+    }
+
+    @Test
+    fun `alerts stay when one request for them fails, and are asked for again`() {
+        val vm = signedIn()
+        assertEquals(listOf("Disk full"), vm.state.value.alerts?.map { it.name })
+        grafana.alertsAnswer = 500
+        vm.refresh()
+        waitFor("refresh") { !vm.state.value.isRefreshing }
+        assertEquals(1, vm.state.value.alerts?.size)
+        grafana.alertsAnswer = 403
+        vm.refresh()
+        waitFor("refresh") { !vm.state.value.isRefreshing }
+        assertNull(vm.state.value.alerts)
+
+        grafana.alertsAnswer = 200
+        scope.launch { vm.keepFresh() }
+        waitFor("alerts") { vm.state.value.alerts?.size == 1 }
+    }
+
+    @Test
+    fun `two failed taps leave the star as Grafana has it`() {
+        val vm = signedIn()
+        grafana.starAnswer = 500
+        grafana.starDelayMs = 100
+        vm.toggleStar("a")
+        vm.toggleStar("a")
+        assertFalse(vm.isStarred("a"))
+        repeat(3) { settle() }
+        assertFalse(vm.isStarred("a"))
+        assertTrue("the user has what they wanted", notices.isEmpty())
+    }
+
+    @Test
+    fun `a failed tap goes back to an earlier one that was saved`() {
+        val vm = signedIn()
+        grafana.starDelayMs = 200
+        vm.toggleStar("a")
+        Thread.sleep(100)
+        grafana.starAnswer = 500
+        vm.toggleStar("a")
+        assertFalse(vm.isStarred("a"))
+        waitFor("notice") { notices.any { it.text == R.string.notice_unstar_failed } }
+        assertTrue(vm.isStarred("a"))
+    }
+
+    @Test
+    fun `finds the name of a dashboard that is newer than the list`() {
+        val vm = signedIn()
+        val base = server.url("/").toString()
+        grafana.hasNewDashboard = true
+        vm.openPage("d/n")
+        val page = vm.backStack.value.current as Destination.Page
+        vm.onPageMoved(page.id, "${base}d/n/new", "Dashboards - Grafana")
+        assertNull(vm.backStack.value.pages[page.id]?.title)
+        waitFor("list") { vm.state.value.library!!.dashboards.any { it.uid == "n" } }
+        vm.onPageMoved(page.id, "${base}d/n/new", "New - one - Ops - Dashboards - Grafana")
+        assertEquals("New - one", vm.backStack.value.pages[page.id]?.title)
+    }
+
+    @Test
+    fun `leaves the screens of the user before forgetting them`() {
+        val vm = signedIn()
+        vm.selectTab(Tab.SETTINGS)
+        val seen = mutableListOf<AppState>()
+        vm.signOut { seen += vm.state.value }
+        seen += vm.state.value
+        waitFor("sign-in") { vm.state.value.phase == Phase.LOGIN }
+        assertTrue(seen.none { it.phase == Phase.READY })
+    }
+
+    @Test
+    fun `says that the old session goes on when the server can't be told`() {
+        val vm = signedIn()
+        server.shutdown()
+        // The refusal comes back before everything here is cleared.
+        vm.signOut { withContext(Dispatchers.IO) { Thread.sleep(500) } }
+        waitFor("notice") { vm.state.value.login.reason == LoginState.Reason.SIGN_OUT_INCOMPLETE }
+        assertEquals(Phase.LOGIN, vm.state.value.phase)
     }
 }

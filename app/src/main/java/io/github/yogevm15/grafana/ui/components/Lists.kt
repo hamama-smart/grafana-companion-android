@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.StarOutline
@@ -143,6 +145,12 @@ fun StarButton(title: String, isStarred: Boolean, onToggle: () -> Unit, modifier
         Icon(if (isStarred) Icons.Rounded.Star else Icons.Outlined.StarOutline, contentDescription = null)
     }
 }
+
+/**
+ * An empty first item. A lazy grid keeps its first visible item where it is, so
+ * without this what is added above that one, such as firing alerts, would be out of sight.
+ */
+fun LazyGridScope.topAnchor() = item(key = "top", span = { GridItemSpan(maxLineSpan) }) { Spacer(Modifier.fillMaxWidth()) }
 
 /** Grey rows in place of a list that is loading for the first time. */
 @Composable

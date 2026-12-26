@@ -1,20 +1,27 @@
 package io.github.yogevm15.grafana.ui
 
 import android.app.Application
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
+import androidx.core.view.children
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.core.app.ApplicationProvider
@@ -28,6 +35,7 @@ import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -35,6 +43,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 
@@ -141,5 +150,43 @@ class AppTest {
         rule.runOnUiThread { vm.onPageMoved(page.id, server.url("/d/a/web").toString(), null) }
         rule.waitForIdle()
         rule.onNodeWithText("Web servers").assertIsDisplayed()
+    }
+
+    private fun webViews(view: View = rule.activity.window.decorView): List<WebView> = when (view) {
+        is WebView -> listOf(view)
+        is ViewGroup -> view.children.flatMap { webViews(it) }.toList()
+        else -> emptyList()
+    }
+
+    @Test
+    fun `the first page of the sign-in lets back leave the app`() {
+        vm.onSessionExpired()
+        waitFor { rule.onAllNodesWithText("Sign in").fetchSemanticsNodes().isNotEmpty() }
+        assertFalse(rule.activity.onBackPressedDispatcher.hasEnabledCallbacks())
+        rule.onNodeWithContentDescription("Back").performClick()
+        waitFor { vm.state.value.phase == Phase.CONNECT }
+        rule.waitForIdle()
+        pressBack()
+        assertEquals(Phase.LOGIN, vm.state.value.phase)
+    }
+
+    @Test
+    fun `signing out ends the assistant's page before its chats are deleted`() {
+        tab("Assistant").performClick()
+        waitFor { webViews().isNotEmpty() }
+        val page = webViews().single()
+        tab("Settings").performClick()
+        rule.onNodeWithText("Sign out").performClick()
+        rule.onNodeWithText("Also delete", substring = true).performClick()
+        rule.onNode(hasText("Sign out") and hasAnyAncestor(isDialog())).performClick()
+        var ended: Boolean? = null
+        repeat(500) {
+            if (ended == null && vm.state.value.phase == Phase.LOGIN) ended = shadowOf(page).wasDestroyCalled()
+            if (ended == null) {
+                ShadowLooper.runMainLooperOneTask()
+                Thread.sleep(2)
+            }
+        }
+        assertEquals(true, ended)
     }
 }

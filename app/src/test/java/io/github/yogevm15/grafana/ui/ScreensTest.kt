@@ -1,0 +1,163 @@
+package io.github.yogevm15.grafana.ui
+
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.WindowInsets
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.WindowInsetsCompat
+import io.github.yogevm15.grafana.data.BrowseFilter
+import io.github.yogevm15.grafana.data.BrowseIndex
+import io.github.yogevm15.grafana.data.ConnectProblem
+import io.github.yogevm15.grafana.ui.components.timeAgo
+import io.github.yogevm15.grafana.ui.nav.Tab
+import io.github.yogevm15.grafana.ui.screens.BrowseActions
+import io.github.yogevm15.grafana.ui.screens.BrowseScreen
+import io.github.yogevm15.grafana.ui.screens.ConnectScreen
+import io.github.yogevm15.grafana.ui.screens.HomeActions
+import io.github.yogevm15.grafana.ui.screens.HomeScreen
+import io.github.yogevm15.grafana.ui.screens.LoginFrame
+import io.github.yogevm15.grafana.ui.theme.GrafanaCompanionTheme
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** How single screens react to what changes while they are open. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w411dp-h891dp-xhdpi")
+class ScreensTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val timedOut = RefreshProblem.Offline(ConnectProblem.TimedOut("grafana.example.com"))
+    private val saved = Fakes.ready.copy(alerts = null)
+    private var state by mutableStateOf(saved)
+
+    private fun show(content: @Composable () -> Unit) = rule.setContent { GrafanaCompanionTheme(darkTheme = false, wallpaperColors = false, content = content) }
+
+    private fun assertOnScreen(text: String, substring: Boolean = false) {
+        rule.waitForIdle()
+        rule.onNodeWithText(text, substring = substring).assertIsDisplayed()
+        val top = rule.onNodeWithText(text, substring = substring).getUnclippedBoundsInRoot().top
+        assertTrue("$text at $top", top > 100.dp)
+    }
+
+    @Test
+    fun `alerts and the notice about old data show up at the top of home`() {
+        show { HomeScreen(state, HomeActions(), PaddingValues()) }
+        rule.waitForIdle()
+        state = saved.copy(alerts = Fakes.alerts)
+        assertOnScreen("Alerts")
+        assertOnScreen("Disk almost full")
+        state = state.copy(refreshProblem = timedOut)
+        assertOnScreen("Can't reach Grafana.", substring = true)
+        assertOnScreen("didn't answer", substring = true)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h600dp-xhdpi")
+    fun `the notice about old data shows up at the top of browse`() {
+        val index = BrowseIndex(Fakes.library)
+        val browse = BrowseState(BrowseFilter(), index, index.browse(BrowseFilter(), emptyList()))
+        show { BrowseScreen(state, browse, remember { TextFieldState() }, BrowseActions(), PaddingValues()) }
+        rule.waitForIdle()
+        state = saved.copy(refreshProblem = timedOut)
+        assertOnScreen("Can't reach Grafana.", substring = true)
+    }
+
+    @Test
+    fun `the open folder may move to another depth`() {
+        val filter = BrowseFilter(folderUid = "db")
+        fun browse(state: AppState) = BrowseIndex(state.library!!).let { BrowseState(filter, it, it.browse(filter, emptyList())) }
+        show { BrowseScreen(state, browse(state), remember { TextFieldState() }, BrowseActions(), PaddingValues()) }
+        rule.onNodeWithText("Redis").assertIsDisplayed()
+        state = saved.copy(library = Fakes.library.copy(folders = Fakes.library.folders.map { if (it.uid == "db") it.copy(parentUid = null) else it }))
+        rule.waitForIdle()
+        rule.onNodeWithText("Redis").assertIsDisplayed()
+    }
+
+    @Test
+    fun `an age goes on counting`() {
+        val opened = 1_800_000_000_000
+        var now by mutableLongStateOf(opened)
+        rule.setContent { Text(timeAgo(opened) { now }) }
+        rule.onNodeWithText("Just now").assertIsDisplayed()
+        now += 12 * 60_000
+        rule.mainClock.advanceTimeBy(61_000)
+        rule.onNodeWithText("12 min. ago").assertIsDisplayed()
+    }
+
+    @Test
+    fun `an error on the connect screen goes with the address it is about`() {
+        val connected = mutableListOf<HttpUrl>()
+        var connect by mutableStateOf(ConnectState())
+        val guarded = ConnectProblem.GuardedBy("sso.example.com", "https://grafana.example.com/".toHttpUrl())
+        show { ConnectScreen("", connect, { connect = ConnectState(problem = guarded) }, { connected += it }, {}) }
+        rule.onNode(hasSetTextAction()).performTextInput("grafana.example.com")
+        rule.onNodeWithText("Connect").performClick()
+        rule.onNodeWithText("Sign in there").performClick()
+        assertEquals(1, connected.size)
+        rule.onNode(hasSetTextAction()).performTextReplacement("http://nas.local")
+        rule.onNodeWithText("Sign in there").assertDoesNotExist()
+        rule.onNodeWithText("Not encrypted", substring = true).assertExists()
+    }
+
+    @Test
+    fun `only a check the user asked for covers the sign-in page`() {
+        var login by mutableStateOf(LoginState(isChecking = true))
+        show { LoginFrame("https://grafana.example.com/login", login, {}, {}, {}, {}, {}) { Box(Modifier.fillMaxSize()) } }
+        rule.onNodeWithContentDescription("Checking").assertDoesNotExist()
+        login = login.copy(byUser = true)
+        rule.onNodeWithContentDescription("Checking").assertExists()
+    }
+
+    @Test
+    fun `messages stay above the keyboard`() {
+        val keyboard = 300
+        val density = rule.activity.resources.displayMetrics.density
+        var insets by mutableStateOf(WindowInsetsCompat.Builder().build())
+        show {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.WindowInsets(insets)) {
+                val snackbars = remember { SnackbarHostState() }
+                LaunchedEffect(Unit) { snackbars.showSnackbar("Couldn't star it", "Try again", duration = androidx.compose.material3.SnackbarDuration.Indefinite) }
+                TabFrame(Tab.BROWSE, 0, {}, showBar = true, showRail = false, snackbars) {}
+            }
+        }
+        val screen = 891.dp
+        val before = rule.onNodeWithText("Couldn't star it").getUnclippedBoundsInRoot().bottom
+        val bar = rule.onNodeWithText("Settings").getUnclippedBoundsInRoot().top
+        assertTrue("right above the bar: $before, $bar", before < bar && bar - before < 60.dp)
+        insets = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, (keyboard * density).toInt())).build()
+        rule.waitForIdle()
+        val after = rule.onNodeWithText("Couldn't star it").getUnclippedBoundsInRoot().bottom
+        assertTrue("right above the keyboard: $after", after < screen - keyboard.dp && after > screen - keyboard.dp - 60.dp)
+    }
+}

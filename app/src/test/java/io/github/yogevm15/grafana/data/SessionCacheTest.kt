@@ -31,10 +31,10 @@ class SessionCacheTest {
     fun `keeps everything`() = runBlocking {
         val cache = SessionCache(folder.root)
         assertNull(cache.read())
-        cache.write(session)
+        cache.write { session }
         assertEquals(session, SessionCache(folder.root).read())
         val empty = session.copy(library = null, recents = emptyList(), assistant = AssistantStatus.NotInstalled)
-        cache.write(empty)
+        cache.write { empty }
         assertEquals(empty, cache.read())
         cache.clear()
         assertNull(cache.read())
@@ -44,5 +44,12 @@ class SessionCacheTest {
     fun `ignores a damaged file`() = runBlocking {
         folder.newFile("session.json").writeText("{\"server\":")
         assertNull(SessionCache(folder.root).read())
+    }
+
+    @Test
+    fun `writes nothing for a user who has left`() = runBlocking {
+        val cache = SessionCache(folder.root)
+        cache.write { null }
+        assertNull(cache.read())
     }
 }

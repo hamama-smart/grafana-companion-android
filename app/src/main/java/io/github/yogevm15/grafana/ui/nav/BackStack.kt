@@ -1,5 +1,6 @@
 package io.github.yogevm15.grafana.ui.nav
 
+import io.github.yogevm15.grafana.util.GrafanaUrls
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -50,6 +51,11 @@ data class BackStack(
     fun openWebAssistant() = push(Destination.WebAssistant)
 
     fun openPage(path: String, title: String? = null): BackStack {
+        // A dashboard that is open already comes back as it was left, unless the link asks for something else.
+        val uid = GrafanaUrls.dashboardUidOfPath(path)?.takeIf { '?' !in path && '#' !in path }
+        val open = entries.filterIsInstance<Destination.Page>()
+            .lastOrNull { uid != null && GrafanaUrls.dashboardUidOfPath(pages[it.id]?.path ?: it.path) == uid }
+        if (open != null) return copy(entries = entries - open + open)
         val page = Destination.Page(nextId, path)
         val stack = copy(pages = pages + (page.id to PageState(path, title)), nextId = nextId + 1).push(page)
         // Every page holds a web page in memory. Drop the oldest when there are too many.

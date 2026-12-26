@@ -54,4 +54,19 @@ class BackStackTest {
         assertEquals(BackStack(), BackStack.fromJson("broken"))
         assertEquals(BackStack(), BackStack.fromJson(null))
     }
+
+    @Test
+    fun `a dashboard that is open comes back as it was left`() {
+        val stack = BackStack().openPage("d/a").updatePage(1, PageState("d/a/web?from=now-1h", "A")).openPage("explore").openAssistant()
+        val again = stack.openPage("d/a")
+        assertEquals("page-1", again.current.key)
+        assertEquals("d/a/web?from=now-1h", again.pages[1]?.path)
+        assertEquals(stack.entries.size, again.entries.size)
+        assertEquals(again, again.openPage("d/a"))
+        // It may have become another dashboard since.
+        assertEquals("page-3", again.updatePage(1, PageState("d/b")).openPage("d/a").current.key)
+        // Asking for a certain time or panel is something else.
+        assertEquals("page-3", again.openPage("d/a?from=now-6h").current.key)
+        assertEquals("page-3", again.openPage("explore").current.key)
+    }
 }

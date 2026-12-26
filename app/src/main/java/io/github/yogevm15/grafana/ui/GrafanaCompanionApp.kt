@@ -3,7 +3,6 @@ package io.github.yogevm15.grafana.ui
 import android.net.ConnectivityManager
 import android.net.Network
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Box
@@ -16,6 +15,7 @@ import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
@@ -50,12 +50,15 @@ import androidx.compose.material3.WideNavigationRailItem
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
@@ -94,6 +97,7 @@ import io.github.yogevm15.grafana.ui.screens.WEB_ASSISTANT_PANE
 import io.github.yogevm15.grafana.ui.screens.WebAssistantScreen
 import io.github.yogevm15.grafana.ui.theme.GrafanaCompanionTheme
 import io.github.yogevm15.grafana.util.GrafanaUrls
+import io.github.yogevm15.grafana.web.LocalWebPanes
 import io.github.yogevm15.grafana.web.ProvideWebPanes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
@@ -115,14 +119,14 @@ fun GrafanaCompanionApp(vm: AppViewModel, state: AppState, dark: Boolean) {
             Phase.READY -> stack.entries.filterIsInstance<Destination.Page>().map { it.key }.toSet() + WEB_ASSISTANT_PANE
             Phase.LOGIN -> setOf(LOGIN_PANE)
             // Changing the server may still be cancelled.
-            Phase.CONNECT -> if (state.connect.returnTo == Phase.READY) {
-                stack.entries.filterIsInstance<Destination.Page>().map { it.key }.toSet() + WEB_ASSISTANT_PANE
-            } else {
-                emptySet()
+            Phase.CONNECT -> when (state.connect.returnTo) {
+                Phase.READY -> stack.entries.filterIsInstance<Destination.Page>().map { it.key }.toSet() + WEB_ASSISTANT_PANE
+                Phase.LOGIN -> setOf(LOGIN_PANE)
+                else -> emptySet()
             }
             else -> emptySet()
         }
-        ProvideWebPanes(vm::createDownloads, vm::notify, state.urls, livePanes, dark) {
+        ProvideWebPanes(vm::createDownloads, vm::notify, vm::checkPageSession, state.urls, livePanes, dark) {
             Surface(Modifier.fillMaxSize()) {
                 AnimatedContent(state.phase, transitionSpec = { Motion.fadeThrough() }, label = "phase") { phase ->
                     when (phase) {
@@ -144,7 +148,8 @@ fun GrafanaCompanionApp(vm: AppViewModel, state: AppState, dark: Boolean) {
                             onRetry = vm::retryStart,
                             onChangeServer = vm::openConnect,
                         )
-                        Phase.READY -> MainScreen(vm, state, dark, snackbars)
+                        // Without a session this is on its way out after signing out, with nothing left to show.
+                        Phase.READY -> if (state.session != null) MainScreen(vm, state, dark, snackbars)
                     }
                 }
             }
@@ -204,6 +209,7 @@ internal fun TabFrame(
     snackbars: SnackbarHostState,
     content: @Composable (PaddingValues) -> Unit,
 ) {
+    var barHeight by remember { mutableIntStateOf(0) }
     Row(Modifier.fillMaxSize()) {
         if (showRail) TabRail(selected, alertCount, onSelect)
         Scaffold(
@@ -212,12 +218,15 @@ internal fun TabFrame(
             ),
             contentWindowInsets = WindowInsets(0),
             bottomBar = {
-                AnimatedVisibility(showBar, enter = expandVertically(), exit = shrinkVertically()) {
-                    TabBar(selected, alertCount, onSelect)
+                Box(Modifier.onSizeChanged { barHeight = it.height }) {
+                    androidx.compose.animation.AnimatedVisibility(showBar, enter = expandVertically(), exit = shrinkVertically()) {
+                        TabBar(selected, alertCount, onSelect)
+                    }
                 }
             },
             snackbarHost = {
-                SnackbarHost(snackbars, if (showBar) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing))
+                // The Scaffold puts it above the bar. The keyboard may reach higher.
+                SnackbarHost(snackbars, Modifier.windowInsetsPadding(WindowInsets.safeDrawing.exclude(WindowInsets(bottom = barHeight))))
             },
             content = content,
         )
@@ -262,6 +271,7 @@ private fun Screens(
                         val page = stack.pages[destination.id]
                         val path = page?.path ?: destination.path
                         val uid = GrafanaUrls.dashboardUidOfPath(path)
+                        val dashboard = uid?.let { id -> state.library?.dashboards?.firstOrNull { it.uid == id } }
                         val actions = remember(vm, destination.id) {
                             PageActions(
                                 onMoved = { url, title -> vm.onPageMoved(destination.id, url, title) },
@@ -276,8 +286,8 @@ private fun Screens(
                             )
                         }
                         PageScreen(
-                            paneKey = destination.key, urls = urls, path = path, title = page?.title,
-                            dashboard = uid?.let { id -> state.library?.dashboards?.firstOrNull { it.uid == id } },
+                            paneKey = destination.key, urls = urls, path = path, title = dashboard?.title ?: page?.title,
+                            dashboard = dashboard,
                             orgId = state.user?.orgId, dark = dark, offersAssistant = state.offersAssistant, actions = actions,
                         )
                     }
@@ -353,14 +363,21 @@ private fun TabContent(
             )
         }
         Tab.SETTINGS -> {
+            val panes = LocalWebPanes.current
             SettingsScreen(
                 state,
-                remember(vm) {
+                remember(vm, panes) {
                     SettingsActions(
                         onSetTheme = vm::setThemeMode,
                         onSetWallpaperColors = vm::setWallpaperColors,
                         onChangeServer = vm::openConnect,
-                        onSignOut = { deleteChats -> vm.signOut { endAssistant(deleteChats) } },
+                        onSignOut = { deleteChats ->
+                            vm.signOut {
+                                // First the pages: a running one could save its chat again.
+                                panes?.retain(emptySet())
+                                endAssistant(deleteChats)
+                            }
+                        },
                     )
                 },
                 padding,

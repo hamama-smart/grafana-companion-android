@@ -34,8 +34,10 @@ class SessionCache(directory: File) {
         }
     }
 
-    suspend fun write(session: CachedSession) = withContext(Dispatchers.IO) {
+    /** Saves what [snapshot] gives when its turn comes, so that a slow write can't bring back something older. */
+    suspend fun write(snapshot: () -> CachedSession?) = withContext(Dispatchers.IO) {
         lock.withLock {
+            val session = snapshot() ?: return@withLock
             val bytes = toJson(session).toString().encodeToByteArray()
             var out: java.io.FileOutputStream? = null
             try {

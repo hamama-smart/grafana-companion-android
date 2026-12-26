@@ -84,12 +84,13 @@ fun LoginScreen(
             context.getSystemService(AutofillManager::class.java)?.commit()
         }
     }
-    val goBack = { if (pane != null && pane.canGoBack && pane.failure == null) pane.goBack() else onChangeServer() }
-    BackHandler(onBack = goBack)
+    val canGoBack = pane != null && pane.canGoBack && pane.failure == null
+    // On the first page the system's Back leaves the app. The arrow leads to the other servers.
+    BackHandler(enabled = canGoBack) { pane?.goBack() }
     LoginFrame(
         currentUrl = pane?.url ?: urls.login,
         state = state,
-        onBack = goBack,
+        onBack = { if (canGoBack) pane.goBack() else onChangeServer() },
         onReload = { pane?.reload() },
         onStartOver = { pane?.load(urls.login) },
         onChangeServer = onChangeServer,
@@ -154,7 +155,7 @@ fun LoginFrame(
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 page()
-                if (state.isChecking) {
+                if (state.isChecking && state.byUser) {
                     Surface(Modifier.fillMaxSize()) { Loading(Modifier.fillMaxSize(), stringResource(R.string.login_checking)) }
                 }
             }

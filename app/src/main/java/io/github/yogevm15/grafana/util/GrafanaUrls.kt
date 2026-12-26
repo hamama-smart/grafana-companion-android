@@ -51,6 +51,11 @@ class GrafanaUrls(val base: HttpUrl) {
         return url?.takeIf { pathOf(it.toString()) != null }
     }
 
+    /** The page [url] names, at the address in use here. Grafana may believe that it lives somewhere else. */
+    fun onThisServer(url: String): String? =
+        url.toHttpUrlOrNull()?.newBuilder()?.scheme(base.scheme)?.host(base.host)?.port(base.port)?.build()?.toString()
+            ?.takeIf { pathOf(it) != null }
+
     fun isLoginPage(url: String): Boolean {
         val page = pathOf(url)?.substringBefore('?')?.substringBefore('#') ?: return false
         return page == "login" || page.startsWith("login/")

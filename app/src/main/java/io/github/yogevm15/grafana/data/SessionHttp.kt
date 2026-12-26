@@ -2,12 +2,14 @@ package io.github.yogevm15.grafana.data
 
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -46,6 +48,9 @@ class SessionHttp(
 
     private val rotation = Mutex()
 
+    /** Counts the renewals made here, to tell whether one happened while a request was on its way. */
+    @Volatile private var renewals = 0
+
     /** The same connection settings with a different set of cookies. */
     fun withCookies(other: SessionCookieStore) = SessionHttp(
         other,
@@ -64,16 +69,21 @@ class SessionHttp(
 
     /** See [GrafanaSession.open]. */
     suspend fun open(baseUrl: HttpUrl, request: Request): Response {
-        val sentCookies = cookies.getCookieHeader(request.url.toString())
+        val url = request.url.toString()
+        val renewalsBefore = renewals
+        val sentCookies = cookies.getCookieHeader(url)
         val response = send(request)
         if (response.code != 401) return response
-        val needsRotation = response.use { needsTokenRotation(it.readTextUpTo(ERROR_BODY_LIMIT)) }
+        val needsRotation = response.useOnIo {
+            it.body.source().request(ERROR_BODY_LIMIT)
+            needsTokenRotation(it.body.source().buffer.readUtf8())
+        }
 
-        val refreshed = when {
-            // The WebView or another request replaced the token while this one was on its way.
-            cookies.getCookieHeader(request.url.toString()).let { it != null && it != sentCookies } -> true
-            needsRotation -> rotate(baseUrl, sentCookies)
-            else -> false
+        val refreshed = if (needsRotation) {
+            rotate(baseUrl, renewalsBefore)
+        } else {
+            // The WebView or another request may have replaced the token while this one was on its way.
+            replacedMeanwhile(url, sentCookies, response)
         }
         if (!refreshed) throw UnauthorizedException()
         if (request.body?.isOneShot() == true) {
@@ -81,33 +91,43 @@ class SessionHttp(
         }
         val second = send(request)
         if (second.code == 401) {
-            second.close()
+            second.useOnIo { }
             throw UnauthorizedException()
         }
         return second
     }
 
     /**
-     * Swaps the session token, one request at a time.
+     * Swaps the session token, one request at a time, unless that was done since
+     * [renewalsBefore]. The cookies can't tell: a proxy may change its own with every
+     * answer. Renewing a token that the WebView has just renewed does no harm.
      *
      * @return false when Grafana says the session is over
      * @throws IOException when it could not be asked, in which case the session may well be fine
      */
-    private suspend fun rotate(baseUrl: HttpUrl, rejectedCookies: String?): Boolean = rotation.withLock {
+    private suspend fun rotate(baseUrl: HttpUrl, renewalsBefore: Int): Boolean = rotation.withLock {
+        if (renewals != renewalsBefore) return true
         val url = baseUrl.resolve("api/user/auth-tokens/rotate")!!
-        val current = cookies.getCookieHeader(url.toString())
-        if (current != null && current != rejectedCookies) return true
+        val sentCookies = cookies.getCookieHeader(url.toString())
         val request = Request.Builder().url(url).post("{}".toRequestBody(JSON)).build()
-        send(request).use { response ->
-            when (response.code) {
-                in 200..299 -> true
-                401, 403 -> {
-                    val latest = cookies.getCookieHeader(url.toString())
-                    latest != null && latest != current
-                }
-                else -> throw IOException("Token rotation failed with HTTP ${response.code}")
+        val response = send(request)
+        response.useOnIo { }
+        when (response.code) {
+            in 200..299 -> {
+                renewals++
+                true
             }
+            401, 403 -> replacedMeanwhile(url.toString(), sentCookies, response)
+            else -> throw IOException("Token rotation failed with HTTP ${response.code}")
         }
+    }
+
+    /** Whether someone else changed the cookies since [sent], apart from what [answer] itself set. */
+    private fun replacedMeanwhile(url: String, sent: String?, answer: Response): Boolean {
+        val before = parseCookies(sent)
+        val now = parseCookies(cookies.getCookieHeader(url))
+        val set = answer.headers("Set-Cookie").associate { it.substringBefore('=').trim() to it.substringAfter('=', "").substringBefore(';').trim() }
+        return now.any { (name, value) -> value != before[name] && value != set[name] }
     }
 
     companion object {
@@ -121,6 +141,9 @@ class SessionHttp(
             .callTimeout(0, TimeUnit.SECONDS)
             .pingInterval(30, TimeUnit.SECONDS)
             .build()
+
+        private fun parseCookies(header: String?): Map<String, String> = header.orEmpty().split(';')
+            .associate { it.substringBefore('=').trim() to it.substringAfter('=', "").trim() }
 
         internal fun needsTokenRotation(body: String): Boolean = runCatching {
             JSONObject(body).optString("messageId") == "session.token.rotate"
@@ -175,7 +198,11 @@ private suspend fun Call.await(): Response {
             }
 
             override fun onResponse(call: Call, response: Response) {
-                cont.resume(response) { _, unused, _ -> unused.close() }
+                cont.resume(response) { _, unused, _ ->
+                    // Called on the thread of the coroutine, which may be the main one. See useOnIo.
+                    cancel()
+                    Dispatchers.IO.dispatch(EmptyCoroutineContext) { unused.close() }
+                }
             }
         })
     }
@@ -207,14 +234,14 @@ private class CancellableBody(original: ResponseBody, private val job: Job, canc
     }.buffer().asResponseBody(original.contentType(), original.contentLength())
 }
 
-/** Reads the body off the main thread. */
-internal suspend fun Response.readText(): String = withContext(Dispatchers.IO) { body.string() }
-
-private suspend fun Response.readTextUpTo(limit: Long): String = withContext(Dispatchers.IO) {
-    val source = body.source()
-    source.request(limit)
-    source.buffer.readUtf8()
-}
+/**
+ * Reads and closes the response off the main thread. Closing is network work as
+ * well: OkHttp first reads what is left of the body, and Android ends an app
+ * that does this on its main thread. It also happens when the coroutine was
+ * cancelled, which ends the call and so doesn't wait.
+ */
+internal suspend fun <T> Response.useOnIo(block: (Response) -> T): T =
+    withContext(NonCancellable + Dispatchers.IO) { use(block) }
 
 /** The signed-in session handed to features. */
 class CookieGrafanaSession(

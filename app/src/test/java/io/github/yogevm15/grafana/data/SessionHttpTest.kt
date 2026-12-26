@@ -69,7 +69,7 @@ class SessionHttpTest {
         }
     }
 
-    private suspend fun get(path: String) = session.open(session.request(path).build()).use { it.readText() }
+    private suspend fun get(path: String) = session.open(session.request(path).build()).use { it.body.string() }
 
     @Test
     fun `sends the shared cookie to the sub-path`() = runBlocking {
@@ -186,7 +186,7 @@ class SessionHttpTest {
         session = CookieGrafanaSession(base, session.user, http)
         answer { MockResponse().setHeader("Content-Type", "text/event-stream").setBody("data: hello\n\n").setBodyDelay(900, TimeUnit.MILLISECONDS) }
         val stream = session.request("stream").header("Accept", "text/event-stream").build()
-        session.open(stream).use { assertEquals("data: hello\n\n", it.readText()) }
+        session.open(stream).use { assertEquals("data: hello\n\n", it.body.string()) }
         assertThrows<IOException> { get("plain") }
     }
 
@@ -225,5 +225,40 @@ class SessionHttpTest {
             return
         }
         fail("Expected ${T::class.simpleName}")
+    }
+
+    @Test
+    fun `a proxy that changes its own cookie doesn't stop the renewal`() = runBlocking {
+        val answers = AtomicInteger()
+        answer { request ->
+            val signedIn = request.getHeader("Cookie")!!.contains("grafana_session=new")
+            when {
+                request.path == ROTATE -> MockResponse().addHeader("Set-Cookie", "grafana_session=new; Path=/").setBody("{}")
+                signedIn -> MockResponse().setBody("ok")
+                else -> MockResponse().setResponseCode(401).setBody(NEEDS_ROTATION)
+            }.addHeader("Set-Cookie", "balancer=${answers.incrementAndGet()}; Path=/")
+        }
+        assertEquals("ok", get("api/user"))
+        assertEquals(listOf("/grafana/api/user", ROTATE, "/grafana/api/user"), List(server.requestCount) { server.takeRequest().path })
+    }
+
+    @Test
+    fun `a proxy that changes its own cookie doesn't make an ended session look renewed`() = runBlocking {
+        val answers = AtomicInteger()
+        answer { MockResponse().setResponseCode(401).setBody(REVOKED).addHeader("Set-Cookie", "balancer=${answers.incrementAndGet()}; Path=/") }
+        assertThrows<UnauthorizedException> { get("api/user") }
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `never reads the network on the calling thread`() = runBlocking {
+        val client = OkHttpClient.Builder().socketFactory(ForbiddenThreadSockets(Thread.currentThread())).build()
+        session = CookieGrafanaSession(base, session.user, SessionHttp(cookies, client))
+        // Larger than what arrives together with the headers.
+        val rest = " ".repeat(300_000)
+        answer { MockResponse().setResponseCode(401).setBody((if (it.path == ROTATE) "{}" else NEEDS_ROTATION) + rest) }
+        assertThrows<UnauthorizedException> { session.open(session.request("api/user").build()) }
+        answer { MockResponse().setResponseCode(if (it.path == ROTATE) 200 else 401).setBody(NEEDS_ROTATION + rest) }
+        assertThrows<UnauthorizedException> { session.open(session.request("api/user").build()) }
     }
 }

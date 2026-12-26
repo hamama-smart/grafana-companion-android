@@ -3,6 +3,8 @@ package io.github.yogevm15.grafana.data
 import io.github.yogevm15.grafana.util.GrafanaUrls
 import java.io.IOException
 import java.time.OffsetDateTime
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
@@ -25,22 +27,26 @@ class GrafanaApiClient(val http: SessionHttp) {
         return parseHealth(body) ?: throw GrafanaApiException("Unexpected answer from Grafana")
     }
 
-    suspend fun currentUser(baseUrl: HttpUrl): GrafanaUser {
+    suspend fun currentUser(baseUrl: HttpUrl): GrafanaUser = parsing {
         val json = JSONObject(get(baseUrl, "api/user"))
         val orgId = json.optLong("orgId", 0L)
         val org = try {
             JSONArray(get(baseUrl, "api/user/orgs")).objects().firstOrNull { it.optLong("orgId") == orgId }
+        } catch (e: UnauthorizedException) {
+            throw e
         } catch (_: GrafanaApiException) {
             null
         }
-        return parseUser(json, org?.optString("role").orEmpty(), org?.optString("name").orEmpty())
+        parseUser(json, org?.optString("role").orEmpty(), org?.optString("name").orEmpty())
     }
 
     /** Everything there is, page by page. */
-    suspend fun library(baseUrl: HttpUrl): Library = Library(
-        dashboards = searchAll(baseUrl, "dash-db", ::parseDashboard).distinctBy { it.uid },
-        folders = searchAll(baseUrl, "dash-folder", ::parseFolder).distinctBy { it.uid },
-    )
+    suspend fun library(baseUrl: HttpUrl): Library = parsing {
+        Library(
+            dashboards = searchAll(baseUrl, "dash-db", ::parseDashboard).distinctBy { it.uid },
+            folders = searchAll(baseUrl, "dash-folder", ::parseFolder).distinctBy { it.uid },
+        )
+    }
 
     private suspend fun <T : Any> searchAll(baseUrl: HttpUrl, type: String, parse: (JSONObject) -> T?): List<T> {
         val result = mutableListOf<T>()
@@ -59,10 +65,12 @@ class GrafanaApiClient(val http: SessionHttp) {
 
     /** The alerts firing now, or null when the user may not see them. */
     suspend fun firingAlerts(baseUrl: HttpUrl): List<FiringAlert>? = try {
-        parseAlerts(
-            get(baseUrl, "api/alertmanager/grafana/api/v2/alerts?active=true&silenced=false&inhibited=false"),
-            GrafanaUrls(baseUrl),
-        )
+        parsing {
+            parseAlerts(
+                get(baseUrl, "api/alertmanager/grafana/api/v2/alerts?active=true&silenced=false&inhibited=false"),
+                GrafanaUrls(baseUrl),
+            )
+        }
     } catch (e: UnauthorizedException) {
         throw e
     } catch (e: GrafanaApiException) {
@@ -70,7 +78,7 @@ class GrafanaApiClient(val http: SessionHttp) {
     }
 
     suspend fun probeAssistant(baseUrl: HttpUrl): AssistantStatus = try {
-        parseAssistantConfig(get(baseUrl, "api/plugins/${GrafanaUrls.ASSISTANT_PLUGIN_ID}/resources/config"))
+        parsing { parseAssistantConfig(get(baseUrl, "api/plugins/${GrafanaUrls.ASSISTANT_PLUGIN_ID}/resources/config")) }
     } catch (e: UnauthorizedException) {
         throw e
     } catch (e: GrafanaApiException) {
@@ -87,8 +95,16 @@ class GrafanaApiClient(val http: SessionHttp) {
         } catch (_: UnauthorizedException) {
             return
         }
-        http.send(Request.Builder().url(baseUrl.resolve("logout")!!).build()).use {
-            if (it.code !in 200..399) throw GrafanaApiException("Sign out failed", it.code)
+        val code = http.send(Request.Builder().url(baseUrl.resolve("logout")!!).build()).useOnIo { it.code }
+        if (code !in 200..399) throw GrafanaApiException("Sign out failed", code)
+    }
+
+    /** Off the main thread, as there may be thousands of dashboards. An answer that isn't Grafana's is an error like any other. */
+    private suspend fun <T> parsing(block: suspend () -> T): T = withContext(Dispatchers.Default) {
+        try {
+            block()
+        } catch (_: JSONException) {
+            throw GrafanaApiException("Unexpected answer from Grafana")
         }
     }
 
@@ -102,20 +118,16 @@ class GrafanaApiClient(val http: SessionHttp) {
             .header("Accept", "application/json")
             .method(method, if (method == "POST") "".toRequestBody() else null)
             .build()
-        http.open(baseUrl, request).use { response ->
-            if (response.code in 300..399) {
-                // Grafana's API never redirects: a sign-in page in front of it does, once its own session is over.
-                val target = response.header("Location")?.let(url::resolve)
-                if (target != null && target.host != url.host) throw UnauthorizedException()
-                throw GrafanaApiException("HTTP ${response.code}", response.code)
-            }
-            val body = response.readText()
+        return http.open(baseUrl, request).useOnIo { response ->
+            // Grafana's API never redirects: a sign-in page in front of it does, once its own session is over.
+            if (response.code in 300..399) throw UnauthorizedException()
+            val body = response.body.string()
             if (!response.isSuccessful) {
                 val message = runCatching { JSONObject(body).optString("message") }.getOrNull()
                 throw GrafanaApiException(message?.takeIf { it.isNotBlank() } ?: "HTTP ${response.code}", response.code)
             }
             if (body.trimStart().startsWith("<")) throw GrafanaApiException("Unexpected answer from Grafana")
-            return response.code to body
+            response.code to body
         }
     }
 

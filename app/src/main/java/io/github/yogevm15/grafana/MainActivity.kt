@@ -40,7 +40,9 @@ class MainActivity : ComponentActivity() {
             ThemeMode.LIGHT -> false
         }
         setUpSystemBars(isDark)
-        if (savedInstanceState == null) handle(intent)
+        // Reopened from the recent apps, the app gets the intent of back then once more.
+        val isOld = savedInstanceState != null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (!isOld) handle(intent)
         setContent {
             val state by viewModel.state.collectAsStateWithLifecycle()
             val dark = isDarkTheme(state.themeMode)

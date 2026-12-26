@@ -49,10 +49,11 @@
     <string name="problem_unreachable">אין גישה אל %1$s</string>
     <string name="problem_refused_by_grafana">התשובה של Grafana: %1$s</string>
     <string name="problem_page_title">לא ניתן לפתוח את הדף</string>
+    <string name="problem_leads_elsewhere">הוא מוביל לאתר אחר, %1$s</string>
     <string name="problem_crashed_title">הדף הפסיק לפעול</string>
     <string name="problem_crashed">ייתכן שהוא צריך יותר זיכרון ממה שפנוי בטלפון.</string>
     <string name="offline_title">אין גישה אל Grafana</string>
-    <string name="offline_banner">אין חיבור. מוצג המידע השמור.</string>
+    <string name="offline_banner">אין גישה אל Grafana. מוצג המידע השמור.</string>
     <string name="problem_banner">העדכון נכשל. מוצג המידע השמור.</string>
 
     <!-- Connect -->

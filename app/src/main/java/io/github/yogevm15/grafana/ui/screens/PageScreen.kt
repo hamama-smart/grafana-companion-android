@@ -165,7 +165,8 @@ fun PageScreen(
             onOpenInBrowser = {
                 if (!ExternalLinks.open(context, link)) actions.onNotice(Notice(R.string.notice_no_app))
             },
-            onPin = if (uid != null && title != null) ({ actions.onPin(uid, title) }) else null,
+            // The home screen keeps the name, so it has to be the right one.
+            onPin = dashboard?.let { { actions.onPin(it.uid, it.title) } },
             onToggleMenu = { pane?.showMenu(pane.isKiosk) },
             onReload = { pane?.reload() },
         ),

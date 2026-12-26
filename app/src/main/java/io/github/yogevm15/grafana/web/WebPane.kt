@@ -41,11 +41,23 @@ interface WebPaneHost {
 
     /** Asks for files to upload. [onResult] gets null when nothing was chosen. */
     fun chooseFiles(intent: Intent, onResult: (Array<Uri>?) -> Unit)
+
+    /** Asks Grafana whether the user is still signed in. */
+    fun checkSession(onResult: (SessionCheck) -> Unit)
+}
+
+sealed interface SessionCheck {
+    data object Valid : SessionCheck
+    data object Ended : SessionCheck
+    data class Unknown(val problem: ConnectProblem) : SessionCheck
 }
 
 /** Why a page can't be shown. */
 sealed interface PageFailure {
     data class Unreachable(val problem: ConnectProblem) : PageFailure
+
+    /** The server sent the page to another site. */
+    data class LeadsElsewhere(val host: String) : PageFailure
 
     /** The page used up its memory or crashed, more than once in a short time. */
     data object Crashed : PageFailure
@@ -102,12 +114,20 @@ class WebPane(
     private var lastCrash = 0L
     private var isDestroyed = false
 
+    /** Set while the page waits for the user to sign in again. */
+    private var isSignedOut = false
+
+    /** Changes with every load, so that a late answer about an earlier one can be told apart. */
+    private var loads = 0
+
     init {
         webView = createWebView().also { it.loadUrl(startUrl) }
     }
 
     fun load(address: String) {
         val target = withChrome(address)
+        loads++
+        isSignedOut = false
         requestedUrl = target
         pendingUrl = target
         failed = false
@@ -120,6 +140,16 @@ class WebPane(
 
     /** Loads the page again, or tries again after a failure. */
     fun reload() = load(if (failed || failure != null) requestedUrl else url)
+
+    /** Loads the page that had to wait for the user to sign in again. */
+    fun resumeAfterSignIn() {
+        if (isSignedOut) load(pendingUrl ?: url)
+    }
+
+    private fun requireLogin() {
+        isSignedOut = true
+        onLoginRequired()
+    }
 
     /** Changes the address without loading the page again, when Grafana is running in it. */
     fun moveTo(target: String) {
@@ -163,6 +193,7 @@ class WebPane(
     }
 
     fun goBack() {
+        loads++
         failed = false
         failure = null
         webView?.goBack()
@@ -243,7 +274,9 @@ class WebPane(
 
     private fun pageColor(dark: Boolean) = if (dark) Color.rgb(0x11, 0x12, 0x17) else Color.rgb(0xF4, 0xF5, 0xF5)
 
-    private fun fail(what: PageFailure) {
+    /** [address] is what trying again loads. */
+    private fun fail(what: PageFailure, address: String) {
+        requestedUrl = address
         failed = true
         failure = what
         progress = 100
@@ -267,8 +300,12 @@ class WebPane(
             ExternalLinks.open(host.activity, target)
             return true
         }
-        if (urls.isLoginPage(target) || (isRedirect && !urls.isSameOrigin(target))) {
-            onLoginRequired()
+        if (urls.isLoginPage(target)) {
+            requireLogin()
+            return true
+        }
+        if (isRedirect && !urls.isSameOrigin(target)) {
+            redirectedAway(target)
             return true
         }
         if (onServer) return false
@@ -276,11 +313,37 @@ class WebPane(
         return true
     }
 
+    /**
+     * The server sent the page to another site. That is a sign-in page in front of
+     * Grafana, or Grafana itself when its root_url isn't the address in use here:
+     * short links are always answered with that one.
+     */
+    private fun redirectedAway(target: String) {
+        val from = pendingUrl ?: url
+        val load = loads
+        host.checkSession { session ->
+            if (isDestroyed || load != loads || from != (pendingUrl ?: url)) return@checkSession
+            val here = urls.onThisServer(target)?.takeIf { urls.pathOf(from)?.startsWith("goto/") == true && !urls.isLoginPage(it) }
+            when {
+                session == SessionCheck.Ended -> requireLogin()
+                session is SessionCheck.Unknown -> fail(PageFailure.Unreachable(session.problem), from)
+                here != null -> load(here)
+                // A link to another site by way of this one. The page it was on is still there.
+                hasContent -> {
+                    pendingUrl = null
+                    ExternalLinks.open(host.activity, target)
+                }
+                else -> fail(PageFailure.LeadsElsewhere(target.toHttpUrlOrNull()?.host.orEmpty()), from)
+            }
+        }
+    }
+
     private fun moved(view: WebView, newUrl: String) {
         if (failed || newUrl == "about:blank") return
+        if (kind == Kind.PAGE && urls.isLoginPage(newUrl)) return requireLogin()
         url = newUrl
         canGoBack = view.canGoBack()
-        if (kind == Kind.PAGE && urls.isLoginPage(newUrl)) onLoginRequired() else onMoved()
+        onMoved()
     }
 
     private inner class PageClient : WebViewClient() {
@@ -292,8 +355,11 @@ class WebPane(
         override fun onPageStarted(view: WebView, startedUrl: String, favicon: Bitmap?) {
             // Also called for the browser's own error page. Only load() and goBack() end a failure.
             if (failed) return
-            pendingUrl = null
-            requestedUrl = startedUrl
+            // Sent to sign in: the page that was asked for is still to come.
+            if (kind == Kind.LOGIN || !urls.isLoginPage(startedUrl)) {
+                pendingUrl = null
+                requestedUrl = startedUrl
+            }
             hasContent = false
             moved(view, startedUrl)
         }
@@ -314,7 +380,6 @@ class WebPane(
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (!request.isForMainFrame) return
-            requestedUrl = request.url.toString()
             val name = request.url.host.orEmpty()
             fail(
                 PageFailure.Unreachable(
@@ -326,13 +391,13 @@ class WebPane(
                         else -> ConnectProblem.Unreachable(name)
                     },
                 ),
+                request.url.toString(),
             )
         }
 
         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
             if (!request.isForMainFrame || response.statusCode < 500) return
-            requestedUrl = request.url.toString()
-            fail(PageFailure.Unreachable(ConnectProblem.ServerError(request.url.host.orEmpty(), response.statusCode)))
+            fail(PageFailure.Unreachable(ConnectProblem.ServerError(request.url.host.orEmpty(), response.statusCode)), request.url.toString())
         }
 
         @SuppressLint("WebViewClientOnReceivedSslError")
@@ -342,12 +407,12 @@ class WebPane(
             val name = error.url.toHttpUrlOrNull()?.host.orEmpty()
             val page = pendingUrl ?: return
             if (page.toHttpUrlOrNull()?.host != name) return
-            requestedUrl = page
             fail(
                 PageFailure.Unreachable(
                     if (error.primaryError == SslError.SSL_IDMISMATCH) ConnectProblem.WrongCertificateName(name)
                     else ConnectProblem.UntrustedCertificate(name),
                 ),
+                page,
             )
         }
 
@@ -356,10 +421,9 @@ class WebPane(
             if (isDestroyed || view !== webView) return true
             webView = null
             canGoBack = false
-            requestedUrl = url
             val now = System.currentTimeMillis()
             // A page that keeps crashing would do so forever. Leave it to the user.
-            if (now - lastCrash < CRASH_WINDOW_MS) fail(PageFailure.Crashed) else load(url)
+            if (now - lastCrash < CRASH_WINDOW_MS) fail(PageFailure.Crashed, url) else load(url)
             lastCrash = now
             return true
         }

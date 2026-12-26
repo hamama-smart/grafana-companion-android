@@ -86,6 +86,7 @@ import io.github.yogevm15.grafana.ui.components.rowColors
 import io.github.yogevm15.grafana.ui.components.rowShapes
 import io.github.yogevm15.grafana.ui.components.screenBarBehavior
 import io.github.yogevm15.grafana.ui.components.timeAgo
+import io.github.yogevm15.grafana.ui.components.topAnchor
 
 private const val MAX_STARRED = 8
 private const val MAX_RECENT = 6
@@ -130,6 +131,7 @@ fun HomeScreen(
                 val rowSpan: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(2) }
                 val cardSpan: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(if (hasLargeText) 2 else 1) }
                 val direction = LocalLayoutDirection.current
+                val rowSpacing = if (isWide) 8.dp else ListItemDefaults.SegmentedGap
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(columns),
                     state = gridState,
@@ -137,12 +139,13 @@ fun HomeScreen(
                     contentPadding = PaddingValues(
                         start = 16.dp + inner.calculateStartPadding(direction),
                         end = 16.dp + inner.calculateEndPadding(direction),
-                        top = 4.dp,
+                        top = (4.dp - rowSpacing).coerceAtLeast(0.dp),
                         bottom = 24.dp + inner.calculateBottomPadding() + contentPadding.calculateBottomPadding(),
                     ),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(if (isWide) 8.dp else ListItemDefaults.SegmentedGap),
+                    verticalArrangement = Arrangement.spacedBy(rowSpacing),
                 ) {
+                    topAnchor()
                     val rowColumns = columns / 2
                     val problem = state.refreshProblem
                     if (problem != null && state.library != null) {

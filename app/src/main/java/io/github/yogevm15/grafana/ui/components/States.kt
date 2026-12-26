@@ -106,11 +106,13 @@ fun StaleBanner(problem: RefreshProblem, onRetry: () -> Unit, modifier: Modifier
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Icon(Icons.Rounded.CloudOff, contentDescription = null, modifier = Modifier.size(20.dp))
-            Text(
-                stringResource(if (problem is RefreshProblem.Offline) R.string.offline_banner else R.string.problem_banner),
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f).padding(vertical = 8.dp),
-            )
+            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                Text(
+                    stringResource(if (problem is RefreshProblem.Offline) R.string.offline_banner else R.string.problem_banner),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Text(problemText(problem), style = MaterialTheme.typography.bodySmall)
+            }
             TextButton(onClick = onRetry) {
                 Text(stringResource(R.string.action_retry), color = MaterialTheme.colorScheme.onSecondaryContainer)
             }

@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.ui.Notice
 import io.github.yogevm15.grafana.util.GrafanaUrls
+import kotlinx.coroutines.delay
 
 /**
  * Keeps the web pages alive while other screens are in front: switching tabs or
@@ -28,6 +29,7 @@ class WebPanes internal constructor(
     override val activity: Activity,
     override val downloads: Downloads,
     private val notify: (Notice) -> Unit,
+    private val checkSession: ((SessionCheck) -> Unit) -> Unit,
 ) : WebPaneHost {
     private val panes = mutableMapOf<String, WebPane>()
     internal var fileLauncher: ActivityResultLauncher<Intent>? = null
@@ -44,9 +46,14 @@ class WebPanes internal constructor(
         (panes.keys - keys).forEach { panes.remove(it)?.destroy() }
     }
 
+    /** The user is signed in. Loads those of the pages that were waiting for it. */
+    internal fun resumeAfterSignIn(keys: Set<String>) = keys.forEach { panes[it]?.resumeAfterSignIn() }
+
     fun setDark(value: Boolean) = panes.values.forEach { it.setDark(value) }
 
     fun setFontScale(value: Float) = panes.values.forEach { it.setTextZoom(value) }
+
+    override fun checkSession(onResult: (SessionCheck) -> Unit) = checkSession.invoke(onResult)
 
     override fun chooseFiles(intent: Intent, onResult: (Array<Uri>?) -> Unit) {
         onFiles?.invoke(null)
@@ -73,6 +80,7 @@ val LocalWebPanes = compositionLocalOf<WebPanes?> { null }
 fun ProvideWebPanes(
     createDownloads: (Activity) -> Downloads,
     notify: (Notice) -> Unit,
+    checkSession: ((SessionCheck) -> Unit) -> Unit,
     urls: GrafanaUrls?,
     liveKeys: Set<String>,
     dark: Boolean,
@@ -80,16 +88,18 @@ fun ProvideWebPanes(
 ) {
     val activity = LocalActivity.current ?: return content()
     // Another server means other pages, even at the same path.
-    val panes = remember(activity, urls?.base) { WebPanes(activity, createDownloads(activity), notify) }
+    val panes = remember(activity, urls?.base) { WebPanes(activity, createDownloads(activity), notify, checkSession) }
     panes.fileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val data = result.data
         val several = data?.clipData?.let { clip -> Array(clip.itemCount) { clip.getItemAt(it).uri } }
         panes.onChosen(several ?: WebChromeClient.FileChooserParams.parseResult(result.resultCode, data))
     }
     DisposableEffect(panes) { onDispose { panes.retain(emptySet()) } }
-    // After the frame in which the screen left, so that its exit animation still has something to show.
     LaunchedEffect(panes, liveKeys) {
-        kotlinx.coroutines.delay(EXIT_MS)
+        // The set of the pages in use changes with every sign-in.
+        panes.resumeAfterSignIn(liveKeys)
+        delay(EXIT_MS)
+        // Only now, so that the exit animation of a page still had something to show.
         panes.retain(liveKeys)
     }
     LaunchedEffect(panes, dark) { panes.setDark(dark) }

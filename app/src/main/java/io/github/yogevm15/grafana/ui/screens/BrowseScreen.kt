@@ -106,6 +106,7 @@ import io.github.yogevm15.grafana.ui.components.problemText
 import io.github.yogevm15.grafana.ui.components.rowColors
 import io.github.yogevm15.grafana.ui.components.rowShapes
 import io.github.yogevm15.grafana.ui.components.screenBarBehavior
+import io.github.yogevm15.grafana.ui.components.topAnchor
 import io.github.yogevm15.grafana.ui.nav.Motion
 
 class BrowseActions(
@@ -170,6 +171,8 @@ fun BrowseScreen(
                     transitionSpec = {
                         if (targetState.first >= initialState.first) Motion.forward(direction) else Motion.backward(direction)
                     },
+                    // A folder that moves to another depth is still the same one.
+                    contentKey = { it.second },
                     label = "folder",
                 ) { (_, folderUid) ->
                     folderStates.SaveableStateProvider(folderUid ?: "root") {
@@ -250,6 +253,7 @@ private fun Results(state: AppState, browse: BrowseState, actions: BrowseActions
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(if (columns == 1) ListItemDefaults.SegmentedGap else 8.dp),
         ) {
+            topAnchor()
             val problem = state.refreshProblem
             if (problem != null && state.library != null) {
                 fullWidth("stale") { StaleBanner(problem, actions.onRefresh, Modifier.padding(top = 8.dp)) }
@@ -347,7 +351,7 @@ private fun FilterRow(browse: BrowseState, actions: BrowseActions) {
     var isPickingTags by remember { mutableStateOf(false) }
     var isSorting by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 4.dp),
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         FilterChip(

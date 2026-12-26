@@ -5,13 +5,19 @@ import android.text.BidiFormatter
 import android.text.format.DateUtils
 import androidx.annotation.PluralsRes
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.data.ConnectProblem
 import io.github.yogevm15.grafana.ui.RefreshProblem
 import io.github.yogevm15.grafana.util.TimeRange
+import kotlinx.coroutines.delay
 
 @Composable
 fun problemText(problem: ConnectProblem): String = when (problem) {
@@ -81,13 +87,24 @@ fun intervalLabel(interval: String): String {
     }
 }
 
+/** How long ago [time] was. It goes on counting while it is on the screen. */
 @Composable
-fun timeAgo(time: Long, now: Long = System.currentTimeMillis()): String =
-    if (now - time < DateUtils.MINUTE_IN_MILLIS) {
+fun timeAgo(time: Long, clock: () -> Long = System::currentTimeMillis): String {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val now by produceState(clock(), lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                value = clock()
+                delay(DateUtils.MINUTE_IN_MILLIS)
+            }
+        }
+    }
+    return if (now - time < DateUtils.MINUTE_IN_MILLIS) {
         stringResource(R.string.time_just_now)
     } else {
         DateUtils.getRelativeTimeSpanString(time, now, DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_RELATIVE).toString()
     }
+}
 
 /** Joins the parts that are there. Each keeps its own writing direction. */
 fun joinDetails(vararg parts: String?): String {

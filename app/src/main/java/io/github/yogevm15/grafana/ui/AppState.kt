@@ -22,6 +22,8 @@ data class ConnectState(
 
 data class LoginState(
     val isChecking: Boolean = false,
+    /** The user asked for the check and is waiting for it. */
+    val byUser: Boolean = false,
     val reason: Reason? = null,
 ) {
     enum class Reason { SESSION_EXPIRED, NOT_SIGNED_IN_YET, UNREACHABLE, SIGN_OUT_INCOMPLETE }

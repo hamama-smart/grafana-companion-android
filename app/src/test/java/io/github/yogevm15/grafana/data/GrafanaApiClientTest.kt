@@ -146,11 +146,13 @@ class GrafanaApiClientTest {
 
     @Test
     fun `a sign-in page in front of Grafana means the session is over`() = runBlocking {
-        answer { MockResponse().setResponseCode(302).addHeader("Location", "https://sso.example.com/start") }
-        try {
-            api.currentUser(base)
-            fail("Expected UnauthorizedException")
-        } catch (_: UnauthorizedException) {
+        for (location in listOf("https://sso.example.com/start", "/oauth2/start")) {
+            answer { MockResponse().setResponseCode(302).addHeader("Location", location) }
+            try {
+                api.currentUser(base)
+                fail("Expected UnauthorizedException")
+            } catch (_: UnauthorizedException) {
+            }
         }
     }
 
@@ -164,5 +166,34 @@ class GrafanaApiClientTest {
             assertEquals("Failed to star dashboard", e.message)
             assertTrue(e.statusCode == 500)
         }
+    }
+
+    @Test
+    fun `an answer that isn't Grafana's is an error like any other`() = runBlocking {
+        for (body in listOf("", "OK", "{}", "<html></html>")) {
+            answer { MockResponse().setBody(body) }
+            try {
+                api.firingAlerts(base)
+                fail("Expected GrafanaApiException for '$body'")
+            } catch (_: GrafanaApiException) {
+            }
+        }
+    }
+
+    @Test
+    fun `never reads the network on the calling thread`() = runBlocking {
+        val client = OkHttpClient.Builder().socketFactory(ForbiddenThreadSockets(Thread.currentThread())).build()
+        val api = GrafanaApiClient(SessionHttp(MemoryCookieStore("grafana_session=abc"), client))
+        answer { MockResponse().setResponseCode(302).addHeader("Location", "/login").setBody("x".repeat(300_000)) }
+        try {
+            api.currentUser(base)
+            fail("Expected UnauthorizedException")
+        } catch (_: UnauthorizedException) {
+        }
+        answer {
+            if (it.path == "/logout") MockResponse().setResponseCode(302).addHeader("Location", "/login").setBody("x".repeat(300_000))
+            else MockResponse().setBody("{}")
+        }
+        api.logout(base)
     }
 }

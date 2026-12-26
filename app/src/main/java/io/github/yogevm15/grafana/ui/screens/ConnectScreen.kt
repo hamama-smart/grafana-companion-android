@@ -42,6 +42,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,10 +84,13 @@ fun ConnectScreen(
     modifier: Modifier = Modifier,
 ) {
     val address = rememberTextFieldState(initialAddress, TextRange(0, initialAddress.length))
+    // What went wrong is about this address, not about the one being typed.
+    var askedFor by rememberSaveable { mutableStateOf(initialAddress) }
     val focus = LocalFocusManager.current
     fun connect() {
         if (address.text.isBlank() || state.isConnecting) return
         focus.clearFocus()
+        askedFor = address.text.toString()
         onConnect(address.text.toString())
     }
     BackHandler(enabled = state.returnTo != null || state.isConnecting, onBack = onCancel)
@@ -128,7 +135,7 @@ fun ConnectScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(32.dp))
-                val problem = state.problem
+                val problem = state.problem.takeIf { address.text.toString() == askedFor }
                 val isUnencrypted = address.text.trim().startsWith("http://", ignoreCase = true)
                 OutlinedTextField(
                     state = address,

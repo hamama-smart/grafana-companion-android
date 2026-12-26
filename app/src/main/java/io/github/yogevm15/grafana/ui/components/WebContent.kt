@@ -76,6 +76,7 @@ fun PageProblem(failure: PageFailure, onRetry: () -> Unit, modifier: Modifier = 
             title = stringResource(if (failure is PageFailure.Crashed) R.string.problem_crashed_title else R.string.problem_page_title),
             text = when (failure) {
                 is PageFailure.Unreachable -> problemText(failure.problem)
+                is PageFailure.LeadsElsewhere -> stringResource(R.string.problem_leads_elsewhere, failure.host)
                 PageFailure.Crashed -> stringResource(R.string.problem_crashed)
             },
             isError = true,

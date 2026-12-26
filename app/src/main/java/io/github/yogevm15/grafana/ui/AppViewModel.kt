@@ -43,6 +43,7 @@ import io.github.yogevm15.grafana.ui.nav.PageState
 import io.github.yogevm15.grafana.ui.nav.Tab
 import io.github.yogevm15.grafana.util.GrafanaUrls
 import io.github.yogevm15.grafana.web.Downloads
+import io.github.yogevm15.grafana.web.SessionCheck
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -121,7 +122,7 @@ class AppViewModel(
     private var refreshJob: Job? = null
     private var sessionJob: Job? = null
     private var lastRefresh = 0L
-    private var pendingLink: String? = null
+    private var pendingLink: String? = restored?.getString("pending_link")
 
     /** Stars set here that a list loaded at the same time may not have yet. */
     private val starChanges = mutableMapOf<String, StarChange>()
@@ -129,12 +130,16 @@ class AppViewModel(
 
     private class StarChange(val starred: Boolean, var isSaved: Boolean = false)
 
+    /** What Grafana last said about the dashboards in [starChanges]. */
+    private val savedStars = mutableMapOf<String, Boolean>()
+
     init {
         saved.setSavedStateProvider(SAVED_KEY) {
             Bundle().apply {
                 putString("back_stack", _backStack.value.toJson())
                 putString("search", searchText.text.toString())
                 putString("folder", filter.value.folderUid)
+                putString("pending_link", pendingLink)
             }
         }
         start()
@@ -225,6 +230,7 @@ class AppViewModel(
         filter.update { BrowseFilter(sort = it.sort) }
         lastRefresh = 0
         starChanges.clear()
+        savedStars.clear()
         _state.update {
             it.copy(
                 session = null, library = null, recents = emptyList(), alerts = null,
@@ -235,9 +241,12 @@ class AppViewModel(
     }
 
     fun openConnect() {
+        // A check of the old server must not take the user away from here.
+        sessionJob?.cancel()
         _state.update { state ->
             state.copy(
                 phase = Phase.CONNECT,
+                login = state.login.copy(isChecking = false),
                 connect = ConnectState(returnTo = state.phase.takeIf { state.urls != null && it != Phase.CONNECT }),
             )
         }
@@ -283,20 +292,25 @@ class AppViewModel(
     private suspend fun useServer(base: HttpUrl, version: String) {
         val saved = base.toString().trimEnd('/')
         if (prefs.serverUrl != saved) {
-            forgetUser()
-            api.http.cookies.clearAll()
-            prefs.serverUrl = saved
-            // There is nothing left to go back to.
-            _state.update { it.copy(connect = it.connect.copy(returnTo = null)) }
+            // Not half of it, when the user cancels just now.
+            withContext(NonCancellable) {
+                // There is nothing left to go back to.
+                _state.update { it.copy(connect = it.connect.copy(returnTo = null)) }
+                forgetUser()
+                api.http.cookies.clearAll()
+                prefs.serverUrl = saved
+            }
         }
         _state.update { it.copy(urls = GrafanaUrls(base), version = version) }
     }
 
     /** Called when the sign-in page seems done ([byUser] false), or when the user says so. */
     fun checkLogin(byUser: Boolean) {
-        val base = _state.value.urls?.base ?: return
-        if (_state.value.phase != Phase.LOGIN || _state.value.login.isChecking) return
-        _state.update { it.copy(login = it.login.copy(isChecking = true, reason = it.login.reason.takeIf { byUser.not() })) }
+        val state = _state.value
+        val base = state.urls?.base ?: return
+        // The user's own request takes the place of one that runs unseen.
+        if (state.phase != Phase.LOGIN || (state.login.isChecking && (state.login.byUser || !byUser))) return
+        _state.update { it.copy(login = LoginState(isChecking = true, byUser = byUser, reason = it.login.reason.takeIf { !byUser })) }
         sessionJob?.cancel()
         sessionJob = viewModelScope.launch {
             val reason = try {
@@ -332,13 +346,17 @@ class AppViewModel(
         val base = _state.value.urls?.base ?: return
         val cookieHeader = api.http.cookies.getCookieHeader(base.toString())
         sessionJob?.cancel()
-        sessionJob = viewModelScope.launch {
+        // Off the screens of the user first, or they show for a moment without one.
+        _state.update { it.copy(phase = Phase.STARTING) }
+        val clearing = viewModelScope.launch {
             forgetUser()
             api.http.cookies.clearAll()
             clearWebData()
             _state.update { it.copy(phase = Phase.LOGIN, login = LoginState()) }
         }
+        sessionJob = clearing
         if (cookieHeader == null) return
+        val signedOut = epoch
         // With its own copy of the cookies, so it can't disturb the next sign-in.
         val oldSession = GrafanaApiClient(api.http.withCookies(MemoryCookieStore(cookieHeader)))
         viewModelScope.launch {
@@ -352,7 +370,8 @@ class AppViewModel(
                     false
                 }
             }
-            if (ended != true) {
+            clearing.join()
+            if (ended != true && epoch == signedOut) {
                 _state.update {
                     if (it.phase == Phase.LOGIN && it.login.reason == null) {
                         it.copy(login = it.login.copy(reason = LoginState.Reason.SIGN_OUT_INCOMPLETE))
@@ -384,20 +403,23 @@ class AppViewModel(
                 coroutineScope {
                     launch {
                         val user = api.currentUser(base)
-                        apply { if (it.user == user) it else it.copy(session = api.session(base, user)) }
+                        apply { it.withUser(base, user) }
                     }
                     launch {
                         val included = starChanges.filterValues { it.isSaved }
                         val library = api.library(base)
                         if (epoch == started) {
-                            included.forEach { (uid, change) -> starChanges.remove(uid, change) }
+                            included.forEach { (uid, change) -> if (starChanges[uid] === change) starChanges.remove(uid) }
                             val current = starChanges.entries.fold(library) { list, (uid, change) -> list.withStar(uid, change.starred) }
                             apply { it.copy(library = current) }
                         }
                     }
                     launch {
-                        val alerts = quietly { api.firingAlerts(base) }
-                        apply { it.copy(alerts = alerts) }
+                        // Without an answer the alerts known so far stay.
+                        quietly {
+                            val alerts = api.firingAlerts(base)
+                            apply { it.copy(alerts = alerts) }
+                        }
                     }
                     launch {
                         val status = quietly { api.probeAssistant(base) }
@@ -424,6 +446,15 @@ class AppViewModel(
         }
     }
 
+    /** Keeps the session as it is when nothing about the user is new, as screens depend on it. */
+    private fun AppState.withUser(base: HttpUrl, new: GrafanaUser): AppState {
+        val known = user
+        // The role comes from a second request, which may fail on its own.
+        val isSame = known != null && known.id == new.id && known.orgId == new.orgId
+        val now = if (isSame && new.role.isEmpty()) new.copy(role = known.role, orgName = known.orgName) else new
+        return if (now == known) this else copy(session = api.session(base, now))
+    }
+
     /** A part of the refresh that may fail on its own without hiding the rest. */
     private suspend fun <T> quietly(block: suspend () -> T): T? = try {
         block()
@@ -446,7 +477,10 @@ class AppViewModel(
         while (true) {
             val state = _state.value
             when {
-                state.phase == Phase.UNREACHABLE -> state.urls?.base?.let { checkSession(it) }
+                state.phase == Phase.UNREACHABLE -> state.urls?.base?.let { base ->
+                    if (sessionJob?.isActive != true) sessionJob = viewModelScope.launch { checkSession(base) }
+                    sessionJob?.join()
+                }
                 state.phase != Phase.READY -> Unit
                 state.refreshProblem != null -> refresh(byUser = false)
                 System.currentTimeMillis() - lastRefresh > STALE_MS -> refresh(byUser = false)
@@ -466,7 +500,6 @@ class AppViewModel(
 
     private suspend fun refreshAlerts() {
         val base = _state.value.urls?.base ?: return
-        if (_state.value.alerts == null) return
         val started = epoch
         try {
             val alerts = api.firingAlerts(base)
@@ -479,7 +512,7 @@ class AppViewModel(
     }
 
     fun toggleStar(uid: String) {
-        val dashboard = _state.value.library?.dashboards?.firstOrNull { it.uid == uid } ?: return
+        val dashboard = dashboard(uid) ?: return
         setStar(dashboard, !dashboard.isStarred)
     }
 
@@ -487,13 +520,17 @@ class AppViewModel(
         val base = _state.value.urls?.base ?: return
         val started = epoch
         val change = StarChange(starred)
+        if (dashboard.uid !in starChanges) savedStars[dashboard.uid] = dashboard.isStarred
         starChanges[dashboard.uid] = change
         fun isLatest() = epoch == started && starChanges[dashboard.uid] === change
         fun show(value: Boolean) = _state.update { it.copy(library = it.library?.withStar(dashboard.uid, value)) }
-        fun undo() {
-            if (!isLatest()) return
+        /** Back to what Grafana has. Earlier taps may have failed as well. Returns false when that is what the user wants. */
+        fun undo(): Boolean {
+            if (!isLatest()) return false
             starChanges.remove(dashboard.uid)
-            show(!starred)
+            val saved = savedStars.remove(dashboard.uid) ?: !starred
+            show(saved)
+            return saved != starred
         }
         show(starred)
         viewModelScope.launch {
@@ -501,6 +538,7 @@ class AppViewModel(
                 // In the order of the taps, so that the last one counts.
                 starRequests.withLock { if (epoch == started) api.setStarred(base, dashboard.uid, starred) }
                 change.isSaved = true
+                if (epoch == started && dashboard.uid in starChanges) savedStars[dashboard.uid] = starred
                 if (isLatest()) saveCache()
             } catch (_: UnauthorizedException) {
                 undo()
@@ -508,25 +546,30 @@ class AppViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                if (!isLatest()) return@launch
-                undo()
-                notify(
-                    Notice(
-                        if (starred) R.string.notice_star_failed else R.string.notice_unstar_failed,
-                        listOf(dashboard.title),
-                        Notice.Action(R.string.action_retry) { setStar(dashboard, starred) },
-                    ),
-                )
+                if (undo()) {
+                    notify(
+                        Notice(
+                            if (starred) R.string.notice_star_failed else R.string.notice_unstar_failed,
+                            listOf(dashboard.title),
+                            Notice.Action(R.string.action_retry) { dashboard(dashboard.uid)?.let { setStar(it, starred) } },
+                        ),
+                    )
+                }
             }
         }
     }
 
-    private suspend fun saveCache() {
+    private suspend fun saveCache() = cache.write {
         val state = _state.value
-        val urls = state.urls ?: return
-        val user = state.user ?: return
-        cache.write(CachedSession(urls.base.toString(), user, state.version, state.library, state.recents, state.assistant))
+        val user = state.user
+        if (state.urls == null || user == null) {
+            null
+        } else {
+            CachedSession(state.urls.base.toString(), user, state.version, state.library, state.recents, state.assistant)
+        }
     }
+
+    private fun dashboard(uid: String) = _state.value.library?.dashboards?.firstOrNull { it.uid == uid }
 
     // Browse
 
@@ -552,6 +595,25 @@ class AppViewModel(
         selectTab(Tab.BROWSE)
     }
 
+    /** For a page that the server sent to another site. */
+    fun checkPageSession(onResult: (SessionCheck) -> Unit) {
+        val base = _state.value.urls?.base ?: return
+        viewModelScope.launch {
+            onResult(
+                try {
+                    api.currentUser(base)
+                    SessionCheck.Valid
+                } catch (_: UnauthorizedException) {
+                    SessionCheck.Ended
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    SessionCheck.Unknown((problemOf(e, base) as? RefreshProblem.Offline)?.cause ?: ConnectProblem.Unreachable(base.host))
+                },
+            )
+        }
+    }
+
     // Navigation
 
     fun selectTab(tab: Tab) = _backStack.update { it.selectTab(tab) }
@@ -567,7 +629,15 @@ class AppViewModel(
         if (path.substringBefore('?').trimEnd('/').let { it == "logout" || it == "login" }) return
         val uid = GrafanaUrls.dashboardUidOfPath(path)
         _backStack.update { it.openPage(path, title ?: uid?.let(::titleOf)) }
-        if (uid != null) recordRecent(uid, title)
+        if (uid != null) {
+            recordRecent(uid, title)
+            findUnknown(uid)
+        }
+    }
+
+    /** A dashboard that isn't in the list may be new. The list knows its name, star and folder. */
+    private fun findUnknown(uid: String) {
+        if (_state.value.library != null && dashboard(uid) == null) refresh(byUser = false)
     }
 
     /** The page [id] moved to [url], for example through a link or a new time range. */
@@ -578,15 +648,18 @@ class AppViewModel(
         val before = _backStack.value.pages[id] ?: return
         val uid = GrafanaUrls.dashboardUidOfPath(path)
         val moved = uid != GrafanaUrls.dashboardUidOfPath(before.path)
-        val title = uid?.let(::titleOf) ?: webTitle?.let(::cleanTitle) ?: before.title.takeIf { !moved }
+        // While a dashboard loads, its page is just called "Dashboards".
+        val shown = webTitle?.let(::cleanTitle)?.takeUnless { uid != null && it == "Dashboards" }
+        val title = uid?.let(::titleOf) ?: shown ?: before.title.takeIf { !moved }
         _backStack.update { it.updatePage(id, PageState(path, title)) }
         if (uid != null && (moved || title != before.title)) recordRecent(uid, title)
+        if (uid != null && moved) findUnknown(uid)
     }
 
-    private fun titleOf(uid: String) = _state.value.library?.dashboards?.firstOrNull { it.uid == uid }?.title
+    private fun titleOf(uid: String) = dashboard(uid)?.title
 
     private fun recordRecent(uid: String, title: String?) {
-        val known = _state.value.library?.dashboards?.firstOrNull { it.uid == uid }
+        val known = dashboard(uid)
         val name = known?.title ?: title ?: return
         val recent = RecentDashboard(uid, name, known?.folderTitle, System.currentTimeMillis())
         _state.update { state -> state.copy(recents = (listOf(recent) + state.recents.filterNot { it.uid == uid }).take(MAX_RECENTS)) }
@@ -662,7 +735,11 @@ class AppViewModel(
         private const val ALERTS_EVERY_MS = 60_000L
         private const val MAX_RECENTS = 12
 
-        /** "Web servers - Production - Dashboards - Grafana" to "Web servers". */
+        /**
+         * "Web servers - Production - Dashboards - Grafana" to "Web servers - Production".
+         * Where the name ends and the folder begins can't be told, so this is only
+         * for pages that aren't in the list of dashboards.
+         */
         internal fun cleanTitle(webTitle: String): String? = webTitle
             .removeSuffix(" - Grafana").substringBefore(" - Dashboards")
             .takeIf { it.isNotBlank() && it != "Grafana" && !it.startsWith("http") && !it.contains("?") }

@@ -38,7 +38,7 @@ class Downloads(
     private val notify: (Notice) -> Unit,
 ) {
     private val context = context.applicationContext
-    private val transfers = mutableMapOf<String, Channel<ByteArray>>()
+    private val transfers = mutableMapOf<String, Channel<String>>()
 
     /** A file the page built itself, arriving in pieces. See [PageScripts.CATCH_DOWNLOADS]. */
     fun onPageMessage(text: String) {
@@ -51,22 +51,24 @@ class Downloads(
         when (message.optString("op")) {
             "start" -> {
                 if (transfers.size >= MAX_TRANSFERS || message.optLong("size") > MAX_SIZE) return failed()
-                val pieces = Channel<ByteArray>(Channel.UNLIMITED)
+                val pieces = Channel<String>(Channel.UNLIMITED)
                 transfers[id] = pieces
                 save(message.optString("name"), message.optString("type").substringBefore(';')) { out ->
-                    var size = 0L
-                    for (piece in pieces) {
-                        size += piece.size
-                        if (size > MAX_SIZE) throw IOException("Too large")
-                        out.write(piece)
+                    try {
+                        var size = 0L
+                        for (piece in pieces) {
+                            val bytes = Base64.decode(piece, Base64.DEFAULT)
+                            size += bytes.size
+                            if (size > MAX_SIZE) throw IOException("Too large")
+                            out.write(bytes)
+                        }
+                    } finally {
+                        // After a failure the page may still send the rest.
+                        pieces.cancel()
                     }
                 }
             }
-            "data" -> try {
-                transfers[id]?.trySend(Base64.decode(message.optString("data"), Base64.DEFAULT))
-            } catch (e: IllegalArgumentException) {
-                transfers.remove(id)?.close(IOException(e))
-            }
+            "data" -> transfers[id]?.trySend(message.optString("data"))
             "end" -> transfers.remove(id)?.close()
             "error" -> transfers.remove(id)?.close(IOException("The page could not read the file")) ?: failed()
         }
@@ -97,11 +99,13 @@ class Downloads(
         val fileName = safeName(name, type)
         scope.launch {
             // Written to a private file first, so that Downloads never shows half a file.
-            val temporary = withContext(Dispatchers.IO) { File.createTempFile("download", null, context.cacheDir) }
+            var temporary: File? = null
             try {
+                val file = withContext(Dispatchers.IO) { File.createTempFile("download", null, context.cacheDir) }
+                temporary = file
                 val uri = withContext(Dispatchers.IO) {
-                    temporary.outputStream().buffered().use { write(it) }
-                    temporary.inputStream().use { publish(fileName, type, it) }
+                    file.outputStream().buffered().use { write(it) }
+                    file.inputStream().use { publish(fileName, type, it) }
                 }
                 notify(Notice(R.string.notice_saved, listOf(fileName), Notice.Action(R.string.action_open) { open(uri, type) }))
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -109,7 +113,7 @@ class Downloads(
             } catch (_: Exception) {
                 failed()
             } finally {
-                temporary.delete()
+                temporary?.delete()
             }
         }
     }
