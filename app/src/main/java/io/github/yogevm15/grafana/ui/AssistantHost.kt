@@ -1,5 +1,6 @@
 package io.github.yogevm15.grafana.ui
 
+import android.content.Context
 import android.webkit.WebStorage
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,7 +12,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -21,11 +21,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.assistant.AssistantLaunch
+import io.github.yogevm15.grafana.assistant.AssistantScreen
+import io.github.yogevm15.grafana.assistant.AssistantSessions
 import io.github.yogevm15.grafana.data.AssistantStatus
 import io.github.yogevm15.grafana.ui.components.Loading
 import io.github.yogevm15.grafana.ui.components.StateAction
 import io.github.yogevm15.grafana.ui.components.StateMessage
-import io.github.yogevm15.grafana.ui.screens.WebAssistantScreen
 import io.github.yogevm15.grafana.util.GrafanaUrls
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -47,24 +48,18 @@ class AssistantActions(
 fun AssistantHost(
     state: AppState,
     launch: AssistantLaunch?,
-    dark: Boolean,
     actions: AssistantActions,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
     val session = state.session ?: return
-    val urls = state.urls ?: return
     var openAnyway by rememberSaveable { mutableStateOf(false) }
     val assistant = state.assistant
     when {
         openAnyway || (assistant is AssistantStatus.Available && assistant.configured) -> {
-            // The native assistant plugs in here:
-            // AssistantScreen(session, launch, actions.onLaunchHandled, actions.onOpenInGrafana,
-            //     actions.onOpenWebAssistant, actions.onSessionEnded, contentPadding, modifier)
-            LaunchedEffect(launch) { if (launch != null) actions.onLaunchHandled() }
-            WebAssistantScreen(
-                urls = urls, orgId = session.user.orgId, dark = dark, title = stringResource(R.string.tab_assistant),
-                onClose = null, onSessionExpired = actions.onSessionEnded, contentPadding = contentPadding, modifier = modifier,
+            AssistantScreen(
+                session, launch, actions.onLaunchHandled, actions.onOpenInGrafana,
+                actions.onOpenWebAssistant, actions.onSessionEnded, contentPadding, modifier,
             )
         }
         assistant is AssistantStatus.Available -> Message(
@@ -103,8 +98,8 @@ fun AssistantHost(
 }
 
 /** Called on sign-out. Grafana's own assistant page keeps its chats in the WebView's storage. */
-suspend fun endAssistant(deleteChats: Boolean) {
-    // The native assistant ends here too: AssistantSessions.clear(), and its saved conversations if deleteChats.
+suspend fun endAssistant(context: Context, deleteChats: Boolean) {
+    withContext(Dispatchers.Main) { if (deleteChats) AssistantSessions.deleteAll(context) else AssistantSessions.clear(context) }
     if (deleteChats) withContext(Dispatchers.Main) { WebStorage.getInstance().deleteAllData() }
 }
 

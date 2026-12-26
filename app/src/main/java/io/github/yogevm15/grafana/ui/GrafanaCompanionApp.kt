@@ -349,7 +349,7 @@ private fun TabContent(
         Tab.ASSISTANT -> {
             val launch by vm.assistantLaunch.collectAsStateWithLifecycle()
             AssistantHost(
-                state, launch, dark,
+                state, launch,
                 remember(vm) {
                     AssistantActions(
                         onLaunchHandled = vm::onAssistantLaunchHandled,
@@ -364,6 +364,7 @@ private fun TabContent(
         }
         Tab.SETTINGS -> {
             val panes = LocalWebPanes.current
+            val context = LocalContext.current.applicationContext
             SettingsScreen(
                 state,
                 remember(vm, panes) {
@@ -375,7 +376,7 @@ private fun TabContent(
                             vm.signOut {
                                 // First the pages: a running one could save its chat again.
                                 panes?.retain(emptySet())
-                                endAssistant(deleteChats)
+                                endAssistant(context, deleteChats)
                             }
                         },
                     )

@@ -1,0 +1,292 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="ImpliedQuantity">
+
+    <!-- Screen -->
+    <string name="assistant_title">העוזר</string>
+    <string name="assistant_back">חזרה</string>
+    <string name="assistant_more">אפשרויות נוספות</string>
+    <string name="assistant_history">שיחות</string>
+    <string name="assistant_new_chat">שיחה חדשה</string>
+    <string name="assistant_settings">הגדרות</string>
+    <string name="assistant_close">סגירה</string>
+    <string name="assistant_cancel">ביטול</string>
+    <string name="assistant_save">שמירה</string>
+    <string name="assistant_delete">מחיקה</string>
+    <string name="assistant_rename">שינוי שם</string>
+    <string name="assistant_copy">העתקה</string>
+    <string name="assistant_copied">הועתק</string>
+    <string name="assistant_share">שיתוף</string>
+    <string name="assistant_clear">ניקוי</string>
+    <string name="assistant_dismiss">סגירה</string>
+    <string name="assistant_undo">ביטול</string>
+    <string name="assistant_try_again">ניסיון נוסף</string>
+    <string name="assistant_continue">המשך</string>
+    <string name="assistant_sign_in">התחברות</string>
+    <string name="assistant_set_up">הגדרה</string>
+    <string name="assistant_open_web">פתיחת גרסת הדפדפן</string>
+    <string name="assistant_open_configuration">פתיחת ההגדרות</string>
+    <string name="assistant_to_latest">מעבר להודעה האחרונה</string>
+
+    <!-- Empty chat -->
+    <string name="assistant_welcome">מה מעניין אותך לדעת?</string>
+    <string name="assistant_welcome_context">אפשר לשאול על הדשבורד הזה</string>
+    <string name="assistant_welcome_panel">אפשר לשאול על הפאנל הזה</string>
+    <string name="assistant_suggest_alerts">יש התראות פעילות עכשיו?</string>
+    <string name="assistant_suggest_data">אילו נתונים יש לי כאן?</string>
+    <string name="assistant_suggest_dashboards">באילו דשבורדים כדאי להתחיל?</string>
+    <string name="assistant_suggest_dashboard_summary">סיכום של הדשבורד הזה</string>
+    <string name="assistant_suggest_dashboard_unusual">יש כאן משהו חריג?</string>
+    <string name="assistant_suggest_dashboard_silent">חסרים נתונים או שיש עיכוב?</string>
+    <string name="assistant_suggest_panel_explain">הסבר על הפאנל הזה</string>
+    <string name="assistant_suggest_panel_unusual">יש משהו חריג בפאנל הזה?</string>
+    <string name="assistant_suggest_panel_compare">השוואה לאתמול</string>
+
+    <!-- Composer -->
+    <string name="assistant_placeholder">שאלה על הנתונים שלך</string>
+    <string name="assistant_placeholder_more">שאלת המשך</string>
+    <string name="assistant_message_label">הודעה</string>
+    <string name="assistant_send">שליחה</string>
+    <string name="assistant_stop">עצירה</string>
+    <string name="assistant_voice">הקלדה קולית</string>
+    <string name="assistant_editing">עריכת ההודעה האחרונה</string>
+    <string name="assistant_remove_context">לא לצרף את הדשבורד</string>
+    <string name="assistant_context_panel">פאנל מתוך %1$s</string>
+    <string name="assistant_options_description">מודל ומצב: %1$s</string>
+
+    <!-- Options -->
+    <string name="assistant_options">אפשרויות תשובה</string>
+    <string name="assistant_mode">מצב</string>
+    <string name="assistant_mode_assistant">עוזר</string>
+    <string name="assistant_mode_assistant_body">עונה על שאלות ומציג נתונים</string>
+    <string name="assistant_mode_investigation">חקירה</string>
+    <string name="assistant_mode_investigation_body">מחפש את הסיבה לבעיה, שלב אחר שלב</string>
+    <string name="assistant_model">מודל</string>
+    <string name="assistant_choose_model">בחירת מודל</string>
+    <string name="assistant_model_context">הקשר של %1$s</string>
+    <string name="assistant_model_price">%1$s קלט / %2$s פלט למיליון טוקנים</string>
+    <string name="assistant_model_free">חינם</string>
+    <string name="assistant_model_images">תמונות</string>
+    <string name="assistant_models_search">חיפוש מודלים</string>
+    <string name="assistant_models_recommended">מומלצים</string>
+    <string name="assistant_models_all">כל המודלים</string>
+    <string name="assistant_models_default">ברירת מחדל</string>
+    <string name="assistant_models_more">יש עוד %1$d. אפשר למצוא אותם בחיפוש.</string>
+    <string name="assistant_models_loading">שאר המודלים נטענים…</string>
+    <string name="assistant_models_failed">לא הצלחנו לטעון את שאר המודלים.</string>
+    <string name="assistant_models_no_match">אין מודל מתאים.</string>
+
+    <!-- Monthly usage -->
+    <string name="assistant_month">החודש</string>
+    <string name="assistant_month_of">%1$s מתוך %2$s</string>
+    <string name="assistant_month_no_limit">אין לך תקרה חודשית.</string>
+    <string name="assistant_month_limit_resets">התקרה תתאפס ב-%1$s.</string>
+    <string name="assistant_month_near">ניצלת %1$d%% מהתקרה החודשית (%2$s).</string>
+    <string name="assistant_month_reached">ניצלת את כל התקרה החודשית (%1$s).</string>
+    <string name="assistant_month_resets">היא תתאפס ב-%1$s.</string>
+    <string name="assistant_month_resets_raise">היא תתאפס ב-%1$s; מנהלי Grafana יכולים להעלות אותה.</string>
+    <string name="assistant_month_raise">מנהלי Grafana יכולים להעלות אותה.</string>
+    <string name="assistant_limit_none">מנהלי Grafana לא נתנו לך גישה לעוזר.</string>
+    <string name="assistant_check_again">בדיקה חוזרת</string>
+
+    <!-- Reasoning effort -->
+    <string name="assistant_effort">עומק החשיבה</string>
+    <string name="assistant_effort_body">יותר חשיבה איטית יותר, אבל עדיפה לשאלות קשות.</string>
+    <string name="assistant_effort_none">ללא</string>
+    <string name="assistant_effort_minimal">מזערי</string>
+    <string name="assistant_effort_low">נמוך</string>
+    <string name="assistant_effort_medium">בינוני</string>
+    <string name="assistant_effort_high">גבוה</string>
+
+    <!-- Context -->
+    <string name="assistant_context">הקשר</string>
+    <string name="assistant_context_used">ההקשר מלא ב-%1$d%%</string>
+    <string name="assistant_context_total">בשימוש %1$s מתוך %2$s טוקנים (%3$d%%)</string>
+    <string name="assistant_part_instructions">הנחיות</string>
+    <string name="assistant_part_tools">כלים</string>
+    <string name="assistant_part_page">הדשבורד המצורף</string>
+    <string name="assistant_part_conversation">הודעות</string>
+    <string name="assistant_part_results">תוצאות של כלים</string>
+    <string name="assistant_compact_title">סיכום הודעות ישנות</string>
+    <string name="assistant_compact_body">זה קורה מעצמו כשההקשר כמעט מלא.</string>
+    <string name="assistant_compacted">%1$s טוקנים כבר סוכמו.</string>
+    <string name="assistant_compact_now">סיכום עכשיו</string>
+    <string name="assistant_compacting">מסכם הודעות ישנות</string>
+    <string name="assistant_compact_done">ההודעות הישנות סוכמו</string>
+    <string name="assistant_compact_failed">לא ניתן היה לסכם</string>
+    <string name="assistant_context_size">גודל ההקשר</string>
+    <string name="assistant_context_size_body">הקשר גדול יותר זוכר יותר ועולה יותר.</string>
+    <string name="assistant_context_too_small">קטן מדי להנחיות ולכלים. צריך לפחות %1$s.</string>
+    <string name="assistant_summarized">ההודעות הקודמות סוכמו</string>
+    <string name="assistant_summary">סיכום</string>
+
+    <!-- Messages -->
+    <string name="assistant_edit_message">עריכת ההודעה</string>
+    <string name="assistant_message_options">אפשרויות להודעה</string>
+    <string name="assistant_thinking">חושב…</string>
+    <string name="assistant_working">עובד…</string>
+    <string name="assistant_thought">חשיבה</string>
+    <string name="assistant_thought_seconds">חשיבה של %1$d שנ\'</string>
+    <string name="assistant_expanded">מורחב</string>
+    <string name="assistant_collapsed">מכווץ</string>
+    <string name="assistant_show_details">הצגת פרטים</string>
+    <string name="assistant_request">בקשה</string>
+    <string name="assistant_result">תוצאה</string>
+    <string name="assistant_task_done">בוצע</string>
+    <string name="assistant_task_todo">לא בוצע</string>
+    <string name="assistant_copy_code">העתקת הקוד</string>
+    <string name="assistant_copy_answer">העתקת התשובה</string>
+    <string name="assistant_select_text">בחירת טקסט</string>
+    <string name="assistant_answer_again">תשובה חדשה</string>
+    <string name="assistant_previous_answer">התשובה הקודמת</string>
+    <string name="assistant_next_answer">התשובה הבאה</string>
+    <string name="assistant_version">%1$d מתוך %2$d</string>
+    <string name="assistant_open_explore">פתיחה ב-Explore</string>
+    <string name="assistant_explore">Explore</string>
+    <string name="assistant_dashboard">דשבורד</string>
+    <string name="assistant_rendered_panel">תמונה של פאנל</string>
+    <string name="assistant_web_title">המשך בגרסת הדפדפן</string>
+    <string name="assistant_copy_request">העתקת הבקשה</string>
+
+    <!-- Usage -->
+    <string name="assistant_usage">שימוש</string>
+    <string name="assistant_tokens">%1$s טוקנים</string>
+    <string name="assistant_seconds">%1$s שנ\'</string>
+    <string name="assistant_usage_input">טוקנים בקלט</string>
+    <string name="assistant_usage_output">טוקנים בפלט</string>
+    <string name="assistant_usage_reasoning">טוקנים לחשיבה</string>
+    <string name="assistant_usage_context">הקשר</string>
+    <string name="assistant_usage_cost">עלות</string>
+    <string name="assistant_usage_speed">מהירות</string>
+    <string name="assistant_usage_per_second">%1$d טוקנים בשנייה</string>
+    <string name="assistant_usage_first">טוקן ראשון אחרי</string>
+    <string name="assistant_usage_trimmed">חלק מהתוכן הישן הושמט כדי להיכנס להקשר.</string>
+
+    <!-- How an answer ended -->
+    <string name="assistant_stopped">התשובה נעצרה.</string>
+    <string name="assistant_interrupted">התשובה נקטעה באמצע.</string>
+    <string name="assistant_cut_off">התשובה הגיעה למגבלת האורך של המודל.</string>
+    <string name="assistant_limit_reached">העוזר נעצר אחרי שלבים רבים.</string>
+    <string name="assistant_error_offline">אין גישה ל-Grafana. כדאי לבדוק את החיבור.</string>
+    <string name="assistant_error_lost">החיבור נותק באמצע התשובה.</string>
+    <string name="assistant_error_session">החיבור ל-Grafana הסתיים.</string>
+    <string name="assistant_error_empty">המודל לא החזיר תשובה.</string>
+    <string name="assistant_error_rate_limited">ספק ה-AI עמוס. כדאי להמתין רגע ולנסות שוב.</string>
+    <string name="assistant_error_usage_limit">ניצלת את כל התקרה החודשית.</string>
+    <string name="assistant_error_unknown_cost">המחיר של המודל הזה לא ידוע, ולכן אי אפשר להשתמש בו עם תקרה חודשית.</string>
+    <string name="assistant_error_own_answers">התשובות האחרות שלך עדיין נכתבות. כדאי לנסות שוב כשהן יסתיימו.</string>
+    <string name="assistant_error_unknown">משהו השתבש.</string>
+    <string name="assistant_retry_busy">ספק ה-AI עמוס. ניסיון נוסף בעוד %1$d שנ\'</string>
+    <string name="assistant_retry_own">התשובות האחרות שלך עדיין נכתבות. ניסיון נוסף בעוד %1$d שנ\'</string>
+    <string name="assistant_retry_down">ספק ה-AI לא מגיב. ניסיון נוסף בעוד %1$d שנ\'</string>
+    <string name="assistant_retry_offline">אין גישה ל-Grafana. ניסיון נוסף בעוד %1$d שנ\'</string>
+
+    <!-- Problems -->
+    <string name="assistant_not_configured_title">כמעט מוכן</string>
+    <string name="assistant_not_configured_admin">צריך להוסיף מפתח של ספק AI בהגדרות הפלאגין.</string>
+    <string name="assistant_not_configured_user">מנהל Grafana צריך להוסיף מפתח של ספק AI.</string>
+    <string name="assistant_missing_title">העוזר לא מותקן</string>
+    <string name="assistant_missing_body">בשרת הזה חסר הפלאגין Assistant BYOK. מנהל Grafana יכול להתקין אותו.</string>
+    <string name="assistant_session_title">החיבור הסתיים</string>
+    <string name="assistant_session_body">צריך להתחבר שוב ל-Grafana כדי להמשיך. השיחות נשמרו.</string>
+    <string name="assistant_offline_title">אין גישה ל-Grafana</string>
+    <string name="assistant_offline_body">כדאי לבדוק את החיבור ולנסות שוב.</string>
+    <string name="assistant_failed_title">העוזר לא נטען</string>
+    <string name="assistant_tools_not_installed">בלי האפליקציה Grafana LLM, העוזר לא יכול לקרוא את הנתונים.</string>
+    <string name="assistant_tools_off">הכלים של Grafana כבויים, ולכן העוזר לא יכול לקרוא את הנתונים.</string>
+    <string name="assistant_tools_failed">הכלים של Grafana לא נטענו.</string>
+    <string name="assistant_model_replaced">המודל שנבחר כבר לא זמין. בשימוש: %1$s.</string>
+    <string name="assistant_not_saved">נשמר רק בטלפון. אין גישה ל-Grafana.</string>
+    <string name="assistant_storage_failed">לא ניתן היה לשמור את השיחה. ייתכן שהאחסון מלא.</string>
+
+    <!-- History -->
+    <string name="assistant_history_search">חיפוש בשיחות</string>
+    <string name="assistant_history_empty">השיחות יופיעו כאן.</string>
+    <string name="assistant_history_no_match">לא נמצאו שיחות.</string>
+    <string name="assistant_today">היום</string>
+    <string name="assistant_yesterday">אתמול</string>
+    <string name="assistant_week">7 הימים האחרונים</string>
+    <string name="assistant_untitled">שיחה ללא שם</string>
+    <string name="assistant_answering">עונה…</string>
+    <string name="assistant_conversation_options">אפשרויות עבור %1$s</string>
+    <string name="assistant_rename_title">שינוי שם השיחה</string>
+    <string name="assistant_name">שם</string>
+    <string name="assistant_deleted">השיחה נמחקה</string>
+
+    <!-- Rules -->
+    <string name="assistant_rules_body">העוזר פועל לפי הכללים בכל שיחה, גם בגרסת הדפדפן.</string>
+    <string name="assistant_your_rules">הכללים שלך</string>
+    <string name="assistant_org_rules">כללי הארגון</string>
+    <string name="assistant_rule">כלל</string>
+    <string name="assistant_rule_add">הוספת כלל</string>
+    <string name="assistant_rule_edit">עריכת כלל</string>
+    <string name="assistant_rule_example">להציג טמפרטורות במעלות צלזיוס</string>
+
+    <!-- Charts -->
+    <string name="assistant_chart_enlarge">הגדלת התרשים</string>
+    <string name="assistant_chart_latest">אחרון</string>
+    <string name="assistant_chart_lowest">הנמוך ביותר</string>
+    <string name="assistant_chart_highest">הגבוה ביותר</string>
+    <string name="assistant_chart_other">אחר</string>
+    <string name="assistant_chart_series_summary">%1$s: אחרון %2$s, מינימום %3$s, מקסימום %4$s</string>
+    <string name="assistant_chart_no_data">אין נתונים בטווח הזמן הזה</string>
+    <string name="assistant_show_some">הצגת %1$d מתוך %2$d</string>
+    <string name="assistant_showing_some">מוצגים %1$d מתוך %2$d</string>
+    <string name="assistant_show_all">הצגת כל ה-%1$d</string>
+
+    <!-- Notifications -->
+    <string name="assistant_notify_ask">לקבל התראה כשהתשובה מוכנה?</string>
+    <string name="assistant_notify_allow">כן</string>
+    <string name="assistant_answer_ready">התשובה מוכנה</string>
+    <string name="assistant_answer_failed">התשובה לא הושלמה</string>
+    <string name="assistant_channel_running">תשובה בתהליך</string>
+    <string name="assistant_channel_finished">תשובה מוכנה</string>
+
+    <!-- Tools -->
+    <string name="assistant_tool_search_dashboards">מחפש דשבורדים|חיפוש דשבורדים|חיפוש הדשבורדים נכשל</string>
+    <string name="assistant_tool_search_folders">מחפש תיקיות|חיפוש תיקיות|חיפוש התיקיות נכשל</string>
+    <string name="assistant_tool_read_dashboard">קורא דשבורד|קריאת דשבורד|קריאת הדשבורד נכשלה</string>
+    <string name="assistant_tool_panel_queries">קורא שאילתות של פאנלים|קריאת שאילתות של פאנלים|קריאת השאילתות נכשלה</string>
+    <string name="assistant_tool_current">בודק את הדשבורד הפתוח|בדיקת הדשבורד הפתוח|קריאת הדשבורד הפתוח נכשלה</string>
+    <string name="assistant_tool_open_dashboard">פותח דשבורד|הצעת דשבורד|פתיחת הדשבורד נכשלה</string>
+    <string name="assistant_tool_open_explore">פותח את Explore|הצעת Explore|פתיחת Explore נכשלה</string>
+    <string name="assistant_tool_offer_web">מכין מעבר לדפדפן|הצעת גרסת הדפדפן|ההצעה נכשלה</string>
+    <string name="assistant_tool_chart">מצייר תרשים|ציור תרשים|ציור התרשים נכשל</string>
+    <string name="assistant_tool_panel_image">מצלם פאנל|צילום פאנל|צילום הפאנל נכשל</string>
+    <string name="assistant_tool_datasources">קורא מקורות נתונים|קריאת מקורות נתונים|קריאת מקורות הנתונים נכשלה</string>
+    <string name="assistant_tool_datasource_health">בודק מקורות נתונים|בדיקת מקורות נתונים|בדיקת מקורות הנתונים נכשלה</string>
+    <string name="assistant_tool_query_sql">מריץ שאילתת SQL|הרצת שאילתת SQL|שאילתת SQL נכשלה</string>
+    <string name="assistant_tool_sql_schema">קורא טבלאות|קריאת טבלאות|קריאת הטבלאות נכשלה</string>
+    <string name="assistant_tool_query_prometheus">מריץ שאילתת מדדים|הרצת שאילתת מדדים|שאילתת המדדים נכשלה</string>
+    <string name="assistant_tool_metrics">מחפש מדדים|חיפוש מדדים|חיפוש המדדים נכשל</string>
+    <string name="assistant_tool_labels">קורא תוויות|קריאת תוויות|קריאת התוויות נכשלה</string>
+    <string name="assistant_tool_logs">קורא לוגים|קריאת לוגים|קריאת הלוגים נכשלה</string>
+    <string name="assistant_tool_traces">קורא עקבות|קריאת עקבות|קריאת העקבות נכשלה</string>
+    <string name="assistant_tool_cloudwatch">מריץ שאילתה ב-CloudWatch|הרצת שאילתה ב-CloudWatch|השאילתה ב-CloudWatch נכשלה</string>
+    <string name="assistant_tool_profiles">קורא פרופילים|קריאת פרופילים|קריאת הפרופילים נכשלה</string>
+    <string name="assistant_tool_alert_rules">קורא התראות|קריאת התראות|קריאת ההתראות נכשלה</string>
+    <string name="assistant_tool_silences">קורא השתקות|קריאת השתקות|קריאת ההשתקות נכשלה</string>
+    <string name="assistant_tool_routing">קורא הגדרות התראה|קריאת הגדרות התראה|קריאת הגדרות ההתראה נכשלה</string>
+    <string name="assistant_tool_annotations">קורא הערות|קריאת הערות|קריאת ההערות נכשלה</string>
+    <string name="assistant_tool_snapshots">קורא תמונות מצב|קריאת תמונות מצב|קריאת תמונות המצב נכשלה</string>
+    <string name="assistant_tool_link">יוצר קישור|יצירת קישור|יצירת הקישור נכשלה</string>
+    <string name="assistant_tool_docs">קורא תיעוד|קריאת תיעוד|קריאת התיעוד נכשלה</string>
+    <string name="assistant_tool_people">קורא משתמשים וצוותים|קריאת משתמשים וצוותים|קריאת המשתמשים נכשלה</string>
+    <string name="assistant_tool_compact">מסכם הודעות ישנות|סיכום הודעות ישנות|סיכום ההודעות נכשל</string>
+    <string name="assistant_tool_other">מפעיל %1$s|הפעלת %1$s|%1$s נכשל</string>
+
+    <plurals name="assistant_chart_series">
+        <item quantity="one">סדרה אחת</item>
+        <item quantity="two">שתי סדרות</item>
+        <item quantity="other">%1$d סדרות</item>
+    </plurals>
+    <plurals name="assistant_steps">
+        <item quantity="one">שלב אחד</item>
+        <item quantity="two">שני שלבים</item>
+        <item quantity="other">%1$d שלבים</item>
+    </plurals>
+    <plurals name="assistant_steps_failed">
+        <item quantity="one">אחד נכשל</item>
+        <item quantity="two">שניים נכשלו</item>
+        <item quantity="other">%1$d נכשלו</item>
+    </plurals>
+</resources>

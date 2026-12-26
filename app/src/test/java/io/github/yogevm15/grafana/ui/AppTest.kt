@@ -13,6 +13,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -25,6 +26,7 @@ import androidx.core.view.children
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.core.app.ApplicationProvider
+import io.github.yogevm15.grafana.assistant.AssistantSessions
 import io.github.yogevm15.grafana.data.AppPreferences
 import io.github.yogevm15.grafana.data.GrafanaApiClient
 import io.github.yogevm15.grafana.data.MemoryCookieStore
@@ -36,6 +38,7 @@ import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -71,7 +74,10 @@ class AppTest {
     }
 
     @After
-    fun tearDown() = server.shutdown()
+    fun tearDown() {
+        rule.runOnUiThread { AssistantSessions.clear(rule.activity) }
+        server.shutdown()
+    }
 
     private fun waitFor(condition: () -> Boolean) {
         repeat(500) {
@@ -104,7 +110,7 @@ class AppTest {
         tab("Browse").assertIsSelected()
         rule.onNodeWithText("Web servers").assertIsDisplayed()
         pressBack()
-        rule.onNodeWithText("Orders").assertIsDisplayed()
+        waitFor { rule.onNodeWithText("Orders").isDisplayed() }
         pressBack()
         tab("Home").assertIsSelected()
     }
@@ -171,10 +177,13 @@ class AppTest {
     }
 
     @Test
-    fun `signing out ends the assistant's page before its chats are deleted`() {
+    fun `signing out ends the assistant and its web page before the chats are deleted`() {
         tab("Assistant").performClick()
+        waitFor { AssistantSessions.controller != null }
+        rule.runOnUiThread { vm.openWebAssistant() }
         waitFor { webViews().isNotEmpty() }
         val page = webViews().single()
+        pressBack()
         tab("Settings").performClick()
         rule.onNodeWithText("Sign out").performClick()
         rule.onNodeWithText("Also delete", substring = true).performClick()
@@ -188,5 +197,6 @@ class AppTest {
             }
         }
         assertEquals(true, ended)
+        assertNull(AssistantSessions.controller)
     }
 }

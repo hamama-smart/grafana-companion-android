@@ -63,6 +63,11 @@ kotlin {
     }
 }
 
+// What the assistant adds to the manifest.
+androidComponents {
+    onVariants { it.sources.manifests.addStaticManifestFile("src/assistant/AndroidManifest.xml") }
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.core.splashscreen)

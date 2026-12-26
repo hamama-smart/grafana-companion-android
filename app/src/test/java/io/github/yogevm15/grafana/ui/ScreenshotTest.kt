@@ -255,7 +255,7 @@ class ScreenshotTest {
 
     private fun assistant(name: String, status: AssistantStatus) {
         val state = Fakes.ready.copy(assistant = status)
-        show(Look.BLUE_LIGHT) { Tabs(Tab.ASSISTANT, state) { AssistantHost(state, null, false, AssistantActions(), it) } }
+        show(Look.BLUE_LIGHT) { Tabs(Tab.ASSISTANT, state) { AssistantHost(state, null, AssistantActions(), it) } }
         save(name)
     }
 
