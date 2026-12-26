@@ -40,7 +40,7 @@ private fun resetDay(at: Instant): String {
 @Composable
 fun UsageBanner(usage: MonthlyUsage, onCheck: () -> Unit, onDismiss: () -> Unit) {
     val limit = usage.limit ?: return
-    val total = "\u2068${formatDollars(limit)}\u2069"
+    val total = isolated(formatDollars(limit))
     val day = usage.resetsAt?.let { resetDay(it) }
     when {
         limit == 0.0 -> Banner(Icons.Outlined.ErrorOutline, stringResource(R.string.assistant_limit_none), stringResource(R.string.assistant_check_again), onCheck, error = true)

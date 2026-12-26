@@ -25,7 +25,38 @@ private val BULLET = Regex("^( *)([-*+]|\\d{1,9}[.)])(\\s+|$)(.*)$")
 private val TASK = Regex("^\\[([ xX])]\\s+(.*)$")
 private val DELIMITER_CELL = Regex("^:?-+:?$")
 
-fun parseMarkdown(text: String): List<Block> = parseLines(text.replace("\r\n", "\n").replace("\t", "    ").split('\n'))
+fun parseMarkdown(text: String): List<Block> = parseLines(markTabs(text.replace("\r\n", "\n").split('\n')))
+
+/** Stands for a tab inside code while the lines around it are measured in spaces. */
+private const val CODE_TAB = '\uE009'
+
+/** A fence, also in a list or a quote; its first group is what stands before it. */
+private val ANY_FENCE = Regex("^((?:[ >]|[-*+] |\\d{1,9}[.)] ){0,60})(`{3,}|~{3,})([^`]*)$")
+
+/** Turns tabs into spaces, which say how deep a line is, except in code, which must stay as it is. */
+private fun markTabs(lines: List<String>): List<String> {
+    if (lines.none { '\t' in it }) return lines
+    var fence: MatchResult? = null
+    return lines.map { line ->
+        val open = fence
+        if (open == null) {
+            line.replace("\t", "    ").also { fence = ANY_FENCE.find(it) }
+        } else {
+            val mark = open.groupValues[2]
+            val rest = line.trimStart(' ', '\t', '>').trimEnd()
+            if (rest.length >= mark.length && rest.all { it == mark[0] }) {
+                fence = null
+                line.replace("\t", "    ")
+            } else {
+                // Up to where the fence stands it is indentation, after that code.
+                val depth = open.groupValues[1].length
+                var i = 0
+                val indent = buildString { while (length < depth && i < line.length && line[i] in " \t>") append(if (line[i] == '\t') "    " else line[i]).also { i++ } }
+                indent + line.substring(i).replace('\t', CODE_TAB)
+            }
+        }
+    }
+}
 
 /** Blocks and marks inside each other deeper than this are shown as text. */
 private const val MAX_DEPTH = 8
@@ -52,7 +83,7 @@ private fun parseLines(lines: List<String>, depth: Int = 0): List<Block> {
                 val close = Regex("^ {0,3}" + Regex.escape(mark.take(1)) + "{" + mark.length + ",}\\s*$")
                 val end = (i + 1 until lines.size).firstOrNull { close.matches(lines[it]) }
                 val body = lines.subList(i + 1, end ?: lines.size).map { l -> l.drop(minOf(indent, l.length - l.trimStart().length)) }
-                out += Block.Code(info.trim().substringBefore(' ').lowercase(), body.joinToString("\n").trimEnd('\n'), end != null)
+                out += Block.Code(info.trim().substringBefore(' ').lowercase(), body.joinToString("\n").trimEnd('\n').replace(CODE_TAB, '\t'), end != null)
                 i = (end ?: lines.size) + 1
             }
             HEADING.matches(line) -> {
@@ -218,7 +249,7 @@ private val BREAK = Regex("^<br\\s*/?>", RegexOption.IGNORE_CASE)
  * Parses the text of a block. With [open], text that is still being written:
  * marks that aren't closed yet already apply, instead of showing as marks.
  */
-fun parseInline(text: String, open: Boolean = false): List<Inline> = InlineParser(text, open).parse(0, text.length)
+fun parseInline(text: String, open: Boolean = false): List<Inline> = InlineParser(text.replace(CODE_TAB, ' '), open).parse(0, text.length)
 
 private class InlineParser(private val s: String, private val open: Boolean) {
     private var depth = 0

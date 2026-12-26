@@ -4,6 +4,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 
 /**
@@ -24,5 +25,5 @@ private val DARK = listOf(0xFF338CED, 0xFFE76624, 0xFF00A888, 0xFFD28E05, 0xFFE2
 @Composable
 fun chartColors(): ChartColors {
     val c = MaterialTheme.colorScheme
-    return ChartColors(c.primary, if (c.surface.luminance() < 0.5f) DARK else LIGHT, c.outline)
+    return ChartColors(c.primary, if (c.surface.luminance() < 0.5f) DARK else LIGHT, lerp(c.surfaceContainerLow, c.onSurfaceVariant, 0.65f))
 }

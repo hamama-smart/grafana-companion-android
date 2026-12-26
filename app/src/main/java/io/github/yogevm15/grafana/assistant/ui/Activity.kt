@@ -27,10 +27,8 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -56,6 +54,8 @@ import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.assistant.engine.Step
 import io.github.yogevm15.grafana.assistant.engine.ToolStatus
+import io.github.yogevm15.grafana.assistant.engine.isJson
+import io.github.yogevm15.grafana.assistant.state.RetryNotice
 import io.github.yogevm15.grafana.assistant.ui.markdown.CopyButton
 import org.json.JSONArray
 import org.json.JSONException
@@ -66,9 +66,8 @@ import org.json.JSONObject
  * is doing now, or a count when it's done. It opens to the single steps.
  */
 @Composable
-fun ActivityRow(steps: List<Step>, live: Boolean, initiallyOpen: Boolean = false) {
-    var open by rememberSaveable { mutableStateOf(initiallyOpen) }
-    var details by remember { mutableStateOf<Step?>(null) }
+fun ActivityRow(steps: List<Step>, live: Boolean, retry: RetryNotice? = null, onDetails: (Int) -> Unit = {}) {
+    var open by rememberSaveable { mutableStateOf(false) }
     val failed = failedCount(steps)
     val tools = steps.filterIsInstance<Step.Tool>()
     val seconds = steps.filterIsInstance<Step.Thinking>().sumOf { it.durationMs } / 1000
@@ -76,6 +75,7 @@ fun ActivityRow(steps: List<Step>, live: Boolean, initiallyOpen: Boolean = false
     val current = steps.lastOrNull()
     val running = tools.lastOrNull { it.status == ToolStatus.Running }
     val title = when {
+        live && retry != null -> retryText(retry)
         live && running != null -> toolLabel(running)
         live && current is Step.Thinking -> stringResource(R.string.assistant_thinking)
         live -> stringResource(R.string.assistant_working)
@@ -84,6 +84,7 @@ fun ActivityRow(steps: List<Step>, live: Boolean, initiallyOpen: Boolean = false
         else -> pluralStringResource(R.plurals.assistant_steps, tools.size, tools.size)
     }
     val subtitle = when {
+        live && retry != null -> ""
         live && running != null -> toolHint(running)
         live -> ""
         failed > 0 && tools.size > 1 -> pluralStringResource(R.plurals.assistant_steps_failed, failed, failed)
@@ -118,19 +119,19 @@ fun ActivityRow(steps: List<Step>, live: Boolean, initiallyOpen: Boolean = false
             }
             AnimatedVisibility(open, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                 Column(Modifier.padding(bottom = 8.dp)) {
-                    steps.forEach { step ->
+                    steps.forEachIndexed { i, step ->
                         when (step) {
                             is Step.Thinking -> StepRow(
                                 { StepIcon(ToolStatus.Done, thinking = true) },
                                 stringResource(R.string.assistant_thought).takeIf { step.durationMs < 1000 }
                                     ?: stringResource(R.string.assistant_thought_seconds, step.durationMs / 1000),
                                 step.text, code = false, lines = 4,
-                            ) { details = step }
+                            ) { onDetails(i) }
                             is Step.Tool -> StepRow(
                                 { StepIcon(step.status) }, toolLabel(step),
                                 if (step.status == ToolStatus.Error) step.result?.lineSequence()?.firstOrNull().orEmpty() else toolHint(step),
                                 code = step.status != ToolStatus.Error && isCodeHint(step), lines = 2,
-                            ) { details = step }
+                            ) { onDetails(i) }
                             is Step.Text -> Unit
                         }
                     }
@@ -138,7 +139,6 @@ fun ActivityRow(steps: List<Step>, live: Boolean, initiallyOpen: Boolean = false
             }
         }
     }
-    details?.let { StepDetails(it) { details = null } }
 }
 
 @Composable
@@ -179,12 +179,6 @@ private fun StepIcon(status: ToolStatus, thinking: Boolean = false) {
 }
 
 /** The whole request and result of a tool call, or the whole thought. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun StepDetails(step: Step, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismiss) { StepDetailsContent(step) }
-}
-
 @Composable
 internal fun StepDetailsContent(step: Step) {
     val actions = LocalContentActions.current
@@ -240,6 +234,7 @@ private fun Pane(label: String, text: String, copy: (String) -> Unit) {
 
 private fun pretty(raw: String): String = try {
     when {
+        !isJson(raw) -> raw
         raw.trimStart().startsWith("{") -> JSONObject(raw).toString(2)
         raw.trimStart().startsWith("[") -> JSONArray(raw).toString(2)
         else -> raw

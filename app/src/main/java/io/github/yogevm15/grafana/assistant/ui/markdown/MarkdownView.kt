@@ -1,23 +1,17 @@
 package io.github.yogevm15.grafana.assistant.ui.markdown
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckBox
@@ -41,9 +35,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -80,6 +75,47 @@ fun Markdown(text: String, modifier: Modifier = Modifier) {
     val rtl = remember(text) { isRtl(text) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         blocks.forEach { MarkdownBlock(it, rtl) }
+    }
+}
+
+/**
+ * The whole answer as one text, to select any part of it: a selection can't
+ * keep the line breaks between separate texts. Links are only words here.
+ */
+@Composable
+fun SelectableAnswer(text: String) {
+    val type = MaterialTheme.typography
+    val code = SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 0.9.em)
+    val whole = remember(text, type) {
+        buildAnnotatedString {
+            fun inline(raw: String) = append(parseInline(raw, true), false, code, TextLinkStyles(SpanStyle())) {}
+            fun blocks(list: List<Block>, indent: String, tight: Boolean = false) {
+                list.forEachIndexed { i, b ->
+                    if (i > 0) append(if (tight) "\n$indent" else "\n\n$indent")
+                    when (b) {
+                        is Block.Heading -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, fontSize = type.titleMedium.fontSize)) { inline(b.text) }
+                        is Block.Paragraph -> inline(b.text)
+                        is Block.Code -> withStyle(code) { append(b.code) }
+                        is Block.Quote -> blocks(b.blocks, indent)
+                        is Block.Items -> b.items.forEachIndexed { n, item ->
+                            if (n > 0) append("\n$indent")
+                            append(if (item.checked != null) (if (item.checked) "☑ " else "☐ ") else if (b.ordered) "${b.start + n}. " else "• ")
+                            blocks(item.blocks, "$indent    ", tight = true)
+                        }
+                        is Block.Table -> (listOf(b.header) + b.rows).forEachIndexed { n, row ->
+                            if (n > 0) append("\n$indent")
+                            row.forEachIndexed { c, cell -> if (c > 0) append(" | "); inline(cell) }
+                        }
+                        Block.Rule -> append("———")
+                    }
+                }
+            }
+            blocks(parseMarkdown(text), "")
+        }
+    }
+    SelectionContainer {
+        // Every paragraph finds its own direction.
+        Text(whole, Modifier.fillMaxWidth(), style = type.bodyLarge.copy(textDirection = TextDirection.Content))
     }
 }
 
@@ -171,12 +207,16 @@ private fun AnnotatedString.Builder.append(
 
 @Composable
 private fun Quote(block: Block.Quote, open: Boolean, modifier: Modifier) {
-    Row(modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.width(4.dp).fillMaxHeight().clip(CircleShape).background(MaterialTheme.colorScheme.outlineVariant))
-        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) {
-            Column(Modifier.padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                block.blocks.forEachIndexed { i, b -> MarkdownBlock(b, open = open && i == block.blocks.lastIndex) }
-            }
+    val bar = MaterialTheme.colorScheme.outlineVariant
+    // Drawn, not laid out beside the text: a table can't say how tall it would be, which a bar of the same height needs.
+    val beside = Modifier.drawBehind {
+        val width = 4.dp.toPx()
+        val x = if (layoutDirection == LayoutDirection.Rtl) size.width - width else 0f
+        drawRoundRect(bar, Offset(x, 0f), Size(width, size.height), CornerRadius(width / 2))
+    }
+    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) {
+        Column(modifier.fillMaxWidth().then(beside).padding(start = 16.dp, top = 4.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            block.blocks.forEachIndexed { i, b -> MarkdownBlock(b, open = open && i == block.blocks.lastIndex) }
         }
     }
 }

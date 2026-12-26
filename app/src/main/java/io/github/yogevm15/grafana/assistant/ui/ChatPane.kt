@@ -30,6 +30,7 @@ import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,6 +72,12 @@ class FollowState(val list: LazyListState, follow: Boolean) {
         if (following && !list.isScrollInProgress) list.requestScrollToItem(end)
     }
 
+    /** The row with [key] became [grown] pixels taller by itself. What the user reads stays where it is. */
+    fun stay(key: String, grown: Int, end: Int) {
+        if (following) keepUp(end)
+        else if (list.layoutInfo.visibleItemsInfo.firstOrNull()?.key == key && list.firstVisibleItemScrollOffset > 0) list.dispatchRawDelta(grown.toFloat())
+    }
+
     fun jump(end: Int) {
         following = true
         list.requestScrollToItem(end)
@@ -108,6 +115,7 @@ fun Messages(
 ) {
     val scope = rememberCoroutineScope()
     val end = rows.items.size
+    var open by rememberOpenDetail()
     LaunchedEffect(scroll) { scroll.watch() }
     LaunchedEffect(rows, scroll) { scroll.keepUp(end) }
     Box(modifier) {
@@ -121,13 +129,13 @@ fun Messages(
             items(rows.items, { it.key }, { it::class }) { item ->
                 // New rows fade in; nothing slides while text streams.
                 Box(Modifier.widthIn(max = MAX_WIDTH).fillMaxWidth().animateItem(placementSpec = null, fadeOutSpec = null)) {
-                    Row(item, state, actions)
+                    Row(item, state, actions, { what, i -> open = OpenDetail(item.key, what, i) }) { grown -> scope.launch { scroll.stay(item.key, grown, end) } }
                 }
             }
             item("end") { Spacer(Modifier.size(1.dp)) }
         }
         // The keyboard or a longer composer makes the list shorter.
-        val height = scroll.list.layoutInfo.viewportSize.height
+        val height by remember(scroll) { derivedStateOf { scroll.list.layoutInfo.viewportSize.height } }
         LaunchedEffect(height) { scroll.keepUp(end) }
         AnimatedVisibility(
             !scroll.following && scroll.list.canScrollForward,
@@ -142,21 +150,22 @@ fun Messages(
             ) { Icon(Icons.Outlined.ArrowDownward, stringResource(R.string.assistant_to_latest)) }
         }
     }
+    open?.let { DetailWindow(it, rows.items, state::modelLabel, actions.signIn) { open = null } }
 }
 
 @Composable
-private fun Row(item: ChatItem, state: ChatState, actions: MessageActions) {
+private fun Row(item: ChatItem, state: ChatState, actions: MessageActions, open: (Detail, Int) -> Unit, onLoaded: (Int) -> Unit) {
     when (item) {
-        is ChatItem.User -> UserMessage(item.exchange, item.showContext, item.last && !state.blocked, actions)
-        is ChatItem.Activity -> ActivityRow(item.steps, item.live)
+        is ChatItem.User -> UserMessage(item.exchange, item.showContext, item.last && state.canAsk, actions)
+        is ChatItem.Activity -> ActivityRow(item.steps, item.live, state.retry) { open(Detail.Step, it) }
         is ChatItem.Text -> MarkdownRow(item)
-        is ChatItem.Chart -> io.github.yogevm15.grafana.assistant.ui.chart.ChartCard(item.spec)
+        is ChatItem.Chart -> io.github.yogevm15.grafana.assistant.ui.chart.ChartCard(item.spec, Modifier, { open(Detail.Chart, 0) }, actions.signIn, onLoaded)
         is ChatItem.Link -> LinkCard(item.link)
         is ChatItem.Image -> ToolImage(item.dataUrl)
         is ChatItem.Waiting -> WaitingRow(state.retry)
         is ChatItem.Outcome -> OutcomeCard(item.exchange, item.last, state.busy, state.blocked, state.config?.isAdmin == true, actions)
-        is ChatItem.Footer -> AnswerFooter(item.exchange, item.last, state.busy, state.blocked, state.modelLabel(item.exchange.model), actions)
-        is ChatItem.Summary -> SummaryDivider(item.summary)
+        is ChatItem.Footer -> AnswerFooter(item.exchange, item.last, state.busy, state.blocked, state.modelLabel(item.exchange.model), actions) { open(it, 0) }
+        is ChatItem.Summary -> SummaryDivider { open(Detail.Summary, 0) }
     }
 }
 

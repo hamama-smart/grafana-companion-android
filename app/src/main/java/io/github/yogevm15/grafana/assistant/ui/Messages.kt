@@ -41,13 +41,11 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -82,7 +80,6 @@ import io.github.yogevm15.grafana.assistant.engine.StepLink
 import io.github.yogevm15.grafana.assistant.engine.Usage
 import io.github.yogevm15.grafana.assistant.state.RetryNotice
 import io.github.yogevm15.grafana.assistant.ui.markdown.CopyButton
-import io.github.yogevm15.grafana.assistant.ui.markdown.Markdown
 import io.github.yogevm15.grafana.assistant.ui.markdown.isRtl
 import kotlinx.coroutines.delay
 import java.text.NumberFormat
@@ -168,11 +165,11 @@ fun contextLabel(dashboard: String, panelTitle: String?, panelId: String?): Stri
 
 /** The assistant is waiting for the model, or for the provider to have time. */
 @Composable
-fun WaitingRow(retry: RetryNotice?) {
+fun WaitingRow(retry: RetryNotice?, text: String = stringResource(R.string.assistant_thinking)) {
     Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         CircularProgressIndicator(Modifier.size(20.dp).padding(1.dp), strokeWidth = 2.dp)
         Text(
-            if (retry == null) stringResource(R.string.assistant_thinking) else retryText(retry),
+            if (retry == null) text else retryText(retry),
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -190,7 +187,7 @@ fun retryText(retry: RetryNotice): String {
     }
     val seconds = ((left + 999) / 1000).coerceAtLeast(1)
     return stringResource(
-        when (retry.status) {
+        if (retry.ownAnswers) R.string.assistant_retry_own else when (retry.status) {
             0 -> R.string.assistant_retry_offline
             429 -> R.string.assistant_retry_busy
             else -> R.string.assistant_retry_down
@@ -210,7 +207,10 @@ fun failureText(f: Failure): String = when (f.kind) {
     FailureKind.SessionEnded -> stringResource(R.string.assistant_error_session)
     FailureKind.Empty -> stringResource(R.string.assistant_error_empty)
     FailureKind.RateLimited -> stringResource(R.string.assistant_error_rate_limited)
-    FailureKind.UsageLimit, FailureKind.UnknownCost, FailureKind.Provider -> f.message.ifEmpty { stringResource(R.string.assistant_error_unknown) }
+    FailureKind.UsageLimit -> stringResource(R.string.assistant_error_usage_limit)
+    FailureKind.UnknownCost -> stringResource(R.string.assistant_error_unknown_cost)
+    FailureKind.OwnAnswers -> stringResource(R.string.assistant_error_own_answers)
+    FailureKind.Provider -> f.message.ifEmpty { stringResource(R.string.assistant_error_unknown) }
 }
 
 /** How an answer ended when it isn't simply finished, and what to do about it. */
@@ -261,17 +261,15 @@ fun OutcomeCard(e: Exchange, last: Boolean, busy: Boolean, blocked: Boolean, isA
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun AnswerFooter(e: Exchange, last: Boolean, busy: Boolean, blocked: Boolean, modelLabel: String?, actions: MessageActions) {
+fun AnswerFooter(e: Exchange, last: Boolean, busy: Boolean, blocked: Boolean, modelLabel: String?, actions: MessageActions, onOpen: (Detail) -> Unit = {}) {
     val content = LocalContentActions.current
     var menu by remember { mutableStateOf(false) }
-    var select by rememberSaveable { mutableStateOf(false) }
-    var usage by rememberSaveable { mutableStateOf(false) }
     val tint = MaterialTheme.colorScheme.onSurfaceVariant
     Column {
         // The icons, not their touch targets, line up with the text above.
-        Row(Modifier.offset(x = (-14).dp), verticalAlignment = Alignment.CenterVertically) {
+        FlowRow(Modifier.offset(x = (-14).dp), itemVerticalAlignment = Alignment.CenterVertically) {
             if (e.answer.isNotEmpty()) {
                 CopyButton(stringResource(R.string.assistant_copy_answer)) { content.copy(e.answer) }
                 IconButton({ actions.share(e.answer) }) { Icon(Icons.Outlined.Share, stringResource(R.string.assistant_share), Modifier.size(20.dp), tint) }
@@ -282,11 +280,12 @@ fun AnswerFooter(e: Exchange, last: Boolean, busy: Boolean, blocked: Boolean, mo
             Box {
                 IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.assistant_more), Modifier.size(20.dp), tint) }
                 DropdownMenu(menu, { menu = false }) {
-                    if (e.answer.isNotEmpty()) MenuItem(R.string.assistant_select_text, Icons.Outlined.SelectAll) { menu = false; select = true }
-                    if (e.usage != null) MenuItem(R.string.assistant_usage, Icons.Outlined.Toll) { menu = false; usage = true }
+                    if (e.answer.isNotEmpty()) MenuItem(R.string.assistant_select_text, Icons.Outlined.SelectAll) { menu = false; onOpen(Detail.Text) }
+                    if (e.usage != null) MenuItem(R.string.assistant_usage, Icons.Outlined.Toll) { menu = false; onOpen(Detail.Usage) }
                 }
             }
-            if (last && e.versions.size > 1) {
+            // Moves to a line of its own when it doesn't fit.
+            if (last && e.versions.size > 1) Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton({ actions.showVersion(e.version - 1) }, enabled = !busy && e.version > 0) {
                     Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, stringResource(R.string.assistant_previous_answer))
                 }
@@ -304,12 +303,6 @@ fun AnswerFooter(e: Exchange, last: Boolean, busy: Boolean, blocked: Boolean, mo
             Text(it, style = MaterialTheme.typography.labelMedium, color = tint)
         }
     }
-    if (select) ModalBottomSheet({ select = false }) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp).navigationBarsPadding()) {
-            Markdown(e.answer)
-        }
-    }
-    if (usage) ModalBottomSheet({ usage = false }) { UsageDetails(e.usage ?: Usage(), modelLabel) }
 }
 
 private fun number(n: Long): String = NumberFormat.getIntegerInstance().format(n)
@@ -321,16 +314,19 @@ fun costText(cost: Double, exact: Boolean = false): String =
 private fun usageLine(u: Usage?, modelLabel: String?): String? {
     if (u == null) return null
     val tokens = u.promptTokens + u.completionTokens
-    return listOfNotNull(
-        modelLabel,
+    return inOneLine(listOfNotNull(
+        modelLabel?.let(::isolated),
         if (tokens > 0) stringResource(R.string.assistant_tokens, number(tokens)) else null,
         u.cost?.let { costText(it) },
-    ).joinToString(" · ") { "\u2068$it\u2069" }.ifEmpty { null }
+    )).ifEmpty { null }
 }
 
 @Composable
 internal fun UsageDetails(u: Usage, modelLabel: String?) {
-    Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp).navigationBarsPadding(), Arrangement.spacedBy(4.dp)) {
+    Column(
+        Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp).navigationBarsPadding(),
+        Arrangement.spacedBy(4.dp),
+    ) {
         SheetTitle(stringResource(R.string.assistant_usage))
         if (modelLabel != null) DetailRow(stringResource(R.string.assistant_model), modelLabel)
         DetailRow(stringResource(R.string.assistant_usage_input), number(u.promptTokens))
@@ -356,7 +352,8 @@ internal fun UsageDetails(u: Usage, modelLabel: String?) {
 internal fun DetailRow(label: String, value: String, modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth().heightIn(min = 36.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-        Text(value, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End)
+        // A long value, such as a model's name, leaves the label its half.
+        Text(value, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End)
     }
 }
 
@@ -415,22 +412,14 @@ fun ToolImage(dataUrl: String) {
     Image(image, stringResource(R.string.assistant_rendered_panel), Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large), contentScale = ContentScale.FillWidth)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SummaryDivider(summary: String) {
-    var open by rememberSaveable { mutableStateOf(false) }
+fun SummaryDivider(onOpen: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         HorizontalDivider(Modifier.weight(1f))
-        TextButton({ open = true }, Modifier.weight(3f, fill = false)) {
+        TextButton(onOpen, Modifier.weight(3f, fill = false)) {
             Icon(Icons.Outlined.AutoAwesome, null, Modifier.padding(end = 8.dp).size(16.dp))
             Text(stringResource(R.string.assistant_summarized), textAlign = TextAlign.Center)
         }
         HorizontalDivider(Modifier.weight(1f))
-    }
-    if (open) ModalBottomSheet({ open = false }) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp).navigationBarsPadding(), Arrangement.spacedBy(12.dp)) {
-            SheetTitle(stringResource(R.string.assistant_summary))
-            Markdown(summary)
-        }
     }
 }

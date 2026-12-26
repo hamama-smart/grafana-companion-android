@@ -6,13 +6,13 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -41,7 +41,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +62,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -71,6 +76,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -84,6 +90,7 @@ import io.github.yogevm15.grafana.assistant.engine.Series
 import io.github.yogevm15.grafana.assistant.engine.ValueFormat
 import io.github.yogevm15.grafana.assistant.ui.LocalContentActions
 import io.github.yogevm15.grafana.assistant.ui.markdown.TableLayout
+import io.github.yogevm15.grafana.data.UnauthorizedException
 import kotlinx.coroutines.CancellationException
 import java.time.ZoneId
 import kotlin.math.abs
@@ -91,15 +98,16 @@ import kotlin.math.abs
 private sealed interface Load {
     data object Running : Load
     data class Done(val data: ChartData) : Load
+    data object SignedOut : Load
     /** [message] is the data source's; null when Grafana couldn't be reached. */
     data class Failed(val message: String?) : Load
 }
 
-/** A chart inside an answer. */
+private class Loader(val load: Load, val again: () -> Unit)
+
 @Composable
-fun ChartCard(spec: ChartSpec, modifier: Modifier = Modifier) {
+private fun rememberChart(spec: ChartSpec): Loader {
     val actions = LocalContentActions.current
-    val zone = actions.zone()
     var attempt by remember { mutableIntStateOf(0) }
     val load by produceState<Load>(Load.Running, spec, attempt) {
         value = Load.Running
@@ -107,50 +115,93 @@ fun ChartCard(spec: ChartSpec, modifier: Modifier = Modifier) {
             Load.Done(actions.chartData(spec, attempt > 0))
         } catch (e: CancellationException) {
             throw e
+        } catch (_: UnauthorizedException) {
+            Load.SignedOut
         } catch (e: Exception) {
             Load.Failed((e as? QueryFailedException)?.message)
         }
     }
-    var large by rememberSaveable { mutableStateOf(false) }
+    return Loader(load) { attempt++ }
+}
+
+/** Why there is no chart, and what to do about it. */
+@Composable
+private fun NotLoaded(chart: Loader, signIn: () -> Unit) {
+    val signedOut = chart.load == Load.SignedOut
+    Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
+        Text(
+            if (signedOut) stringResource(R.string.assistant_error_session)
+            else (chart.load as? Load.Failed)?.message ?: stringResource(R.string.assistant_error_offline),
+            style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content), textAlign = TextAlign.Center,
+        )
+        FilledTonalButton(if (signedOut) signIn else chart.again) {
+            if (!signedOut) Icon(Icons.Outlined.Refresh, null, Modifier.padding(end = 8.dp).size(18.dp))
+            Text(stringResource(if (signedOut) R.string.assistant_sign_in else R.string.assistant_try_again))
+        }
+    }
+}
+
+/**
+ * A chart inside an answer. [onLoaded] gets how much taller the card became
+ * with its data, so the list can stay in place.
+ */
+@Composable
+fun ChartCard(spec: ChartSpec, modifier: Modifier = Modifier, onEnlarge: () -> Unit = {}, onSignIn: () -> Unit = {}, onLoaded: (Int) -> Unit = {}) {
+    val actions = LocalContentActions.current
+    val zone = actions.zone()
+    val chart = rememberChart(spec)
+    var waiting by remember(spec) { mutableIntStateOf(0) }
+    val density = LocalDensity.current
     Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column {
             Header(spec, zone) {
                 IconButton({ actions.exploreChart(spec) }) {
                     Icon(Icons.Outlined.Explore, stringResource(R.string.assistant_open_explore), Modifier.size(20.dp))
                 }
-                if (load is Load.Done) IconButton({ large = true }) {
+                if (chart.load is Load.Done) IconButton(onEnlarge) {
                     Icon(Icons.Outlined.OpenInFull, stringResource(R.string.assistant_chart_enlarge), Modifier.size(20.dp))
                 }
             }
-            Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
-                when (val l = load) {
-                    Load.Running -> Box(Modifier.fillMaxWidth().height(200.dp), Alignment.Center) { CircularProgressIndicator() }
-                    is Load.Failed -> Column(
-                        Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                        Arrangement.spacedBy(12.dp),
-                        Alignment.CenterHorizontally,
-                    ) {
-                        Text(l.message ?: stringResource(R.string.assistant_error_offline), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
-                        FilledTonalButton({ attempt++ }) {
-                            Icon(Icons.Outlined.Refresh, null, Modifier.padding(end = 8.dp).size(18.dp))
-                            Text(stringResource(R.string.assistant_try_again))
-                        }
+            Column(
+                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp).onSizeChanged { size ->
+                    if (chart.load == Load.Running) waiting = size.height
+                    if (chart.load is Load.Done) {
+                        actions.chartHeights[spec] = with(density) { size.height.toDp() }
+                        if (waiting > 0) onLoaded(size.height - waiting)
+                        waiting = 0
                     }
+                },
+            ) {
+                when (val l = chart.load) {
+                    // As tall as it was the last time it was on screen.
+                    Load.Running -> Box(Modifier.fillMaxWidth().height(actions.chartHeights[spec] ?: 200.dp), Alignment.Center) { CircularProgressIndicator() }
                     is Load.Done -> ChartBody(spec, l.data, zone, Modifier.fillMaxWidth().height(200.dp), LIMIT)
+                    else -> NotLoaded(chart, onSignIn)
                 }
             }
         }
     }
-    val data = (load as? Load.Done)?.data
-    if (large && data != null) {
-        Dialog({ large = false }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-                Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState())) {
+}
+
+/** A chart on the whole screen. */
+@Composable
+fun ChartDialog(spec: ChartSpec, onSignIn: () -> Unit, onDismiss: () -> Unit) {
+    val zone = LocalContentActions.current.zone()
+    val chart = rememberChart(spec)
+    Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+            BoxWithConstraints(Modifier.safeDrawingPadding()) {
+                val height = minOf(maxWidth / 1.3f, maxHeight * 0.65f, 480.dp)
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     Header(spec, zone) {
-                        IconButton({ large = false }) { Icon(Icons.Outlined.Close, stringResource(R.string.assistant_close)) }
+                        IconButton(onDismiss) { Icon(Icons.Outlined.Close, stringResource(R.string.assistant_close)) }
                     }
                     Column(Modifier.padding(16.dp)) {
-                        ChartBody(spec, data, zone, Modifier.fillMaxWidth().aspectRatio(1.3f).heightIn(max = 480.dp), Int.MAX_VALUE)
+                        when (val l = chart.load) {
+                            Load.Running -> Box(Modifier.fillMaxWidth().height(height), Alignment.Center) { CircularProgressIndicator() }
+                            is Load.Done -> ChartBody(spec, l.data, zone, Modifier.fillMaxWidth().height(height), Int.MAX_VALUE)
+                            else -> NotLoaded(chart, onSignIn)
+                        }
                     }
                 }
             }
@@ -180,53 +231,80 @@ private fun Header(spec: ChartSpec, zone: ZoneId, buttons: @Composable () -> Uni
 /** Rows of a legend, bars or table shown before "Show all". */
 private const val LIMIT = 8
 
+/** More rows than this don't fit on a screen in any useful way. */
+private const val MAX_ROWS = 200
+
+/** More lines than this can't be told apart, and take long to draw. */
+private const val MAX_LINES = 50
+
 @Composable
 private fun ColumnScope.ChartBody(spec: ChartSpec, data: ChartData, zone: ZoneId, plot: Modifier, limit: Int) {
     val series = data.series
     val unit = spec.unit ?: series.firstNotNullOfOrNull { it.unit }
     val format = remember(unit, spec.decimals) { ValueFormat(unit, spec.decimals) }
     val overTime = series.any { it.times.size > 1 && it.times[0] > 1_000_000_000L }
+    val noNumbers = series.none { it.finite.isNotEmpty() }
     when {
+        data.table == null || (noNumbers && spec.type != ChartType.Table && data.table?.columns?.any { it.kind == FieldKind.Text } != true) -> NoData()
         spec.type == ChartType.Table && overTime && series.size > 1 -> SeriesTable(series, format, limit)
-        spec.type == ChartType.Table || series.none { it.finite.isNotEmpty() } -> DataTable(data, spec, zone, limit)
-        spec.type == ChartType.Stat || spec.type == ChartType.Gauge -> Stats(spec, series, format, unit)
+        spec.type == ChartType.Table || noNumbers -> DataTable(data, spec, zone, limit)
+        spec.type == ChartType.Stat || spec.type == ChartType.Gauge -> Stats(spec, series, format, unit, limit)
         spec.type == ChartType.PieChart && series.size > 1 -> Pie(spec, series, format)
-        spec.type == ChartType.TimeSeries && overTime -> TimeSeries(spec, series, format, unit, zone, plot, limit)
+        (spec.type == ChartType.TimeSeries || spec.type == ChartType.BarChart) && overTime -> TimeSeries(spec, series, format, unit, zone, plot, limit)
         else -> Bars(series, format, limit)
     }
 }
+
+@Composable
+private fun NoData() = Text(
+    stringResource(R.string.assistant_chart_no_data), Modifier.fillMaxWidth().padding(vertical = 24.dp),
+    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+)
 
 @Composable
 private fun ColumnScope.TimeSeries(
     spec: ChartSpec, series: List<Series>, format: ValueFormat, unit: String?, zone: ZoneId, plot: Modifier, limit: Int,
 ) {
     val palette = chartColors()
-    val colors = remember(series, palette) { series.indices.map { palette.of(it, series.size) } }
+    val lines = remember(series) { series.take(MAX_LINES) }
+    // What the legend says is about the chart's time range.
+    val inside = remember(lines, spec) { lines.map { it.within(spec.from, spec.to) } }
+    if (inside.none { it.finite.isNotEmpty() }) return NoData()
+    val colors = remember(lines, palette) { lines.indices.map { palette.of(it, lines.size) } }
     var hidden by remember(series) { mutableStateOf(emptySet<Int>()) }
-    var picked by remember(series) { mutableStateOf<Long?>(null) }
-    val description = describe(spec, series, format)
+    val picked = remember(series) { mutableStateOf<Long?>(null) }
+    val description = describe(spec, inside, series.size, format)
     TimeSeriesChart(
-        series, colors, hidden, spec.from, spec.to, format, unit, spec.stacked, zone, picked, { picked = it },
-        plot.semantics { contentDescription = description },
+        lines, colors, hidden, spec.from, spec.to, unit, spec.decimals, spec.stacked, spec.type == ChartType.BarChart, zone,
+        { picked.value }, { picked.value = it }, plot.semantics { contentDescription = description },
     )
     Spacer(Modifier.height(12.dp))
-    val span = spec.to - spec.from
+    Legend(spec, inside, series.size, format, zone, colors, picked, hidden, limit) { i, on ->
+        hidden = if (on) hidden - i else (hidden + i).takeIf { it.size < lines.size } ?: emptySet()
+    }
+}
+
+/** The series with their values: the latest, or those under the crosshair. */
+@Composable
+private fun ColumnScope.Legend(
+    spec: ChartSpec, series: List<Series>, total: Int, format: ValueFormat, zone: ZoneId, colors: List<Color>,
+    picked: State<Long?>, hidden: Set<Int>, limit: Int, onToggle: (Int, Boolean) -> Unit,
+) {
+    val at = picked.value
     Text(
-        picked?.let { fullTime(it, span, zone) } ?: stringResource(R.string.assistant_chart_latest),
+        at?.let { fullTime(it, spec.to - spec.from, zone) } ?: stringResource(R.string.assistant_chart_latest),
         Modifier.align(Alignment.End),
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    Limited(series.size, limit) { count ->
+    Limited(total, limit, MAX_LINES) { count ->
         for (i in 0 until count) {
             val s = series[i]
-            val v = picked?.let { s.values.getOrNull(nearestIndex(s.times, it)) } ?: if (picked == null) s.last else null
+            val v = if (at == null) s.last else s.values.getOrNull(nearestIndex(s.times, at))
             LegendRow(
                 s.name, v?.let(format::format) ?: "–", colors[i],
                 on = i !in hidden,
-                onToggle = if (series.size == 1) null else { on ->
-                    hidden = if (on) hidden - i else (hidden + i).takeIf { it.size < series.size } ?: emptySet()
-                },
+                onToggle = if (series.size == 1) null else { on -> onToggle(i, on) },
             )
         }
     }
@@ -247,19 +325,25 @@ private fun LegendRow(name: String, value: String, color: Color, on: Boolean, on
     }
 }
 
-/** Shows some of [size] rows and a button for the rest. */
+/** Shows some of [size] rows and a button for the rest, at most [max] in all. */
 @Composable
-private fun ColumnScope.Limited(size: Int, limit: Int, rows: @Composable (Int) -> Unit) {
+private fun ColumnScope.Limited(size: Int, limit: Int, max: Int = MAX_ROWS, rows: @Composable (Int) -> Unit) {
     var all by rememberSaveable { mutableStateOf(false) }
+    val most = minOf(size, max)
     // One hidden row isn't worth a button.
-    val cut = !all && size > limit + 1
-    rows(if (cut) limit else size)
-    if (cut) TextButton({ all = true }, Modifier.align(Alignment.CenterHorizontally)) { Text(stringResource(R.string.assistant_show_all, size)) }
+    val cut = !all && most - 1 > limit
+    rows(if (cut) limit else most)
+    if (cut) TextButton({ all = true }, Modifier.align(Alignment.CenterHorizontally)) {
+        Text(if (most == size) stringResource(R.string.assistant_show_all, size) else stringResource(R.string.assistant_show_some, most, size))
+    } else if (most < size) Text(
+        stringResource(R.string.assistant_showing_some, most, size), Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable
-private fun describe(spec: ChartSpec, series: List<Series>, format: ValueFormat): String {
-    val count = pluralStringResource(R.plurals.assistant_chart_series, series.size, series.size)
+private fun describe(spec: ChartSpec, series: List<Series>, total: Int, format: ValueFormat): String {
+    val count = pluralStringResource(R.plurals.assistant_chart_series, total, total)
     val each = series.take(5).filter { it.finite.isNotEmpty() }.map { s ->
         val v = s.finite
         stringResource(R.string.assistant_chart_series_summary, s.name, format.format(v.last()), format.format(v.min()), format.format(v.max()))
@@ -297,9 +381,9 @@ private fun ColumnScope.Bars(series: List<Series>, format: ValueFormat, limit: I
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Stats(spec: ChartSpec, series: List<Series>, format: ValueFormat, unit: String?) {
-    FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(24.dp), Arrangement.spacedBy(16.dp)) {
-        series.take(12).forEach { s ->
+private fun ColumnScope.Stats(spec: ChartSpec, series: List<Series>, format: ValueFormat, unit: String?, limit: Int) = Limited(series.size, limit) { count ->
+    FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(24.dp), Arrangement.spacedBy(16.dp)) {
+        series.take(count).forEach { s ->
             val share = when (unit) {
                 "percent" -> s.last?.div(100)
                 "percentunit" -> s.last
@@ -310,10 +394,16 @@ private fun Stats(spec: ChartSpec, series: List<Series>, format: ValueFormat, un
                 if (series.size > 1) {
                     Text(s.name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Row {
-                    Text(number, Modifier.alignByBaseline(), style = if (series.size > 1) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.displayMedium)
-                    if (suffix.isNotEmpty()) {
-                        Text(suffix, Modifier.alignByBaseline().padding(start = 4.dp), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // A number comes before its unit in every language.
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Row {
+                        Text(
+                            number, Modifier.alignByBaseline(),
+                            style = (if (series.size > 1) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.displayMedium).copy(textDirection = TextDirection.Ltr),
+                        )
+                        if (suffix.isNotEmpty()) {
+                            Text(suffix, Modifier.alignByBaseline().padding(start = 4.dp), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
                 if (share != null) {
@@ -352,20 +442,24 @@ private fun ColumnScope.Pie(spec: ChartSpec, series: List<Series>, format: Value
     val palette = chartColors()
     val other = stringResource(R.string.assistant_chart_other)
     val slices = remember(series, other) {
-        val sorted = series.map { it.name to (it.last ?: 0.0).coerceAtLeast(0.0) }.filter { it.second > 0 }.sortedByDescending { it.second }
+        val all = series.map { it.name to (it.last ?: 0.0).coerceAtLeast(0.0) }.sortedByDescending { it.second }
+        // Slices of nothing are left out, unless there is nothing else.
+        val sorted = all.filter { it.second > 0 }.ifEmpty { all }
         // More slices than colors: the smallest are one slice.
         if (sorted.size <= palette.size) sorted else sorted.take(palette.size - 1) + (other to sorted.drop(palette.size - 1).sumOf { it.second })
     }
     val total = slices.sumOf { it.second }.takeIf { it > 0 } ?: 1.0
     fun color(i: Int) = if (slices[i].first == other && i == slices.lastIndex) palette.other else palette.of(i, maxOf(2, slices.size))
     val percent = remember { ValueFormat("percentunit") }
-    val description = describe(spec, series, format)
+    val description = describe(spec, series, series.size, format)
+    val none = MaterialTheme.colorScheme.surfaceContainerHighest
     val sweep = remember { Animatable(0f) }
     LaunchedEffect(Unit) { sweep.animateTo(1f, tween(600)) }
     Canvas(Modifier.padding(vertical = 8.dp).size(168.dp).align(Alignment.CenterHorizontally).semantics { contentDescription = description }) {
         val width = 28.dp.toPx()
         val inset = width / 2
         var start = -90f
+        if (slices.all { it.second == 0.0 }) return@Canvas drawCircle(none, (size.width - width) / 2, style = Stroke(width))
         slices.forEachIndexed { i, (_, v) ->
             val angle = (v / total * 360).toFloat()
             val gap = if (slices.size > 1) minOf(1.6f, angle / 3) else 0f
@@ -403,22 +497,23 @@ private fun Cell(text: String, header: Boolean, number: Boolean) = Text(
     text,
     style = MaterialTheme.typography.bodyMedium.copy(
         fontWeight = if (header) FontWeight.SemiBold else FontWeight.Normal,
-        textAlign = if (number) TextAlign.End else TextAlign.Start,
+        // The side is the table's, the order of the characters is the text's: "-3 GiB" stays that in Hebrew.
+        textAlign = if (number == (LocalLayoutDirection.current == LayoutDirection.Rtl)) TextAlign.Left else TextAlign.Right,
+        textDirection = if (number && !header) TextDirection.Ltr else TextDirection.Content,
         fontFeatureSettings = if (number) "tnum" else null,
     ),
 )
 
 @Composable
 private fun ColumnScope.DataTable(data: ChartData, spec: ChartSpec, zone: ZoneId, limit: Int) {
-    val table = data.table ?: return
+    val table = data.table ?: return NoData()
     val formats = remember(table, spec) { table.columns.map { ValueFormat(it.unit ?: spec.unit, spec.decimals) } }
     // Newest first, so the rows shown are the ones that matter.
     val reversed = remember(table) {
         table.columns.firstOrNull { it.kind == FieldKind.Time }?.values?.filterIsInstance<Long>()?.let { it.size > 1 && it.last() > it.first() } == true
     }
     Limited(table.rows, limit) { count ->
-        val rows = count.coerceAtMost(200)
-        TableLayout(rows + 1, table.columns.size, Modifier.padding(top = 8.dp)) { r, c ->
+        TableLayout(count + 1, table.columns.size, Modifier.padding(top = 8.dp)) { r, c ->
             val f = table.columns[c]
             val number = f.kind == FieldKind.Number
             Cell(

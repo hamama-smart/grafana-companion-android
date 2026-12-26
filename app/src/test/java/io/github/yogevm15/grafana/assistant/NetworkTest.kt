@@ -40,6 +40,15 @@ class BackendTest {
     }
 
     @Test
+    fun `the configuration wins over an older list of models`() {
+        val fresh = AssistantConfig(true, listOf(ModelOption("a", "A new", contextLength = 1000, recommended = true)), "a", emptyList(), "", emptyList(), false)
+        val list = ModelCatalog(listOf(ModelOption("a", "A old", contextLength = 500, recommended = true), ModelOption("b", "B", recommended = true)))
+        val models = fresh.with(list).models
+        assertEquals(listOf("A new" to true, "B" to false), models.map { it.label to it.recommended })
+        assertEquals(1000, models[0].contextLength)
+    }
+
+    @Test
     fun `streams an answer`() = runBlocking {
         grafana.replies += Reply.text("Hello there, this is a longer text", "hm")
         val seen = mutableListOf<AssistantTurn>()
@@ -188,6 +197,33 @@ class UserStorageTest {
         assertEquals("u1", info.userUid)
         assertEquals("UTC", info.zone.id)
         assertEquals(listOf("prom"), info.datasources.map { it.uid })
+    }
+
+    @Test
+    fun `the time zone may be the organization's`() = runBlocking {
+        val g = FakeGrafana()
+        suspend fun zone() = GrafanaInfo.load(g.session()).zone.id
+        g.bootTimezone = "Asia/Tokyo"
+        assertEquals("UTC", zone())
+        g.timezone = ""
+        assertEquals("Asia/Tokyo", zone())
+        g.bootTimezone = "browser"
+        assertEquals(java.time.ZoneId.systemDefault().id, zone())
+        g.bootTimezone = null
+        assertEquals(java.time.ZoneId.systemDefault().id, zone())
+        g.timezone = "browser"
+        g.bootTimezone = "Asia/Tokyo"
+        assertEquals(java.time.ZoneId.systemDefault().id, zone())
+        g.close()
+    }
+
+    @Test
+    fun `an answer that isn't the record is not an empty one`() {
+        val g = FakeGrafana()
+        g.storageAnswer = { MockResponse().setBody("<html>Sign in</html>") }
+        val info = runBlocking { GrafanaInfo.load(g.session()) }
+        org.junit.Assert.assertThrows(org.json.JSONException::class.java) { runBlocking { UserStorage({ g.session() }).read(info) } }
+        g.close()
     }
 
     @Test

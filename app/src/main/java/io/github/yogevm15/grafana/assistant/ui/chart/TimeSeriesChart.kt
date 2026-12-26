@@ -18,6 +18,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -34,27 +35,28 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.assistant.engine.Series
-import io.github.yogevm15.grafana.assistant.engine.ValueFormat
 import java.time.ZoneId
 import kotlin.math.abs
 
 /**
- * Lines over time. Dragging sideways moves a crosshair that snaps to the
+ * Lines or bars over time. Dragging sideways moves a crosshair that snaps to the
  * nearest point in time; [onPick] tells which, and the legend shows the values.
  */
 @Composable
 fun TimeSeriesChart(
-    series: List<Series>,
+    all: List<Series>,
     colors: List<androidx.compose.ui.graphics.Color>,
     /** Series the user hid in the legend. */
     hidden: Set<Int>,
     from: Long,
     to: Long,
-    format: ValueFormat,
     unit: String?,
+    decimals: Int?,
     stacked: Boolean,
+    bars: Boolean,
     zone: ZoneId,
-    picked: Long?,
+    /** Only read while drawing, so moving the crosshair doesn't build the chart again. */
+    picked: () -> Long?,
     onPick: (Long?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -62,13 +64,21 @@ fun TimeSeriesChart(
     val measurer = rememberTextMeasurer()
     val label = MaterialTheme.typography.labelMedium.copy(color = scheme.onSurfaceVariant, textDirection = TextDirection.Ltr)
     val haptics = LocalHapticFeedback.current
+    // A data source may answer with more than was asked for. The next point on each side is kept for the line that leads to it.
+    val series = remember(all, from, to, bars) { all.map { it.within(from, to, if (bars) 0 else 1) } }
     val shown = remember(series, hidden) { series.indices.filter { it !in hidden } }
     val lines = remember(series, shown, stacked) { if (stacked) stack(shown.map { series[it] }) else shown.map { series[it].values } }
     val times = remember(series, shown) { shown.flatMapTo(sortedSetOf()) { series[it].times.asIterable() }.filter { it in from..to }.toLongArray() }
-    val axis = remember(lines, unit, stacked) {
-        val all = lines.flatMap { l -> l.filter { it.isFinite() } }
-        valueAxis(all.minOrNull()?.let { if (stacked) minOf(0.0, it) else it } ?: 0.0, all.maxOrNull() ?: 1.0, unit)
+    val axis = remember(lines, unit, stacked, bars) {
+        val values = lines.flatMapIndexed { n, l -> l.filterIndexed { i, v -> v.isFinite() && series[shown[n]].times[i] in from..to } }
+        val low = values.minOrNull() ?: 0.0
+        val high = values.maxOrNull() ?: 1.0
+        valueAxis(if (stacked || bars) minOf(0.0, low) else low, if (bars) maxOf(0.0, high) else high, unit)
     }
+    // Half a bar more on each side, so the first and last one fit.
+    val bucket = remember(series) { if (bars) bucketOf(series, to - from) else 0L }
+    val start = from - bucket / 2
+    val span = (to - from + bucket).coerceAtLeast(1)
     val reveal = remember { Animatable(0f) }
     LaunchedEffect(Unit) { reveal.animateTo(1f, tween(600, easing = FastOutSlowInEasing)) }
     val currentTimes by rememberUpdatedState(times)
@@ -77,15 +87,15 @@ fun TimeSeriesChart(
 
     // Time runs left to right in every language.
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        val tickLabels = remember(axis, format, label) { axis.ticks.map { measurer.measure(format.format(it), label, maxLines = 1) } }
+        val tickLabels = remember(axis, unit, decimals, label) { axisLabels(axis.ticks, unit, decimals).map { measurer.measure(it, label, maxLines = 1) } }
         Spacer(
             modifier
-                .pointerInput(from, to) {
+                .pointerInput(start, span, tickLabels) {
                     fun pick(x: Float) {
                         val left = (tickLabels.maxOfOrNull { it.size.width } ?: 0) + 8.dp.toPx()
-                        val t = from + ((x - left) / (size.width - left - 8.dp.toPx())).coerceIn(0f, 1f).toDouble() * (to - from)
+                        val t = start + ((x - left) / (size.width - left - 8.dp.toPx())).coerceIn(0f, 1f).toDouble() * span
                         val nearest = currentTimes.minByOrNull { abs(it - t) } ?: return
-                        if (nearest != currentPicked) {
+                        if (nearest != currentPicked()) {
                             haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
                             currentPick(nearest)
                         }
@@ -100,7 +110,7 @@ fun TimeSeriesChart(
                             horizontalDrag(drag.id) { it.consume(); pick(it.position.x) }
                         } else if (!moved && currentEvent.changes.all { !it.pressed && !it.isConsumed && abs(it.position.y - down.position.y) < viewConfiguration.touchSlop }) {
                             // A tap picks a point, or puts the crosshair away.
-                            if (currentPicked == null) pick(down.position.x) else currentPick(null)
+                            if (currentPicked() == null) pick(down.position.x) else currentPick(null)
                         }
                     }
                 }
@@ -110,16 +120,29 @@ fun TimeSeriesChart(
                     val textHeight = tickLabels.firstOrNull()?.size?.height ?: 0
                     val top = textHeight / 2f
                     val bottom = size.height - textHeight - 8.dp.toPx()
-                    val span = (to - from).coerceAtLeast(1)
-                    fun x(t: Long) = left + (right - left) * ((t - from).toDouble() / span).toFloat()
+                    fun x(t: Long) = left + (right - left) * ((t - start).toDouble() / span).toFloat()
                     fun y(v: Double) = bottom - (bottom - top) * ((v - axis.min) / (axis.max - axis.min)).toFloat()
                     val timeStyle = label
-                    val widest = measurer.measure(timeLabel(from, span, zone), timeStyle).size.width
+                    val widest = measurer.measure(timeLabel(from, to - from, zone), timeStyle).size.width
                     val ticks = timeTicks(from, to, ((right - left) / (widest + 24.dp.toPx())).toInt().coerceIn(2, 8), zone)
-                        .map { it to measurer.measure(timeLabel(it, span, zone), timeStyle, maxLines = 1) }
+                        .map { it.at to measurer.measure(it.label, timeStyle, maxLines = 1) }
                     val width = 2.dp.toPx()
                     val stroke = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                    val paths = lines.mapIndexed { n, values ->
+                    val zero = y(0.0.coerceIn(axis.min, axis.max))
+                    val rects = if (!bars) emptyList() else lines.mapIndexed { n, values ->
+                        val s = series[shown[n]]
+                        val whole = (right - left) * (bucket * 0.8f / span)
+                        // Next to each other while there's room, else on top of each other.
+                        val beside = !stacked && lines.size > 1 && whole / lines.size >= 2.dp.toPx()
+                        val width = (if (beside) whole / lines.size else whole).coerceAtLeast(1f)
+                        values.indices.filter { values[it].isFinite() && s.values[it].isFinite() }.map { i ->
+                            val at = x(s.times[i]) - whole / 2 + if (beside) n * width else 0f
+                            val end = y(values[i])
+                            val base = if (stacked) y(values[i] - s.values[i]) else zero
+                            Rect(at, minOf(end, base), at + if (beside) (width - 1.dp.toPx()).coerceAtLeast(1f) else width, maxOf(end, base))
+                        }
+                    }
+                    val paths = if (bars) emptyList() else lines.mapIndexed { n, values ->
                         val s = series[shown[n]]
                         val path = Path()
                         var points = 0
@@ -175,7 +198,8 @@ fun TimeSeriesChart(
                             val tx = (x(t) - text.size.width / 2f).coerceIn(0f, size.width - text.size.width)
                             drawText(text, topLeft = Offset(tx, bottom + 8.dp.toPx()))
                         }
-                        clipRect(right = left + (size.width - left) * reveal.value) {
+                        clipRect(left - 4.dp.toPx(), 0f, left + (size.width - left) * reveal.value, bottom + 4.dp.toPx()) {
+                            for (n in rects.indices.reversed()) rects[n].forEach { drawRect(colors[shown[n]], it.topLeft, it.size) }
                             paths.forEachIndexed { n, line ->
                                 val color = colors[shown[n]]
                                 line.area?.let { area ->
@@ -189,10 +213,10 @@ fun TimeSeriesChart(
                                 if (paths[n].points == 1) drawCircle(color, 4.dp.toPx(), paths[n].last) else drawPath(paths[n].line, color, style = stroke)
                             }
                         }
-                        val at = picked ?: return@onDrawBehind
+                        val at = picked() ?: return@onDrawBehind
                         val px = x(at)
                         drawLine(scheme.onSurfaceVariant, Offset(px, top), Offset(px, bottom), 1.dp.toPx())
-                        lines.forEachIndexed { n, values ->
+                        if (!bars) lines.forEachIndexed { n, values ->
                             val i = nearestIndex(series[shown[n]].times, at)
                             val v = values.getOrNull(i) ?: return@forEachIndexed
                             if (!v.isFinite()) return@forEachIndexed
@@ -204,6 +228,12 @@ fun TimeSeriesChart(
                 },
         )
     }
+}
+
+/** The time one bar stands for: the shortest one between two points. */
+private fun bucketOf(series: List<Series>, span: Long): Long {
+    val times = series.flatMapTo(sortedSetOf()) { it.times.asIterable() }
+    return times.zipWithNext { a, b -> b - a }.minOrNull() ?: (span / 10).coerceAtLeast(1)
 }
 
 private class Line(val line: Path, val area: Path?, val points: Int, val last: Offset)

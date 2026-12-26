@@ -3,9 +3,12 @@ package io.github.yogevm15.grafana.assistant
 import io.github.yogevm15.grafana.assistant.data.*
 import io.github.yogevm15.grafana.assistant.engine.*
 import io.github.yogevm15.grafana.assistant.ui.chart.nearestIndex
-import io.github.yogevm15.grafana.assistant.ui.chart.timeLabel
+import io.github.yogevm15.grafana.assistant.ui.chart.axisLabels
+import io.github.yogevm15.grafana.assistant.ui.chart.fullTime
+import io.github.yogevm15.grafana.assistant.ui.chart.timeRange
 import io.github.yogevm15.grafana.assistant.ui.chart.timeTicks
 import io.github.yogevm15.grafana.assistant.ui.chart.valueAxis
+import io.github.yogevm15.grafana.assistant.ui.chart.within
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -15,6 +18,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule as JUnitRule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
@@ -135,7 +139,61 @@ class ChartTest {
         val from = Instant.parse("2026-03-18T07:10:00Z").toEpochMilli()
         val ticks = timeTicks(from, from + 6 * 3600_000L, 5, zone)
         assertTrue(ticks.size in 2..5)
-        ticks.forEach { assertTrue(timeLabel(it, 6 * 3600_000L, zone, Locale.US).endsWith(":00")) }
+        ticks.forEach { assertTrue(it.label.endsWith(":00")) }
+    }
+
+    @Test
+    fun `every time tick has a label of its own`() {
+        val from = Instant.parse("2026-03-05T07:10:00Z").toEpochMilli()
+        val day = 86400_000L
+        for (zone in listOf("UTC", "America/New_York", "Asia/Kolkata", "America/Santiago")) for (days in listOf(0.01, 0.2, 1.0, 1.6, 2.0, 3.0, 5.0, 7.0, 12.0, 30.0, 45.0, 90.0, 200.0, 365.0, 800.0, 4000.0)) for (max in 2..8) {
+            val ticks = timeTicks(from, from + (days * day).toLong(), max, ZoneId.of(zone), Locale.US)
+            val what = "$days days, at most $max, $zone: ${ticks.map { it.label }}"
+            assertTrue(what, ticks.size in 1..max + 1)
+            if (max >= 4 && days >= 1) assertTrue(what, ticks.size >= 2)
+            // A time of day comes back the next day; what is next to each other always differs.
+            assertTrue(what, ticks.zipWithNext().all { (a, b) -> a.label != b.label })
+            if (days > 1.5) assertEquals(what, ticks.count { ':' !in it.label }, ticks.map { it.label }.filter { ':' !in it }.toSet().size)
+        }
+        val year = timeTicks(Instant.parse("2026-02-10T00:00:00Z").toEpochMilli(), Instant.parse("2027-02-10T00:00:00Z").toEpochMilli(), 5, ZoneId.of("UTC"), Locale.US)
+        assertEquals(listOf("Apr 2026", "Jul 2026", "Oct 2026", "Jan 2027"), year.map { it.label })
+    }
+
+    @Test
+    fun `the year is said when it isn't this one`() {
+        val utc = ZoneId.of("UTC")
+        fun t(s: String) = Instant.parse(s).toEpochMilli()
+        assertEquals("3 Mar, 10:00 – 12:00", timeRange(t("2026-03-03T10:00:00Z"), t("2026-03-03T12:00:00Z"), utc, Locale.US, 2026))
+        assertEquals("3 Mar 2025, 10:00 – 12:00", timeRange(t("2025-03-03T10:00:00Z"), t("2025-03-03T12:00:00Z"), utc, Locale.US, 2026))
+        assertEquals("3 Mar 2025, 10:00 – 3 Mar 2026, 10:00", timeRange(t("2025-03-03T10:00:00Z"), t("2026-03-03T10:00:00Z"), utc, Locale.US, 2026))
+        assertEquals("3 Mar 2025, 10:00", fullTime(t("2025-03-03T10:00:00Z"), 86400_000, utc, Locale.US, 2026))
+        assertEquals("3 Mar, 10:00", fullTime(t("2026-03-03T10:00:00Z"), 86400_000, utc, Locale.US, 2026))
+    }
+
+    @Test
+    fun `axis labels tell their values apart`() {
+        assertEquals(listOf("99.50%", "99.55%", "99.60%"), axisLabels(listOf(99.5, 99.55, 99.6), "percent", null))
+        assertEquals(listOf("1012.0", "1012.5", "1013.0"), axisLabels(listOf(1012.0, 1012.5, 1013.0), null, null))
+        assertEquals(listOf("0", "2.5", "5", "7.5"), axisLabels(listOf(0.0, 2.5, 5.0, 7.5), null, null))
+        assertEquals(listOf("0 B", "512 MiB", "1 GiB", "1.5 GiB"), axisLabels((0..3).map { it * 512.0 * 1024 * 1024 }, "bytes", null))
+        // The user's own choice stands.
+        assertEquals(listOf("1%", "1%"), axisLabels(listOf(1.1, 1.2), "percent", 0))
+        for (low in listOf(0.0, 3.0, 99.0, 1012.0, 5e6)) for (range in listOf(0.004, 0.3, 2.0, 70.0, 1e4)) for (unit in listOf(null, "percent", "bytes", "s", "short", "currencyUSD")) {
+            val labels = axisLabels(valueAxis(low, low + range, unit).ticks, unit, null)
+            assertEquals("$low + $range $unit: $labels", labels.size, labels.toSet().size)
+        }
+    }
+
+    @Test
+    fun `keeps to the time range`() {
+        val s = Series("a", longArrayOf(1, 2, 3, 4, 5, 6), doubleArrayOf(1.0, 2.0, 3.0, 4.0, 5.0, 6.0))
+        assertEquals(listOf(3L, 4L), s.within(3, 4).times.toList())
+        assertEquals(listOf(2.0, 3.0, 4.0, 5.0), s.within(3, 4, 1).values.toList())
+        assertTrue(s === s.within(0, 9))
+        assertEquals(0, s.within(7, 9, 1).times.size)
+        assertEquals(0, s.within(-3, 0, 1).times.size)
+        assertEquals(listOf(10L, 20L), Series("b", longArrayOf(10, 20), doubleArrayOf(1.0, 2.0)).within(12, 15, 1).times.toList())
+        assertEquals(0, Series("b", longArrayOf(10, 20), doubleArrayOf(1.0, 2.0)).within(12, 15).times.size)
     }
 
     @Test
@@ -196,6 +254,40 @@ class ConversationTest {
         dir.resolve("c-bad.json").writeText("nope")
         assertEquals(listOf("id-1"), ConversationStore(dir).list().map { it.id })
         assertNull(ConversationStore(dir).load("bad"))
+    }
+
+    @Test
+    fun `a list that can't be written is made from the files`() {
+        val dir = tmp.newFolder()
+        val store = ConversationStore(dir)
+        fun chat(id: String) = Conversation(id, id, 1, exchanges = listOf(Exchange("Hi")))
+        store.save(chat("a"))
+        // Nothing can be written where a folder with something in it is.
+        File(dir, "index.json").delete()
+        File(dir, "index.json/x").mkdirs()
+        assertEquals(listOf("a"), store.list().map { it.id })
+        assertEquals(setOf("a", "b"), store.save(chat("b")).mapTo(HashSet()) { it.id })
+        assertEquals(listOf("b"), store.delete("a").map { it.id })
+        assertEquals(listOf("b"), store.list().map { it.id })
+        assertTrue(dir.list()!!.none { it.endsWith(".tmp") })
+    }
+
+    @Test
+    fun `an interrupted second answer leaves the first one in reach`() {
+        val asked = ChatMessage.User("Why?")
+        val first = Version(Exchange("Why?", listOf(Step.Text("Because."))), listOf(asked, ChatMessage.Assistant("Because.")))
+        val c = Conversation(
+            "x", "Why?", 1, listOf(asked, ChatMessage.Assistant("Half")),
+            listOf(Exchange("Why?", listOf(Step.Text("Half")), pending = true, versions = listOf(first), version = 1)),
+        )
+        val e = conversationFrom(JSONObject(c.toJson().toString()))!!.exchanges.single()
+        assertEquals(listOf("Because.", "Half"), e.versions.map { it.exchange.answer })
+        assertEquals(1, e.version)
+        assertTrue(e.pending)
+        assertEquals(c.messages, e.versions[1].messages)
+        // A finished one is left alone.
+        val done = c.copy(exchanges = listOf(e.copy(pending = false)))
+        assertEquals(2, conversationFrom(JSONObject(done.toJson().toString()))!!.exchanges.single().versions.size)
     }
 
     @Test

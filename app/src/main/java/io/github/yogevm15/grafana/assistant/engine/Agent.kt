@@ -139,7 +139,7 @@ private class AgentRun(
             val turn = completeRound(final)
             val calls = if (final) emptyList() else turn.toolCalls.filter { it.name.isNotEmpty() }.map(::unique)
             // A call that was cut off is stored without its broken arguments: providers reject invalid JSON in the history.
-            val stored = calls.map { if (argumentsComplete(it.arguments)) it else it.copy(arguments = "{}") }
+            val stored = calls.map { if (it.arguments.isNotBlank() && argumentsComplete(it.arguments)) it else it.copy(arguments = "{}") }
             if (calls.isEmpty()) {
                 if (turn.content.isBlank() && turn.finishReason != "length") throw EmptyAnswerException()
                 added += ChatMessage.Assistant(turn.content, reasoning = turn.reasoning.takeIf { turn.returnReasoning })

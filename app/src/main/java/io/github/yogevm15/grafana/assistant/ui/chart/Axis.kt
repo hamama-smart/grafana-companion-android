@@ -1,9 +1,13 @@
 package io.github.yogevm15.grafana.assistant.ui.chart
 
+import io.github.yogevm15.grafana.assistant.engine.Series
+import io.github.yogevm15.grafana.assistant.engine.ValueFormat
 import java.time.Instant
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.Year
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -53,38 +57,110 @@ private fun niceStep(raw: Double, binary: Boolean): Double {
     }
 }
 
-private val TIME_STEPS = longArrayOf(1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800, 604800, 1209600, 2592000, 7776000, 31536000)
-
-/** Round times between [from] and [to], at most [max] of them. */
-fun timeTicks(from: Long, to: Long, max: Int, zone: ZoneId): List<Long> {
-    val span = to - from
-    if (span <= 0) return listOf(from)
-    val step = (TIME_STEPS.firstOrNull { span / (it * 1000) < max } ?: TIME_STEPS.last()) * 1000
-    // Counted from local midnight, so hours and days fall on round local times.
-    val midnight = Instant.ofEpochMilli(from).atZone(zone).truncatedTo(ChronoUnit.DAYS).toInstant().toEpochMilli()
-    val first = midnight + ceil((from - midnight) / step.toDouble()).toLong() * step
-    return generateSequence(first) { it + step }.takeWhile { it <= to }.toList()
+/**
+ * The labels of an axis: with as few decimals as tell its values apart. Three
+ * digits are enough for a single value, but not for 99.5, 99.55 and 99.6.
+ */
+fun axisLabels(ticks: List<Double>, unit: String?, decimals: Int?): List<String> {
+    fun labels(d: Int?) = ValueFormat(unit, d).let { f -> ticks.map(f::format) }
+    if (decimals != null) return labels(decimals)
+    return if (evenLabels(ticks, unit, null)) labels(null) else labels((0..10).firstOrNull { evenLabels(ticks, unit, it) })
 }
 
+/** Whether neighbours read differently, and as far apart as they are. */
+private fun evenLabels(ticks: List<Double>, unit: String?, decimals: Int?): Boolean {
+    val format = ValueFormat(unit, decimals)
+    val steps = ticks.zipWithNext { a, b ->
+        val (low, lowUnit) = format.parts(a)
+        val (high, highUnit) = format.parts(b)
+        if (low == high && lowUnit == highUnit) return false
+        // Zero has its own unit when the others are scaled.
+        if (lowUnit != highUnit) null else (high.replace(",", "").toDoubleOrNull() ?: return true) - (low.replace(",", "").toDoubleOrNull() ?: return true) to highUnit
+    }.filterNotNull()
+    return steps.groupBy({ it.second }, { it.first }).values.all { same -> same.max() - same.min() <= same.average() * 0.05 }
+}
+
+/** All of these fit a day evenly. */
+private val TIME_STEPS = longArrayOf(1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200)
+private val DAY_STEPS = longArrayOf(1, 2, 7, 14)
+private val MONTH_STEPS = longArrayOf(1, 2, 3, 6, 12, 24, 60, 120, 240, 600, 1200)
+private const val DAY = 86400L
+private const val MONTH = 2629746L
+
+class TimeTick(val at: Long, val label: String)
+
+/** Round local times between [from] and [to], at most [max] of them unless [max] is too small, each with a label of its own. */
+fun timeTicks(from: Long, to: Long, max: Int, zone: ZoneId, locale: Locale = Locale.getDefault()): List<TimeTick> {
+    val span = to - from
+    if (span <= 0) return listOf(TimeTick(from, timeLabel(from, span, zone, locale)))
+    val seconds = span / 1000.0
+    val start = Instant.ofEpochMilli(from).atZone(zone).toLocalDateTime()
+    val day = start.toLocalDate().atStartOfDay()
+
+    // Counted in local time, so ticks stay round when the clocks change.
+    fun ticks(first: LocalDateTime, next: (LocalDateTime) -> LocalDateTime, pattern: (LocalDateTime) -> String): List<TimeTick> =
+        generateSequence(first, next).map { it to it.atZone(zone).toInstant().toEpochMilli() }
+            .dropWhile { it.second < from }.takeWhile { it.second <= to }.distinctBy { it.second }
+            .map { (t, at) -> TimeTick(at, DateTimeFormatter.ofPattern(pattern(t), locale).format(t)) }.toList()
+
+    TIME_STEPS.firstOrNull { seconds / it < max }?.let { step ->
+        val passed = start.toLocalTime().toSecondOfDay() / step * step
+        return ticks(day.plusSeconds(passed), { it.plusSeconds(step) }) { t ->
+            if (step < 60) "HH:mm:ss" else if (span > SHORT_SPAN && t.toLocalTime() == LocalTime.MIDNIGHT) "EEE d" else "HH:mm"
+        }
+    }
+    DAY_STEPS.firstOrNull { seconds / (it * DAY) < max }?.let { step ->
+        return ticks(if (start == day) day else day.plusDays(1), { it.plusDays(step) }) { if (span < 8 * DAY * 1000) "EEE d" else "d MMM" }
+    }
+    val fitting = MONTH_STEPS.indexOfFirst { seconds / (it * MONTH) < max }.let { if (it < 0) MONTH_STEPS.lastIndex else it }
+    // Every second or tenth year may miss the chart; then smaller steps do.
+    return (fitting downTo 0).firstNotNullOfOrNull { i ->
+        val step = MONTH_STEPS[i]
+        val passed = (day.year * 12L + day.monthValue - 1) % step
+        ticks(day.withDayOfMonth(1).minusMonths(passed), { it.plusMonths(step) }) {
+            if (step >= 12) "yyyy" else if (span < LONG_SPAN) "d MMM" else "MMM yyyy"
+        }.ifEmpty { null }
+    }.orEmpty()
+}
+
+private const val SHORT_SPAN = 36 * 3600_000L
+private const val LONG_SPAN = 300 * DAY * 1000
+
+/** The widest kind of label for a chart of this length, to see how many fit. */
 fun timeLabel(t: Long, span: Long, zone: ZoneId, locale: Locale = Locale.getDefault()): String {
     val pattern = when {
         span < 5 * 60_000L -> "HH:mm:ss"
-        span <= 36 * 3600_000L -> "HH:mm"
-        span < 8 * 86400_000L -> "EEE d"
-        span < 300 * 86400_000L -> "d MMM"
+        span <= SHORT_SPAN -> "HH:mm"
+        span < 8 * DAY * 1000 -> "EEE d"
+        span < LONG_SPAN -> "d MMM"
         else -> "MMM yyyy"
     }
     return DateTimeFormatter.ofPattern(pattern, locale).format(Instant.ofEpochMilli(t).atZone(zone))
 }
 
-/** A time range; the end's date is left out when it's the same day. */
-fun timeRange(from: Long, to: Long, zone: ZoneId, locale: Locale = Locale.getDefault()): String {
+/** A time range; the end's date is left out when it's the same day, and the year when it's this one. */
+fun timeRange(from: Long, to: Long, zone: ZoneId, locale: Locale = Locale.getDefault(), thisYear: Int = Year.now(zone).value): String {
     val start = Instant.ofEpochMilli(from).atZone(zone)
     val end = Instant.ofEpochMilli(to).atZone(zone)
-    val full = DateTimeFormatter.ofPattern("d MMM, HH:mm", locale)
+    val full = DateTimeFormatter.ofPattern(if (start.year == thisYear && end.year == thisYear) "d MMM, HH:mm" else "d MMM yyyy, HH:mm", locale)
     val short = if (start.toLocalDate() == end.toLocalDate()) DateTimeFormatter.ofPattern("HH:mm", locale) else full
     return "${full.format(start)} – ${short.format(end)}"
 }
 
-fun fullTime(t: Long, span: Long, zone: ZoneId, locale: Locale = Locale.getDefault()): String =
-    DateTimeFormatter.ofPattern(if (span < 3600_000L) "d MMM, HH:mm:ss" else "d MMM, HH:mm", locale).format(Instant.ofEpochMilli(t).atZone(zone))
+fun fullTime(t: Long, span: Long, zone: ZoneId, locale: Locale = Locale.getDefault(), thisYear: Int = Year.now(zone).value): String {
+    val time = Instant.ofEpochMilli(t).atZone(zone)
+    val date = if (time.year == thisYear) "d MMM" else "d MMM yyyy"
+    return DateTimeFormatter.ofPattern(if (span < 3600_000L) "$date, HH:mm:ss" else "$date, HH:mm", locale).format(time)
+}
+
+/** The part of a series between [from] and [to], with [margin] points more on each side. */
+fun Series.within(from: Long, to: Long, margin: Int = 0): Series {
+    val first = times.indexOfFirst { it >= from }.let { if (it < 0) times.size else it }
+    val end = times.indexOfLast { it <= to } + 1
+    val a = (first - margin).coerceAtLeast(0)
+    val b = (end + margin).coerceAtMost(times.size)
+    if (a == 0 && b == times.size) return this
+    // Nothing inside: neighbours alone only matter when a line crosses the range.
+    if (first >= end && (margin == 0 || first == 0 || end == times.size)) return Series(name, LongArray(0), DoubleArray(0), unit)
+    return Series(name, times.copyOfRange(a, b), values.copyOfRange(a, b), unit)
+}

@@ -101,6 +101,8 @@ fun Composer(
     actions: ComposerActions,
     /** Fewer lines when there's little height, e.g. in landscape with the keyboard open. */
     maxLines: Int = 8,
+    /** Only the text and its button, in one row: there's no height for more. */
+    oneRow: Boolean = false,
     voice: Boolean = voiceAvailable(),
 ) {
     val haptics = LocalHapticFeedback.current
@@ -109,9 +111,13 @@ fun Composer(
         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
         actions.send()
     }
+    val stop = {
+        haptics.performHapticFeedback(HapticFeedbackType.Reject)
+        actions.stop()
+    }
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Column(Modifier.padding(8.dp)) {
-            AnimatedVisibility(state.editing, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+        Column(Modifier.padding(if (oneRow) 4.dp else 8.dp)) {
+            AnimatedVisibility(state.editing && !oneRow, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                 Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.Edit, null, Modifier.padding(end = 8.dp).size(18.dp), tint = MaterialTheme.colorScheme.primary)
                     Text(stringResource(R.string.assistant_editing), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
@@ -119,7 +125,7 @@ fun Composer(
                 }
             }
             // A message that is asked again keeps its own context.
-            AnimatedVisibility(state.context != null && !state.editing, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+            AnimatedVisibility(state.context != null && !state.editing && !oneRow, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                 val ctx = remember { arrayOf(state.context) }.also { if (state.context != null) it[0] = state.context }[0]
                 if (ctx != null) InputChip(
                     selected = false,
@@ -135,40 +141,44 @@ fun Composer(
             val label = stringResource(R.string.assistant_message_label)
             val uiRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
             val rtl = remember(input.text, uiRtl) { isRtl(input.text) ?: uiRtl }
-            BasicTextField(
-                value = input,
-                onValueChange = onInput,
-                modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = label }
-                    .onPreviewKeyEvent { e ->
-                        // On a real keyboard Enter sends and Shift+Enter starts a line; Escape cancels or stops.
-                        val hardware = e.nativeKeyEvent.flags and FLAG_SOFT_KEYBOARD == 0
-                        when {
-                            !hardware || e.type != KeyEventType.KeyDown -> false
-                            e.key == Key.Enter && !e.isShiftPressed && input.composition == null -> { if (canSend) send(); true }
-                            e.key == Key.Escape && state.editing -> { actions.cancelEdit(); true }
-                            e.key == Key.Escape && state.busy -> { actions.stop(); true }
-                            else -> false
+            // The field stays the same one in both layouts, so it keeps the keyboard.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BasicTextField(
+                    value = input,
+                    onValueChange = onInput,
+                    modifier = Modifier.weight(1f).focusRequester(focus).semantics { contentDescription = label }
+                        .onPreviewKeyEvent { e ->
+                            // On a real keyboard Enter sends and Shift+Enter starts a line; Escape cancels or stops.
+                            val hardware = e.nativeKeyEvent.flags and FLAG_SOFT_KEYBOARD == 0
+                            when {
+                                !hardware || e.type != KeyEventType.KeyDown -> false
+                                e.key == Key.Enter && !e.isShiftPressed && input.composition == null -> { if (canSend) send(); true }
+                                e.key == Key.Escape && state.editing -> { actions.cancelEdit(); true }
+                                e.key == Key.Escape && state.busy -> { actions.stop(); true }
+                                else -> false
+                            }
+                        },
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                        color = LocalContentColor.current,
+                        textDirection = if (rtl) TextDirection.Rtl else TextDirection.Ltr,
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    maxLines = maxLines,
+                    decorationBox = { field ->
+                        Box(Modifier.padding(horizontal = 12.dp, vertical = 12.dp).heightIn(min = 24.dp)) {
+                            if (input.text.isEmpty()) Text(
+                                stringResource(if (state.lastExchange == null) R.string.assistant_placeholder else R.string.assistant_placeholder_more),
+                                Modifier.clearAndSetSemantics {},
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            field()
                         }
                     },
-                textStyle = MaterialTheme.typography.bodyLarge.copy(
-                    color = LocalContentColor.current,
-                    textDirection = if (rtl) TextDirection.Rtl else TextDirection.Ltr,
-                ),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                maxLines = maxLines,
-                decorationBox = { field ->
-                    Box(Modifier.padding(horizontal = 12.dp, vertical = 12.dp).heightIn(min = 24.dp)) {
-                        if (input.text.isEmpty()) Text(
-                            stringResource(if (state.lastExchange == null) R.string.assistant_placeholder else R.string.assistant_placeholder_more),
-                            Modifier.clearAndSetSemantics {},
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        field()
-                    }
-                },
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
+                )
+                if (oneRow) SendButton(state.busy, canSend, send, stop)
+            }
+            if (!oneRow) Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     OptionsButton(state, actions.openOptions, Modifier.weight(1f, fill = false))
                     if (context != null) ContextRing(context, actions.openContext)
@@ -177,24 +187,26 @@ fun Composer(
                     val text = input.text.trimEnd().let { if (it.isEmpty()) spoken else "$it $spoken" }
                     onInput(TextFieldValue(text, TextRange(text.length)))
                 }
-                AnimatedContent(
-                    state.busy,
-                    transitionSpec = { (scaleIn(initialScale = 0.7f) + fadeIn()) togetherWith (scaleOut(targetScale = 0.7f) + fadeOut()) },
-                    label = "send",
-                ) { busy ->
-                    if (busy) FilledIconButton(
-                        { haptics.performHapticFeedback(HapticFeedbackType.Reject); actions.stop() },
-                        Modifier.size(48.dp),
-                        colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                        ),
-                    ) { Icon(Icons.Rounded.Stop, stringResource(R.string.assistant_stop)) }
-                    else FilledIconButton(send, Modifier.size(48.dp), enabled = canSend) {
-                        Icon(Icons.Outlined.ArrowUpward, stringResource(R.string.assistant_send))
-                    }
-                }
+                SendButton(state.busy, canSend, send, stop)
             }
         }
+    }
+}
+
+@Composable
+private fun SendButton(busy: Boolean, canSend: Boolean, send: () -> Unit, stop: () -> Unit) = AnimatedContent(
+    busy,
+    transitionSpec = { (scaleIn(initialScale = 0.7f) + fadeIn()) togetherWith (scaleOut(targetScale = 0.7f) + fadeOut()) },
+    label = "send",
+) { running ->
+    if (running) FilledIconButton(
+        stop, Modifier.size(48.dp),
+        colors = IconButtonDefaults.filledIconButtonColors(
+            containerColor = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+        ),
+    ) { Icon(Icons.Rounded.Stop, stringResource(R.string.assistant_stop)) }
+    else FilledIconButton(send, Modifier.size(48.dp), enabled = canSend) {
+        Icon(Icons.Outlined.ArrowUpward, stringResource(R.string.assistant_send))
     }
 }
 
@@ -212,7 +224,7 @@ private fun OptionsButton(state: ChatState, onClick: () -> Unit, modifier: Modif
     val description = stringResource(R.string.assistant_options_description, parts.joinToString(", "))
     TextButton(onClick, modifier.heightIn(min = 48.dp)) {
         Text(
-            parts.joinToString(" · ") { "\u2068$it\u2069" }, Modifier.weight(1f, fill = false).clearAndSetSemantics { contentDescription = description },
+            inOneLine(parts.mapIndexed { i, p -> if (i == 0) isolated(p) else p }), Modifier.weight(1f, fill = false).clearAndSetSemantics { contentDescription = description },
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         Icon(Icons.Outlined.ExpandMore, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)

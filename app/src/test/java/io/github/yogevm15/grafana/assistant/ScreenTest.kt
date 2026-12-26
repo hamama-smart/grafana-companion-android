@@ -15,21 +15,31 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.assistant.data.*
 import io.github.yogevm15.grafana.assistant.engine.*
@@ -75,12 +85,12 @@ class ScreenTest {
     fun setUp() {
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
         rule.mainClock.autoAdvance = false
-        AssistantSessions.clear()
+        AssistantSessions.clear(rule.activity)
     }
 
     @After
     fun tearDown() {
-        AssistantSessions.clear()
+        AssistantSessions.clear(rule.activity)
         grafana.close()
     }
 
@@ -96,14 +106,18 @@ class ScreenTest {
 
     @Composable
     private fun Theme(dark: Boolean, content: @Composable () -> Unit) = MaterialTheme(
-        if (dark) darkColorScheme() else lightColorScheme(), content = content,
+        // The app's own light theme has a very pale outline.
+        if (dark) darkColorScheme() else lightColorScheme(outline = Color(0xFFD0D6E0)), content = content,
     )
+
+    /** What the system bars and the keyboard cover. */
+    private var padding by mutableStateOf(PaddingValues(top = 28.dp, bottom = 20.dp))
 
     private fun show(dark: Boolean = false, launch: AssistantLaunch? = null) {
         val session = grafana.session()
         rule.setContent {
             Theme(dark) {
-                AssistantScreen(session, launch, {}, { opened += it }, { web++ }, { signedOut++ }, PaddingValues(top = 28.dp, bottom = 20.dp))
+                AssistantScreen(session, launch, {}, { opened += it }, { web++ }, { signedOut++ }, padding)
             }
         }
         settle(1200)
@@ -500,7 +514,7 @@ class ScreenTest {
         kotlinx.coroutines.runBlocking { AssistantSessions.deleteAll(rule.activity) }
         settle(1000)
         assertEquals(emptyList<File>(), folder.walk().filter { it.isFile }.toList())
-        AssistantSessions.clear()
+        AssistantSessions.clear(rule.activity)
     }
 
     @Test
@@ -729,5 +743,462 @@ class ScreenTest {
         device(phone, dark = true)
         showContent(true) { StepDetailsContent(tool("query_prometheus", """{"expr":"up{job=\"api\"}","queryType":"range"}""", """[{"metric":{"instance":"api-1"},"value":[1,"1"]}]""")) }
         shot("call-details")
+    }
+
+    // --- found in review -------------------------------------------------------------
+
+    private fun shown(what: SemanticsMatcher) = rule.onAllNodes(what, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    private val quoted = """> The table was:
+        |>
+        |> | Server | Peak |
+        |> |---|---:|
+        |> | api-1 | 4 GiB |
+        |>
+        |> - and `a list`
+        |
+        |After it.
+    """.trimMargin()
+
+    @Test
+    fun `a table in a quote`() {
+        device(phone)
+        save(Exchange("What did it say?", listOf(Step.Text(quoted))))
+        show()
+        until(hasText("api-1"))
+        shot("quote")
+        device("iw-rIL-ldrtl-$phone", dark = true)
+        save(Exchange("מה היה כתוב?", listOf(Step.Text("> הטבלה הייתה:\n>\n> | שרת | שיא |\n> |---|---:|\n> | api-1 | 4 GiB |\n\nזה הכול."))))
+        AssistantSessions.clear(rule.activity)
+        show(dark = true)
+        until(hasText("api-1"))
+        shot("quote-hebrew")
+    }
+
+    @Test
+    fun `leaving the chat keeps the place and closed notices`() {
+        device(phone)
+        save(english, english)
+        grafana.usage = { grafana.usage(20.0, 17.3) }
+        show()
+        until(hasText("You've used 86%", substring = true))
+        click(hasContentDescription("Dismiss"))
+        list[0].performScrollToIndex(3)
+        settle()
+        val before = rule.onAllNodes(hasText("What happened")).fetchSemanticsNodes().map { it.boundsInRoot }
+        assertTrue(before.isNotEmpty())
+        click(hasContentDescription("Chats"))
+        until(hasText("Today"))
+        click(hasContentDescription("Back"))
+        settle(1000)
+        assertEquals(before, rule.onAllNodes(hasText("What happened")).fetchSemanticsNodes().map { it.boundsInRoot })
+        assertTrue(!shown(hasText("You've used 86%", substring = true)))
+    }
+
+    @Test
+    fun `windows stay open when their row scrolls away`() {
+        device(phone)
+        save(english, english, english)
+        show()
+        list[0].performScrollToIndex(0)
+        until(hasContentDescription("Enlarge chart"))
+        click(hasContentDescription("Enlarge chart"))
+        until(hasContentDescription("Close"))
+        list[0].performScrollToIndex(30)
+        settle(1000)
+        assertTrue(shown(hasContentDescription("Close")))
+        click(hasContentDescription("Close"))
+        assertTrue(!shown(hasContentDescription("Close")))
+        list[0].performScrollToIndex(0)
+        click(hasText("3 steps"))
+        click(hasText("Queried metrics"))
+        until(hasText("Request"))
+        list[0].performScrollToIndex(30)
+        settle(1000)
+        assertTrue(shown(hasText("Request")))
+    }
+
+    @Test
+    fun `a chart that loads late moves nothing`() {
+        device(phone)
+        val first = java.util.concurrent.CountDownLatch(1)
+        grafana.query = { first.await(20, java.util.concurrent.TimeUnit.SECONDS); FakeGrafana.TIME_SERIES() }
+        val chart = tool("show_chart", "{}", chart = spec("Memory by server", "timeseries", "bytes"))
+        val long = Step.Text((1..40).joinToString("\n\n") { "Paragraph $it" })
+        save(Exchange("Show me", listOf(Step.Text("Before"), chart)), Exchange("Go on", listOf(chart.copy(id = "2"), long)), Exchange("Show me", listOf(long, chart.copy(id = "3"))))
+        show()
+        until(hasContentDescription("Copy answer"))
+        // In the middle: the second chart is half out of view at the top.
+        val text = hasText("Paragraph 1")
+        for (i in 0..10) { list[0].performScrollToIndex(i); settle(64); if (shown(hasText("Go on")) && i > 3) break }
+        list[0].performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 900f) }
+        settle()
+        val before = rule.onNode(text).fetchSemanticsNode().boundsInRoot.top
+        first.countDown()
+        until(hasText("api-1"))
+        settle(1000)
+        assertEquals(before, rule.onNode(text).fetchSemanticsNode().boundsInRoot.top, 2f)
+        // At the end: it stays the end.
+        click(hasContentDescription("Go to the latest message"))
+        settle(2000)
+        assertTrue(shown(hasContentDescription("Share")))
+        assertTrue(!shown(hasContentDescription("Go to the latest message")))
+    }
+
+    @Test
+    fun `a chart that loads at the end keeps the end in view`() {
+        device(phone)
+        val first = java.util.concurrent.CountDownLatch(1)
+        grafana.query = { first.await(20, java.util.concurrent.TimeUnit.SECONDS); FakeGrafana.TIME_SERIES() }
+        save(english.copy(steps = english.steps.take(3) + Step.Text("One\n\nTwo\n\nThree\n\nFour\n\nFive\n\nSix") + tool("show_chart", "{}", chart = spec("Memory by server", "timeseries", "bytes"))))
+        show()
+        until(hasContentDescription("Copy answer"))
+        first.countDown()
+        until(hasText("worker-1"))
+        settle(1000)
+        assertTrue(shown(hasContentDescription("Copy answer")))
+        assertTrue(!shown(hasContentDescription("Go to the latest message")))
+    }
+
+    @Test
+    fun `waiting for the provider after a tool call says so`() {
+        device(phone, dark = true)
+        show(dark = true)
+        until(hasContentDescription("Example Large", substring = true))
+        grafana.replies += Reply.calls("list_datasources" to "{}")
+        grafana.replies += Reply.error(502, "Busy (429)", 429, 20.0)
+        rule.onNode(hasSetTextAction()).performTextInput("Hello")
+        click(hasContentDescription("Send"))
+        until(hasText("The AI provider is busy.", substring = true))
+        shot("retrying-tools")
+        click(hasContentDescription("Stop"))
+        grafana.replies.clear()
+        grafana.replies += Reply { grafana.json("""{"error":"Too many answers","code":"usage_busy","status":429,"retryAfter":20}""").setResponseCode(429) }
+        rule.onNode(hasSetTextAction()).performTextInput("And now?")
+        click(hasContentDescription("Send"))
+        until(hasText("Your other answers are still running. Trying again", substring = true))
+        shot("retrying-own")
+    }
+
+    @Test
+    fun `writing on a phone on its side`() {
+        for (language in listOf("", "iw-rIL-ldrtl-")) {
+            device("${language}w892dp-h412dp-land-420dpi")
+            padding = PaddingValues(top = 28.dp, bottom = 80.dp)
+            save(if (language.isEmpty()) english else hebrew)
+            AssistantSessions.clear(rule.activity)
+            grafana.usage = { grafana.usage(20.0, 17.3) }
+            show()
+            val field = hasSetTextAction() and hasContentDescription(if (language.isEmpty()) "Message" else "הודעה", substring = true)
+            until(field)
+            settle(1000)
+            rule.onNode(field).performClick()
+            rule.onNode(field).performTextInput(if (language.isEmpty()) "And why did the second server not move at all?" else "ולמה השרת השני לא זז?")
+            // The keyboard comes up.
+            padding = PaddingValues(top = 28.dp, bottom = 240.dp)
+            settle(1000)
+            rule.onNode(field).assertIsFocused()
+            val send = rule.onNode(hasContentDescription(if (language.isEmpty()) "Send" else "שליחה")).fetchSemanticsNode()
+            val density = rule.activity.resources.displayMetrics.density
+            assertEquals(48f, send.boundsInRoot.height / density, 0.6f)
+            assertTrue("${send.boundsInRoot}", send.boundsInRoot.bottom / density <= 412 - 240)
+            shot("landscape-keyboard${if (language.isEmpty()) "" else "-hebrew"}")
+        }
+    }
+
+    private fun series(names: List<String>, points: Int, value: (Int, Int) -> Double?, from: Long = System.currentTimeMillis() - 6 * 3600_000L, step: Long = 6 * 3600_000L / points): ChartData {
+        val times = (0 until points).map { from + it * step }
+        return ChartData(names.mapIndexed { n, name ->
+            Frame(null, "A", listOf(Field("Time", FieldKind.Time, emptyMap(), null, null, times), Field("Value", FieldKind.Number, mapOf("instance" to name), null, null, times.indices.map { value(n, it) })))
+        })
+    }
+
+    @Test
+    fun `charts of every awkward kind`() {
+        val servers = listOf("api-1", "api-2", "worker-1")
+        val actions = ContentActions(chartData = { s, _ ->
+            when (s.datasourceUid) {
+                "empty" -> ChartData(emptyList())
+                "zeros" -> series(servers, 1, { _, _ -> 0.0 })
+                "bars" -> series(servers, 12, { n, i -> 20.0 + n * 12 + (i * 7 + n * 5) % 17 })
+                "flat" -> series(listOf("api-1"), 60, { _, i -> 99.52 + (i % 9) * 0.012 })
+                "many" -> series((1..300).map { "server-$it" }, 40, { n, i -> n + (i % 7).toDouble() })
+                "wide" -> series(listOf("api-1"), 120, { _, i -> if (i < 50) 900.0 else 10.0 + i % 5 }, from = System.currentTimeMillis() - 12 * 3600_000L, step = 6 * 60_000L)
+                "signed" -> series(servers, 3, { n, i -> -3.5 * n + i })
+                "out" -> throw io.github.yogevm15.grafana.data.UnauthorizedException("Session ended")
+                else -> series(servers, 2, { n, _ -> -12.5 * (n - 1) })
+            }
+        })
+        for ((name, dark, hebrew) in listOf(Triple("light", false, false), Triple("dark", true, false), Triple("hebrew", false, true))) {
+            device((if (hebrew) "iw-rIL-ldrtl-" else "") + "w412dp-h2100dp-port-420dpi", dark)
+            showContent(dark) {
+                CompositionLocalProvider(LocalContentActions provides actions) {
+                    ChartCard(spec("Requests by hour", "barchart", "short", uid = "bars"))
+                    ChartCard(spec("Requests, stacked", "barchart", "short", stacked = true, uid = "bars"))
+                    ChartCard(spec("Availability", "timeseries", "percent", uid = "flat"))
+                    ChartCard(spec("Older points", "timeseries", null, uid = "wide"))
+                    ChartCard(spec("Many servers", "timeseries", null, uid = "many"))
+                }
+            }
+            settle(1500)
+            shot("awkward-$name-1")
+            device((if (hebrew) "iw-rIL-ldrtl-" else "") + "w412dp-h2100dp-port-420dpi", dark)
+            showContent(dark) {
+                CompositionLocalProvider(LocalContentActions provides actions) {
+                    ChartCard(spec("Nothing", "timeseries", null, uid = "empty"))
+                    ChartCard(spec("Zeros", "piechart", null, uid = "zeros"))
+                    ChartCard(spec("Change", "stat", "celsius", uid = "signed"))
+                    ChartCard(spec("Change", "table", "bytes", uid = "signed"))
+                    ChartCard(spec("Shares", "piechart", "short", uid = "many"))
+                    ChartCard(spec("Signed out", "timeseries", null, uid = "out"))
+                }
+            }
+            settle(1500)
+            shot("awkward-$name-2")
+            if (name == "light") {
+                assertTrue(shown(hasText("No data for this time range")))
+                assertTrue(shown(hasText("Your Grafana session has ended.")))
+                assertTrue(!shown(hasText("Try again")))
+            }
+        }
+    }
+
+    @Test
+    fun `bars over time are drawn over time`() {
+        device(phone)
+        val actions = ContentActions(chartData = { _, _ -> series(listOf("api-1", "api-2"), 12, { n, i -> n + i.toDouble() }) })
+        showContent { CompositionLocalProvider(LocalContentActions provides actions) { ChartCard(spec("Requests by hour", "barchart", null)) } }
+        // The legend that a time axis has; a bar for each series has none.
+        until(hasText("Latest"))
+        val chart = rule.onNode(hasContentDescription("Requests by hour. 2 series", substring = true)).fetchSemanticsNode().boundsInRoot
+        assertTrue("$chart", chart.height > 100)
+    }
+
+    @Test
+    fun `numbers keep their order in Hebrew`() {
+        device("iw-rIL-ldrtl-$phone")
+        val actions = ContentActions(chartData = { _, _ -> series(listOf("api-1", "api-2"), 3, { n, _ -> -3.5 * (n + 1) }) })
+        showContent {
+            CompositionLocalProvider(LocalContentActions provides actions) {
+                ChartCard(spec("Change", "table", "percent"))
+                ChartCard(spec("Now", "stat", "celsius"))
+            }
+        }
+        until(hasText("-3.5%"))
+        fun left(node: SemanticsNode, at: Int): Float {
+            val layouts = mutableListOf<TextLayoutResult>()
+            node.config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+            return layouts.single().getBoundingBox(at).left
+        }
+        val cell = rule.onAllNodes(hasText("-3.5%"), useUnmergedTree = true).onFirst().fetchSemanticsNode()
+        assertTrue(left(cell, 0) < left(cell, 1))
+        assertTrue(left(cell, 3) < left(cell, 4))
+        val number = rule.onNode(hasText("-3.5"), useUnmergedTree = true).fetchSemanticsNode()
+        val unit = rule.onAllNodes(hasText("°C"), useUnmergedTree = true).onFirst().fetchSemanticsNode()
+        assertTrue(left(number, 0) < left(number, 1))
+        assertTrue(number.boundsInRoot.left < unit.boundsInRoot.left)
+    }
+
+    @Test
+    fun `an enlarged chart fits a phone on its side`() {
+        device("w892dp-h412dp-land-420dpi")
+        val actions = ContentActions(chartData = { _, _ -> series((1..80).map { "server-$it" }, 40, { n, i -> n + (i % 7).toDouble() }) })
+        showContent {
+            CompositionLocalProvider(LocalContentActions provides actions) {
+                io.github.yogevm15.grafana.assistant.ui.chart.ChartDialog(spec("Servers", "timeseries", null), {}, {})
+            }
+        }
+        until(hasText("server-1"))
+        shot("chart-dialog-landscape")
+        val chart = rule.onNode(hasContentDescription("Servers. 80 series", substring = true)).fetchSemanticsNode().boundsInRoot
+        assertTrue("$chart", chart.height / rule.activity.resources.displayMetrics.density < 412 * 0.7f)
+        assertTrue(rule.onAllNodes(hasText("Showing 50 of 80"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test
+    fun `selecting text covers the whole answer`() {
+        device(phone)
+        save(english)
+        show()
+        until(hasText("api-1", substring = true))
+        click(hasContentDescription("Share"))
+        click(hasContentDescription("More options") and androidx.compose.ui.test.hasAnyAncestor(hasScrollToIndexAction()))
+        click(hasText("Select text"))
+        until(hasText("What happened", substring = true) and hasText("See Server health for more.", substring = true))
+        shot("select-text")
+        device("iw-rIL-ldrtl-$phone", dark = true)
+        save(hebrew)
+        AssistantSessions.clear(rule.activity)
+        show(dark = true)
+        until(hasText("api-1", substring = true))
+        click(hasContentDescription("אפשרויות נוספות") and androidx.compose.ui.test.hasAnyAncestor(hasScrollToIndexAction()))
+        click(hasText("בחירת טקסט"))
+        until(hasText("מה קרה", substring = true) and hasText("The panel is called Memory.", substring = true))
+        shot("select-text-hebrew")
+    }
+
+    @Test
+    fun `copied text has no hidden marks`() {
+        var copied: androidx.compose.ui.platform.ClipEntry? = null
+        val real = object : androidx.compose.ui.platform.Clipboard {
+            override val nativeClipboard get() = error("not used")
+            override suspend fun getClipEntry() = copied
+            override suspend fun setClipEntry(clipEntry: androidx.compose.ui.platform.ClipEntry?) { copied = clipEntry }
+        }
+        kotlinx.coroutines.runBlocking {
+            val clean = io.github.yogevm15.grafana.assistant.ui.CleanClipboard(real)
+            clean.setClipEntry(androidx.compose.ui.platform.ClipEntry(android.content.ClipData.newPlainText(null, "\u2066up{a=\"b\"}\u2069 זה \u2066x\u2069")))
+            assertEquals("up{a=\"b\"} זה x", copied!!.clipData.getItemAt(0).text.toString())
+            clean.setClipEntry(null)
+            assertEquals(null, copied)
+        }
+    }
+
+    @Test
+    fun `the footer wraps on a narrow screen with large text`() {
+        for (language in listOf("", "iw-rIL-ldrtl-")) {
+            device("${language}w320dp-h640dp-port-320dpi", fontScale = 1.5f)
+            val asked = ChatMessage.User("Why?")
+            val e = Exchange("Why?", listOf(Step.Text(if (language.isEmpty()) "Because." else "כי ככה.")), usage = english.usage, model = "example/large")
+            val versions = listOf(1, 2).map { Version(e, listOf(asked, ChatMessage.Assistant("Because."))) }
+            save(e.copy(versions = versions, version = 0))
+            AssistantSessions.clear(rule.activity)
+            show()
+            until(hasContentDescription(if (language.isEmpty()) "Next answer" else "התשובה הבאה"))
+            shot("footer-narrow${if (language.isEmpty()) "" else "-hebrew"}")
+        }
+    }
+
+    @Test
+    fun `usage details on a low screen can be scrolled`() {
+        device("w640dp-h320dp-land-320dpi")
+        save(Exchange("Why?", listOf(Step.Text("Because.")), usage = english.usage, model = "a-provider/a-model-with-a-very-long-name-that-takes-more-than-half-of-the-line"))
+        show()
+        until(hasContentDescription("Copy answer"))
+        click(hasContentDescription("More options") and androidx.compose.ui.test.hasAnyAncestor(hasScrollToIndexAction()))
+        click(hasText("Usage"))
+        until(hasText("Input tokens"))
+        shot("usage-low")
+        assertTrue(shown(SemanticsMatcher("scrolls") { n -> n.config.getOrElseNullable(SemanticsProperties.VerticalScrollAxisRange) { null }?.let { it.maxValue() > 0 && !n.config.contains(SemanticsActions.ScrollToIndex) } == true }))
+    }
+
+    @Test
+    fun `typed text in dialogs survives a restart of the screen`() {
+        device(phone)
+        val tester = StateRestorationTester(rule)
+        val rules = listOf(io.github.yogevm15.grafana.assistant.engine.Rule("1", "Use Celsius"))
+        tester.setContent { Theme(false) { io.github.yogevm15.grafana.assistant.ui.Settings(null, rules, emptyList(), {}) } }
+        settle()
+        click(hasText("Use Celsius"))
+        rule.onNode(hasSetTextAction()).performTextReplacement("Use Kelvin")
+        settle()
+        tester.emulateSavedInstanceStateRestore()
+        settle()
+        until(hasText("Use Kelvin"))
+        assertTrue(shown(hasText("Edit rule")))
+    }
+
+    @Test
+    fun `renaming survives a restart of the screen`() {
+        device(phone)
+        val tester = StateRestorationTester(rule)
+        val chats = listOf(ConversationSummary("a", "First", System.currentTimeMillis()))
+        tester.setContent { Theme(false) { io.github.yogevm15.grafana.assistant.ui.History(chats, "a", null, io.github.yogevm15.grafana.assistant.ui.HistoryActions()) } }
+        settle()
+        click(hasContentDescription("Options for First"))
+        click(hasText("Rename"))
+        rule.onNode(hasText("First") and hasSetTextAction()).performTextReplacement("Second")
+        settle()
+        tester.emulateSavedInstanceStateRestore()
+        settle()
+        until(hasText("Second"))
+    }
+
+    @Test
+    fun `nothing can be edited without a message field`() {
+        device(phone)
+        save(english)
+        show()
+        until(hasContentDescription("Example Large", substring = true))
+        list[0].performScrollToIndex(0)
+        until(hasContentDescription("Edit message"))
+        AssistantSessions.clear(rule.activity)
+        grafana.signedOut = true
+        device(phone)
+        show()
+        until(hasText("Sign in"))
+        list[0].performScrollToIndex(0)
+        settle()
+        assertTrue(!shown(hasContentDescription("Edit message")))
+    }
+
+    @Test
+    fun `a summary being made is shown`() {
+        for (language in listOf("", "iw-rIL-ldrtl-")) {
+            device(language + phone, dark = language.isNotEmpty())
+            save(english, english)
+            AssistantSessions.clear(rule.activity)
+            show(dark = language.isNotEmpty())
+            grafana.replies.clear()
+            grafana.replies += Reply.late(20_000, Reply.text("Summary"))
+            click(hasContentDescription(if (language.isEmpty()) "Context" else "הקשר", substring = true))
+            click(hasText(if (language.isEmpty()) "Summarize now" else "סיכום עכשיו"))
+            until(hasText(if (language.isEmpty()) "Summarizing older messages" else "מסכם הודעות ישנות"))
+            settle(1500)
+            shot("compacting${if (language.isEmpty()) "" else "-hebrew"}")
+        }
+    }
+
+    @Test
+    fun `opened steps belong to their conversation`() {
+        device("w1280dp-h800dp-land-240dpi")
+        save(english, id = "second", title = "Second chat", active = false)
+        save(english)
+        show()
+        until(hasText("api-1", substring = true))
+        list[1].performScrollToIndex(0)
+        click(hasText("3 steps"))
+        until(hasText("Queried metrics"))
+        click(hasText("Second chat"))
+        settle(1000)
+        list[1].performScrollToIndex(0)
+        until(hasText("3 steps"))
+        assertTrue(!shown(hasText("Queried metrics")))
+    }
+
+    @Test
+    fun `refusals are said in the user's language`() {
+        device("iw-rIL-ldrtl-$phone")
+        fun failed(kind: FailureKind) = Exchange("שאלה", listOf(Step.Text("תחילת תשובה")), Failure(kind, "The server's own words"))
+        save(failed(FailureKind.UsageLimit), failed(FailureKind.OwnAnswers), failed(FailureKind.UnknownCost))
+        show()
+        until(hasText("המחיר של המודל הזה לא ידוע", substring = true))
+        shot("refusals-hebrew")
+        assertTrue(!shown(hasText("The server's own words", substring = true)))
+    }
+
+    @Test
+    fun `continue is said in the language of the question`() {
+        fun of(user: String, answer: String = "") = continueText(Exchange(user, listOf(Step.Text(answer))))
+        assertEquals("Continue", of("Summarize the dashboard שרתים please", "It has memory and CPU panels."))
+        assertEquals("Continue", of("What changed?", "הפאנל Memory השתנה"))
+        assertEquals("המשך", of("למה api-1 קפץ?"))
+        assertEquals("تابع", of("ما الذي تغير؟"))
+        assertEquals("המשך", of("123", "הכול תקין"))
+        assertEquals("Continue", of("?"))
+    }
+
+    @Test
+    fun `signing out takes the notification away`() {
+        device(phone)
+        shadowOf(rule.activity.application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        save(english)
+        show()
+        val manager = shadowOf(rule.activity.getSystemService(android.app.NotificationManager::class.java))
+        io.github.yogevm15.grafana.assistant.background.AnswerNotifications.showFinished(
+            rule.activity, io.github.yogevm15.grafana.assistant.state.AssistantEvent.Finished("main", "A private title", english),
+        )
+        assertEquals(1, manager.size())
+        AssistantSessions.clear(rule.activity)
+        assertEquals(0, manager.size())
     }
 }

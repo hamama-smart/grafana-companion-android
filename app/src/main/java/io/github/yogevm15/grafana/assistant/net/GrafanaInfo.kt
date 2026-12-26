@@ -32,7 +32,7 @@ data class GrafanaInfo(
         suspend fun load(session: GrafanaSession): GrafanaInfo = coroutineScope {
             val settings = async { json(session.getOrThrow("api/frontend/settings")) }
             val user = async { json(session.getOrThrow("api/user")) }
-            val timezone = async { session.get("api/user/preferences").takeIf { it.ok }?.let { parseObject(it.body)?.str("timezone") } }
+            val timezone = async { timezone(session) }
             val s = settings.await()
             val u = user.await()
             val orgId = u.optLong("orgId", session.user.orgId)
@@ -52,6 +52,14 @@ data class GrafanaInfo(
                 apps = s.obj("apps")?.keys()?.asSequence()?.toSet().orEmpty(),
                 rendererAvailable = s.optBoolean("rendererAvailable"),
             )
+        }
+
+        /** The user's own choice, else the default of their team, organization or server. */
+        private suspend fun timezone(session: GrafanaSession): String? {
+            val own = session.get("api/user/preferences").takeIf { it.ok }?.let { parseObject(it.body)?.str("timezone") }
+            if (!own.isNullOrEmpty()) return own
+            // Only what the web app starts from has the defaults applied.
+            return session.get("bootdata").takeIf { it.ok }?.let { parseObject(it.body)?.obj("user")?.str("timezone") }
         }
 
         private fun json(body: String): JSONObject = parseObject(body) ?: throw JSONException("Grafana's answer could not be read.")
@@ -80,7 +88,9 @@ class UserStorage(
         val res = session().get("${base(info)}/${name(info)}")
         if (res.code == 404) return null
         if (!res.ok) throw HttpStatusException(res.code, res.message ?: "Grafana answered ${res.code}.")
-        val data = parseObject(res.body)?.obj("spec")?.obj("data") ?: return emptyMap()
+        // Anything else, such as a proxy's sign-in page, doesn't say what is stored.
+        val spec = parseObject(res.body)?.obj("spec") ?: throw JSONException("The user storage could not be read.")
+        val data = spec.obj("data") ?: return emptyMap()
         return data.keys().asSequence().mapNotNull { k -> data.str(k)?.let { k to it } }.toMap()
     }
 

@@ -33,7 +33,7 @@ class Reply(val make: () -> MockResponse) {
             stream(sse(chunks(text, reasoning) + chunk(JSONObject(), finish) + usage(prompt, 480)))
         }
 
-        fun calls(vararg calls: Pair<String, String>, text: String = "", reasoning: String? = null, finish: String = "tool_calls") = Reply {
+        fun calls(vararg calls: Pair<String, String>, text: String = "", reasoning: String? = null, finish: String = "tool_calls", prompt: Int = 11000) = Reply {
             val fragments = calls.flatMapIndexed { i, (name, args) ->
                 val half = args.length / 2
                 listOf(
@@ -42,8 +42,11 @@ class Reply(val make: () -> MockResponse) {
                     JSONObject().put("index", i).put("function", JSONObject().put("arguments", args.drop(half))),
                 ).map { chunk(JSONObject().put("tool_calls", JSONArray().put(it))) }
             }
-            stream(sse(chunks(text, reasoning) + fragments + chunk(JSONObject(), finish) + usage(11000, 60)))
+            stream(sse(chunks(text, reasoning) + fragments + chunk(JSONObject(), finish) + usage(prompt, 60)))
         }
+
+        /** [reply], but not before [ms] have passed. */
+        fun late(ms: Long, reply: Reply) = Reply { reply.make().setHeadersDelay(ms, TimeUnit.MILLISECONDS) }
 
         /** Sends [text] and then nothing more, with the connection open. */
         fun hanging(text: String, reasoning: String? = null) = Reply {
@@ -90,6 +93,11 @@ class FakeGrafana(subPath: String = "") : AutoCloseable {
     val toolCalls = CopyOnWriteArrayList<String>()
     val storage = java.util.concurrent.ConcurrentHashMap<String, String>()
     var storageExists = true
+
+    /** Answers requests for the user storage in its place, unless it returns null. */
+    var storageAnswer: (RecordedRequest) -> MockResponse? = { null }
+    var bootTimezone: String? = null
+    var timezone = "utc"
     var mcpAsEvents = false
     var signedOut = false
     var query: (JSONObject) -> String = { TIME_SERIES() }
@@ -132,10 +140,11 @@ class FakeGrafana(subPath: String = "") : AutoCloseable {
             path.endsWith("/mcp/grafana") -> mcp(JSONObject(body))
             path == "/api/frontend/settings" -> json(SETTINGS)
             path == "/api/user" -> json("""{"id":1,"uid":"u1","orgId":1,"login":"demo"}""")
-            path == "/api/user/preferences" -> json("""{"timezone":"utc"}""")
+            path == "/api/user/preferences" -> json("""{"timezone":"$timezone"}""")
+            path == "/bootdata" && bootTimezone != null -> json("""{"user":{"timezone":"$bootTimezone"},"settings":{}}""")
             path == "/api/ds/query" -> json(query(JSONObject(body)))
             path.startsWith("/api/dashboards/uid/") -> json(DASHBOARD)
-            path.startsWith("/apis/userstorage.grafana.app/") -> storage(request, body)
+            path.startsWith("/apis/userstorage.grafana.app/") -> storageAnswer(request) ?: storage(request, body)
             else -> MockResponse().setResponseCode(404).setBody("""{"message":"Not found"}""")
         }
     }
@@ -171,8 +180,8 @@ class FakeGrafana(subPath: String = "") : AutoCloseable {
 
     companion object {
         const val CONFIG = """{"configured":true,"models":[
-            {"id":"example/large","label":"Example Large","reasoning":true,"vision":true,"contextLength":200000,"defaultContext":128000},
-            {"id":"example/small","label":"Example Small","reasoning":false,"vision":false,"contextLength":32000,"defaultContext":32000}],
+            {"id":"example/large","label":"Example Large","reasoning":true,"vision":true,"contextLength":200000,"defaultContext":128000,"promptPrice":3,"completionPrice":15},
+            {"id":"example/small","label":"Example Small","reasoning":false,"vision":false,"contextLength":32000,"defaultContext":32000,"promptPrice":0.15,"completionPrice":0.6}],
             "defaultModel":"example/large","efforts":["none","low","medium","high"],"defaultEffort":"medium",
             "orgRules":[{"id":"o1","text":"Times are in UTC.","enabled":true}],"isAdmin":true}"""
         /** The two recommended models and many others. */

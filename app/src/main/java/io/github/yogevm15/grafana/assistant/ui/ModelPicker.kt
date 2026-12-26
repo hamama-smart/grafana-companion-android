@@ -57,13 +57,13 @@ private fun price(v: Double) = "$" + DecimalFormat("0.####", DecimalFormatSymbol
 
 /** The price, the context and whether the model sees images, as far as they're known. */
 @Composable
-internal fun modelDetails(m: ModelOption): String = listOfNotNull(
+internal fun modelDetails(m: ModelOption): String = inOneLine(listOfNotNull(
     if (m.promptPrice == null || m.completionPrice == null) null
     else if (m.promptPrice == 0.0 && m.completionPrice == 0.0) stringResource(R.string.assistant_model_free)
     else stringResource(R.string.assistant_model_price, price(m.promptPrice), price(m.completionPrice)),
     m.contextLength?.let { stringResource(R.string.assistant_model_context, formatTokens(it)) },
     if (m.vision) stringResource(R.string.assistant_model_images) else null,
-).joinToString(" · ") { "\u2068$it\u2069" }
+))
 
 /** Recommended models first, then all the provider offers. */
 @Composable

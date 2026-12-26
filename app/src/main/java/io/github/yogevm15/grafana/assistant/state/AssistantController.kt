@@ -52,6 +52,8 @@ import io.github.yogevm15.grafana.assistant.engine.definition
 import io.github.yogevm15.grafana.assistant.engine.int
 import io.github.yogevm15.grafana.assistant.engine.isAvailable
 import io.github.yogevm15.grafana.assistant.engine.isReadOnlyTool
+import io.github.yogevm15.grafana.assistant.engine.mergeChanges
+import io.github.yogevm15.grafana.assistant.engine.mergeRules
 import io.github.yogevm15.grafana.assistant.engine.modelHistory
 import io.github.yogevm15.grafana.assistant.engine.obj
 import io.github.yogevm15.grafana.assistant.engine.arr
@@ -91,6 +93,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
@@ -103,8 +106,11 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
@@ -163,6 +169,11 @@ class AssistantController(
     private var catalogAt = 0L
     private var catalogJob: Job? = null
     private var preferences = JSONObject()
+
+    /** The preferences and rules as last seen in Grafana; what differs from them was changed here and isn't saved there yet. */
+    private var savedPreferences = JSONObject()
+    private var savedRules = emptyList<Rule>()
+    private val syncing = Mutex()
     private var loading: Job? = null
 
     /** The answer or summary being worked on. */
@@ -180,12 +191,15 @@ class AssistantController(
     init {
         scope.launch {
             val saved = store.settings()
+            val rules = parseRules(saved.opt("rules"))
             preferences = saved.obj("preferences") ?: JSONObject()
+            savedPreferences = saved.obj("savedPreferences") ?: preferences
+            savedRules = saved.opt("savedRules")?.let(::parseRules) ?: rules
             val list = store.list()
             // The conversation that was on screen continues, if it was used recently.
             val active = saved.str("active")?.let(store::load)
                 ?.takeIf { System.currentTimeMillis() - it.updatedAt < RESUME_WITHIN_MS }
-            set { copy(conversations = list, current = active ?: current, userRules = parseRules(saved.opt("rules")), mode = AssistantMode.of(saved.str("mode"))) }
+            set { copy(conversations = list, current = active ?: current, userRules = rules, mode = AssistantMode.of(saved.str("mode"))) }
             saved.str("draft")?.takeIf { it.isNotEmpty() && input.text.isEmpty() }?.let(::type)
         }
         refresh()
@@ -265,7 +279,7 @@ class AssistantController(
             set { copy(health = health) }
         }
         launch {
-            grafanaInfo()?.let { loadUserStorage(it) }
+            syncSettings()
             toolSet(now.model)
         }
         launch { readUsage() }
@@ -286,21 +300,51 @@ class AssistantController(
         return info
     }
 
-    private suspend fun loadUserStorage(info: GrafanaInfo) {
+    /**
+     * Brings the rules and preferences together with those in Grafana, which
+     * the web version changes too. Nothing is written there without having read
+     * it just before: a record is always replaced as a whole. False when Grafana
+     * couldn't be read or written; changes are kept for the next time.
+     */
+    private suspend fun syncSettings(): Boolean = syncing.withLock {
         try {
-            val data = userStorage.read(info).orEmpty()
-            val rules = parseRules(data["rules"] ?: "")
+            val info = grafanaInfo() ?: return false
+            val stored = userStorage.read(info).orEmpty()
+            val theirRules = parseRules(stored["rules"])
+            val theirPreferences = stored["preferences"]?.let(::parseObject) ?: JSONObject()
+            // Up to the write nothing else runs, so no change of the user is missed.
+            val rules = mergeRules(savedRules, now.userRules, theirRules)
+            val merged = mergeChanges(savedPreferences, preferences, theirPreferences)
+            savedRules = theirRules
+            savedPreferences = theirPreferences
+            preferences = merged
             set { copy(userRules = rules) }
-            data["preferences"]?.let(::parseObject)?.let { preferences = it }
             applyPreferences()
-            keep {
-                store.setSetting("rules", rulesToJson(rules))
-                store.setSetting("preferences", preferences)
+            keepSettings()
+            if (rules != theirRules) {
+                userStorage.write(info, "rules", rulesToJson(rules))
+                savedRules = rules
             }
+            if (merged.toString() != theirPreferences.toString()) {
+                userStorage.write(info, "preferences", merged.toString())
+                savedPreferences = merged
+            }
+            keepSettings()
+            true
         } catch (_: Exception) {
             // The rules and preferences last seen on this phone are used.
             currentCoroutineContext().ensureActive()
+            false
         }
+    }
+
+    private fun keepSettings() = keep {
+        store.setSettings(
+            mapOf(
+                "rules" to rulesToJson(now.userRules), "savedRules" to rulesToJson(savedRules),
+                "preferences" to preferences, "savedPreferences" to savedPreferences,
+            ),
+        )
     }
 
     /** Uses the user's saved choices, as far as the admin still offers them. */
@@ -369,21 +413,10 @@ class AssistantController(
     private fun chosenSize(model: String?): Int? = model?.let { preferences.obj("contextSizes")?.int(it) }
 
     private fun savePreferences(change: JSONObject.() -> Unit) = scope.launch {
-        preferences = (parseObject(preferences.toString()) ?: JSONObject()).apply(change)
+        preferences = JSONObject(preferences.toString()).apply(change)
         applyPreferences()
-        keep { store.setSetting("preferences", preferences) }
-        saveUserStorage("preferences", preferences.toString())
-    }
-
-    private suspend fun saveUserStorage(key: String, value: String): Boolean {
-        val saved = try {
-            grafanaInfo()?.let { userStorage.write(it, key, value) } != null
-        } catch (_: Exception) {
-            currentCoroutineContext().ensureActive()
-            false
-        }
-        if (!saved) _events.tryEmit(AssistantEvent.SettingsNotSaved)
-        return saved
+        keepSettings()
+        if (!syncSettings()) _events.tryEmit(AssistantEvent.SettingsNotSaved)
     }
 
     fun setModel(id: String) = savePreferences { put("model", id) }
@@ -402,9 +435,8 @@ class AssistantController(
     fun saveRules(rules: List<Rule>) = scope.launch {
         val clean = cleanRules(rules)
         set { copy(userRules = clean) }
-        val json = rulesToJson(clean)
-        keep { store.setSetting("rules", json) }
-        saveUserStorage("rules", json)
+        keepSettings()
+        if (!syncSettings()) _events.tryEmit(AssistantEvent.SettingsNotSaved)
     }
 
     // --- tools -------------------------------------------------------------------
@@ -476,7 +508,8 @@ class AssistantController(
     fun delete(id: String, removed: (Conversation) -> Unit) = scope.launch {
         if (running?.id == id) return@launch
         val c = store.load(id)
-        set { copy(conversations = store.delete(id)) }
+        val left = store.delete(id)
+        set { copy(conversations = left) }
         if (now.current.id == id) {
             endEdit()
             show(Conversation.new())
@@ -645,8 +678,9 @@ class AssistantController(
         var outcome: AgentOutcome? = null
         val job = scope.launch { outcome = run.run() }
         work = job
-        job.join()
-        run.finish(outcome)
+        // Also when the assistant is closed: what is written so far is kept.
+        withContext(NonCancellable) { job.join() }
+        if (scope.isActive) run.finish(outcome) else run.interrupt(outcome)
     }
 
     /** One answer from the question to the saved result. */
@@ -680,6 +714,14 @@ class AssistantController(
             )
         }
 
+        /** Saves an answer that ended because the assistant was closed; the user can continue it. */
+        fun interrupt(outcome: AgentOutcome?) {
+            val added = outcome?.added.orEmpty().map { m ->
+                if (m is ChatMessage.Assistant && m.content.endsWith(STOPPED_NOTE)) m.copy(content = m.content.removeSuffix(STOPPED_NOTE) + INTERRUPTED_NOTE) else m
+            }.ifEmpty { closeAnswer(emptyList(), "", INTERRUPTED_NOTE, "") }
+            store(exchange.copy(steps = steps.filterNot { it is Step.Tool && it.status == ToolStatus.Running }), listOf(question) + added, pending = true)
+        }
+
         private fun store(e: Exchange, messages: List<ChatMessage>, pending: Boolean) {
             val shown = if (versions.isEmpty()) e else {
                 val all = (versions + Version(e.bare(), messages)).takeLast(MAX_VERSIONS)
@@ -711,13 +753,14 @@ class AssistantController(
             val tools = toolSet(s.model)
             val size = s.config?.model(s.model).let { it?.contextSize(s.contextSize) ?: 65536 }
             val prompt = prompt(s, info)
-            val fixed = estimator.of(prompt) + estimator.ofLength(tools.chars) +
-                estimator.of(rulesForPrompt(s.config?.orgRules.orEmpty()))
+            val orgRules = rulesForPrompt(s.config?.orgRules.orEmpty())
             val env = ToolEnv(session, info, exchange.context ?: base.exchanges.lastOrNull { it.context != null }?.context, ::openPage) { spec, data ->
                 synchronized(charts) { charts[spec] = data }
             }
             val deps = AgentDeps(
                 complete = { messages, noTools, onUpdate ->
+                    // With what the last round taught about the model's tokens.
+                    val fixed = estimator.of(prompt) + (if (noTools) 0 else estimator.ofLength(tools.chars)) + estimator.of(orgRules)
                     val fit = estimator.fit(messages, maxOf(1000, size - fixed - outputReserve(size)))
                     val estimated = fixed + estimator.of(fit.messages)
                     val turn = backend.complete(
@@ -728,7 +771,7 @@ class AssistantController(
                             if (noTools) null else tools.definitions,
                         ),
                         onUpdate,
-                    ) { retry -> set { copy(retry = retry?.let { RetryNotice(it.status, System.currentTimeMillis() + it.delayMs) }) } }
+                    ) { retry -> set { copy(retry = retry?.let { RetryNotice(it.status, System.currentTimeMillis() + it.delayMs, it.code == USAGE_BUSY) }) } }
                     val usage = turn.usage
                     if (usage != null) estimator.calibrate(estimated, usage.promptTokens)
                     turn.copy(usage = usage?.copy(contextSize = size, dropped = fit.dropped, shortened = fit.shortened))
@@ -792,7 +835,10 @@ class AssistantController(
             set { copy(live = null, retry = null, health = if (ended) Health.SessionEnded else health) }
             _events.tryEmit(AssistantEvent.Finished(finished.id, finished.title, finished.exchanges.last()))
             // The model may have been removed since the configuration was read.
-            if ((end.failure as? ProviderException)?.let { it.status == 400 && it.code != UNKNOWN_COST } == true) refresh()
+            if ((end.failure as? ProviderException)?.let { it.status == 400 && it.code != UNKNOWN_COST } == true) {
+                catalogAt = 0
+                refresh()
+            }
             readUsageSoon()
         }
     }
@@ -806,8 +852,8 @@ class AssistantController(
             when {
                 e.code == USAGE_LIMIT -> FailureKind.UsageLimit
                 e.code == UNKNOWN_COST -> FailureKind.UnknownCost
-                // This one says what to wait for.
-                e.status == 429 && e.code != USAGE_BUSY -> FailureKind.RateLimited
+                e.code == USAGE_BUSY -> FailureKind.OwnAnswers
+                e.status == 429 -> FailureKind.RateLimited
                 else -> FailureKind.Provider
             },
             e.message.orEmpty(),
@@ -874,12 +920,19 @@ class AssistantController(
         var event: AssistantEvent? = null
         val job = scope.launch {
             event = try {
-                compact(c, force = true, next = null)?.let { done ->
-                    val next = c.copy(compaction = done, updatedAt = System.currentTimeMillis())
-                    save(next)
-                    set { if (current.id == next.id) copy(current = next) else this }
-                    AssistantEvent.Compacted
-                } ?: AssistantEvent.CompactFailed
+                val done = compact(c, force = true, next = null)
+                // It may have been renamed or deleted meanwhile.
+                val latest = store.load(c.id)
+                when {
+                    latest == null -> null
+                    done == null -> AssistantEvent.CompactFailed
+                    else -> {
+                        val next = c.copy(title = latest.title, compaction = done, updatedAt = System.currentTimeMillis())
+                        save(next)
+                        set { if (current.id == next.id) copy(current = next) else this }
+                        AssistantEvent.Compacted
+                    }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

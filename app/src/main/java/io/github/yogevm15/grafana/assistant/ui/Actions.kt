@@ -2,6 +2,7 @@ package io.github.yogevm15.grafana.assistant.ui
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.unit.Dp
 import io.github.yogevm15.grafana.assistant.engine.ChartData
 import io.github.yogevm15.grafana.assistant.engine.ChartSpec
 import io.github.yogevm15.grafana.assistant.engine.explorePath
@@ -24,7 +25,10 @@ class ContentActions(
     /** The time zone charts are read in. */
     val zone: () -> ZoneId = ZoneId::systemDefault,
     val chartData: suspend (ChartSpec, fresh: Boolean) -> ChartData = { _, _ -> ChartData(emptyList()) },
-)
+) {
+    /** How tall each chart was when last shown, for the place it takes while it loads again. */
+    val chartHeights: MutableMap<ChartSpec, Dp> = HashMap()
+}
 
 val LocalContentActions = staticCompositionLocalOf { ContentActions() }
 

@@ -45,6 +45,15 @@ class MarkdownTest {
     }
 
     @Test
+    fun `tabs stay in code and nowhere else`() {
+        assertEquals("all:\n\tgo build\n\t\tx\ty", (parseMarkdown("```make\nall:\n\tgo build\n\t\tx\ty\n```").single() as Block.Code).code)
+        val list = parseMarkdown("1. First\n\n\t```go\n\tfunc a() {\n\t\treturn\n\t}\n\t```\n\n2. Second\n\t- Inner").single() as Block.Items
+        assertEquals(listOf(Block.Paragraph("First"), Block.Code("go", "func a() {\n\treturn\n}")), list.items[0].blocks)
+        assertTrue(list.items[1].blocks[1] is Block.Items)
+        assertEquals(Block.Code("", "a\n\tb"), (parseMarkdown("> ```\n> a\n> \tb\n> ```").single() as Block.Quote).blocks.single())
+    }
+
+    @Test
     fun `reads inline marks`() {
         val n = parseInline("a **b *c*** `d*e*` [f](/d/x?a=1) ~~g~~ https://example.com/a_b_c. snake_case_name", false)
         assertEquals("a b c d*e* f g https://example.com/a_b_c. snake_case_name", plainText(n))

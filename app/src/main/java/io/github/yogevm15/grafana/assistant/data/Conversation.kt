@@ -31,6 +31,9 @@ enum class FailureKind {
 
     /** The model has no known price, which a user with a limit needs. */
     UnknownCost,
+
+    /** The user has a limit and too many other answers running. */
+    OwnAnswers,
 }
 
 data class Failure(val kind: FailureKind, val message: String = "")
@@ -127,7 +130,15 @@ fun conversationFrom(o: JSONObject): Conversation? = o.str("id")?.let { Conversa
     compaction = o.obj("compaction")?.let {
         Compaction(it.str("summary").orEmpty(), it.int("upTo") ?: 0, it.long("at") ?: 0, it.int("tokensBefore") ?: 0)
     },
-) }
+).withInterruptedVersion() }
+
+/** An answer that was interrupted while asking again never became one of the versions; the earlier ones stay in reach. */
+private fun Conversation.withInterruptedVersion(): Conversation {
+    val last = exchanges.lastOrNull() ?: return this
+    if (last.versions.isEmpty() || last.version < last.versions.size) return this
+    val all = (last.versions + Version(last.bare(), messages.drop(last.messagesBefore))).takeLast(MAX_VERSIONS)
+    return copy(exchanges = exchanges.dropLast(1) + last.copy(versions = all, version = all.lastIndex))
+}
 
 private fun Exchange.toJson(): JSONObject = JSONObject()
     .put("user", user)

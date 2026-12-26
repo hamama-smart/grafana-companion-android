@@ -1,6 +1,5 @@
 package io.github.yogevm15.grafana.assistant.engine
 
-import org.json.JSONException
 import org.json.JSONObject
 
 /** One streamed completion so far. */
@@ -99,13 +98,7 @@ class SseParser {
     }
 }
 
-fun parseObject(raw: String): JSONObject? = try {
-    JSONObject(raw)
-} catch (_: JSONException) {
-    null
-}
-
 /** Whether a call's arguments can be run: empty, or a complete JSON object (a cut-off call isn't). */
-fun argumentsComplete(raw: String): Boolean = raw.isBlank() || (raw.trimEnd().endsWith('}') && parseObject(raw) != null)
+fun argumentsComplete(raw: String): Boolean = raw.isBlank() || (raw.trimStart().startsWith('{') && isJson(raw))
 
 fun parseArguments(raw: String): JSONObject = if (raw.isBlank()) JSONObject() else parseObject(raw) ?: JSONObject()

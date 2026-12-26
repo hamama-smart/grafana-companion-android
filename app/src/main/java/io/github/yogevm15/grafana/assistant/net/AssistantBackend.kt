@@ -66,11 +66,10 @@ data class AssistantConfig(
     fun model(id: String?): ModelOption? = models.firstOrNull { it.id == id }
 
     fun with(catalog: ModelCatalog?): AssistantConfig {
+        // What the configuration says is newer than the list.
         val recommended = models.filter { it.recommended }
         val ids = recommended.mapTo(HashSet()) { it.id }
-        // The full list knows the prices, the configuration doesn't.
-        val full = catalog?.models.orEmpty().associateBy { it.id }
-        return copy(models = recommended.map { full[it.id]?.copy(recommended = true) ?: it } + catalog?.models.orEmpty().filter { it.id !in ids })
+        return copy(models = recommended + catalog?.models.orEmpty().filter { it.id !in ids }.map { it.copy(recommended = false) })
     }
 }
 
@@ -139,7 +138,7 @@ const val UNKNOWN_COST = "unknown_cost"
 /** The user has a limit and too many answers running; unlike the others it passes by itself. */
 const val USAGE_BUSY = "usage_busy"
 
-data class RetryInfo(val attempt: Int, val delayMs: Long, val status: Int)
+data class RetryInfo(val attempt: Int, val delayMs: Long, val status: Int, val code: String? = null)
 
 class CompletionRequest(
     val model: String?,
@@ -230,7 +229,7 @@ class AssistantBackend(
                 if (started || !transient || attempt >= MAX_ATTEMPTS) throw e
                 val wait = 1000L * (1 shl (attempt - 1)) * (0.75 + Random.nextDouble() / 2)
                 val delayMs = (maxOf(provider?.retryAfterMs ?: 0, wait.toLong()).coerceAtMost(30_000) * backoff).toLong()
-                onRetry(RetryInfo(attempt, delayMs, provider?.status ?: 0))
+                onRetry(RetryInfo(attempt, delayMs, provider?.status ?: 0, provider?.code))
                 delay(delayMs)
                 attempt++
             }

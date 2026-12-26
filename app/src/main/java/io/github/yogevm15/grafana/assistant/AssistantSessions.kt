@@ -44,7 +44,7 @@ object AssistantSessions {
             it.useSession(session)
             return it
         }
-        clear()
+        clear(app)
         watchForeground(app as? Application)
         val store = ConversationStore(ConversationStore.folder(app.noBackupFilesDir, wanted.baseUrl, wanted.orgId, wanted.login))
         val next = AssistantController(session, store)
@@ -63,7 +63,9 @@ object AssistantSessions {
      * keeping what is written so far. Saved conversations stay on the phone.
      * Can be called at any time and more than once.
      */
-    fun clear() {
+    fun clear(context: Context) {
+        // Its notification has the title of a conversation.
+        AnswerNotifications.clearFinished(context.applicationContext)
         watch?.cancel()
         controller?.let { closing = it.close() }
         controller = null
@@ -75,9 +77,8 @@ object AssistantSessions {
      * rules of every server and user from this phone. The rules in Grafana stay.
      */
     suspend fun deleteAll(context: Context) {
-        clear()
         val app = context.applicationContext
-        AnswerNotifications.clearFinished(app)
+        clear(app)
         // An answer that was running writes once more as it ends.
         closing?.join()
         withContext(Dispatchers.IO) { ConversationStore.deleteAll(app.noBackupFilesDir) }

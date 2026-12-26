@@ -78,3 +78,9 @@ class TestSession(override val baseUrl: HttpUrl, override val user: GrafanaUser 
             .use { check(it.isSuccessful) { "Login answered ${it.code}" } }
     }
 }
+
+/** JSON with its keys in order, to compare. */
+fun sorted(json: String): String {
+    fun of(v: Any?): String = if (v is JSONObject) v.keys().asSequence().sorted().joinToString(",", "{", "}") { "$it:${of(v.get(it))}" } else v.toString()
+    return of(JSONObject(json))
+}

@@ -1,7 +1,6 @@
 package io.github.yogevm15.grafana.assistant.engine
 
 import org.json.JSONArray
-import org.json.JSONException
 import org.json.JSONObject
 import java.util.UUID
 
@@ -17,7 +16,7 @@ fun parseRules(raw: Any?): List<Rule> = when (raw) {
     }
     is String -> {
         val text = raw.trim()
-        val json = if (text.startsWith("[")) try { JSONArray(text) } catch (_: JSONException) { null } else null
+        val json = if (text.startsWith("[")) parseArray(text) else null
         if (json != null) parseRules(json)
         else text.lines().map { it.trim() }.filter { it.isNotEmpty() }.mapIndexed { i, t -> Rule("legacy-$i", t) }
     }
@@ -28,6 +27,27 @@ fun cleanRules(rules: List<Rule>): List<Rule> = rules.map { it.copy(text = it.te
 
 fun rulesToJson(rules: List<Rule>): String =
     rules.toJsonArray { JSONObject().put("id", it.id).put("text", it.text).put("enabled", it.enabled) }.toString()
+
+/**
+ * Puts the changes from [base] to [mine] into [theirs], which may have been
+ * changed in other places meanwhile. A rule deleted here but reworded
+ * elsewhere stays.
+ */
+fun mergeRules(base: List<Rule>, mine: List<Rule>, theirs: List<Rule>): List<Rule> {
+    val before = base.associateBy { it.id }
+    val after = mine.associateBy { it.id }
+    val kept = theirs.mapNotNull { rule ->
+        val old = before[rule.id]
+        val new = after[rule.id]
+        when {
+            new != null && new != old -> new
+            new == null && old != null && old.text == rule.text -> null
+            else -> rule
+        }
+    }
+    val ids = theirs.mapTo(HashSet()) { it.id }
+    return kept + mine.filter { it.id !in ids && it != before[it.id] }
+}
 
 /** The enabled rules as a Markdown list for the prompt. */
 fun rulesForPrompt(rules: List<Rule>): String =

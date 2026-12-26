@@ -130,20 +130,20 @@ class ControllerTest {
         grafana.replies += Reply.hanging("Half")
         c.send("Question")
         until { liveSteps.orEmpty().any { it is Step.Text && it.text == "Half" } }
-        // The process dies.
-        c.close()
+        // The assistant is closed; what was written goes with the conversation.
+        c.close().join()
         c = controller()
         val s = until { health == Health.Ready && current.exchanges.isNotEmpty() }
         val e = s.lastExchange!!
         assertTrue(e.pending)
         assertFalse(s.busy)
-        assertEquals("Let me look.", e.answer)
+        assertEquals("Let me look.\n\nHalf", e.answer)
         grafana.replies.clear()
         grafana.replies += Reply.text("Finished")
         assertEquals("Finished", ask("Continue").lastExchange!!.answer)
         val sent = grafana.completions.last().getJSONArray("messages").objects()
         assertEquals("Result of list_datasources", sent.first { it.getString("role") == "tool" }.getString("content"))
-        assertTrue(sent.any { it.optString("content").contains(INTERRUPTED_NOTE) })
+        assertTrue(sent.any { it.optString("content") == "Half\n\n$INTERRUPTED_NOTE" })
     }
 
     @Test
@@ -311,6 +311,133 @@ class ControllerTest {
         assertEquals("[]", grafana.storage["rules"])
     }
 
+    private fun broken(r: okhttp3.mockwebserver.RecordedRequest) = MockResponse().setResponseCode(if (r.method == "GET") 500 else 200).setBody("{}")
+    private fun writes() = grafana.requests.count { "user-storage" in it.path!! && it.method != "GET" }
+    private fun webRules() = parseRules(grafana.storage["rules"]).map { it.text }
+
+    @Test
+    fun `rules that weren't read are not overwritten`() = runBlocking {
+        c.close().join()
+        grafana.storage["rules"] = """[{"id":"1","text":"From the web","enabled":true}]"""
+        grafana.storage["preferences"] = """{"model":"example/small","effort":"high","contextSizes":{"example/small":16000}}"""
+        grafana.storageAnswer = ::broken
+        c = controller()
+        ready()
+        val told = async(start = CoroutineStart.UNDISPATCHED) { c.events.first { it is AssistantEvent.SettingsNotSaved } }
+        c.saveRules(c.state.value.userRules + newRule("From the phone")).join()
+        c.setEffort("low").join()
+        withTimeout(5000) { told.await() }
+        assertEquals(0, writes())
+        assertEquals(listOf("From the phone"), c.state.value.userRules.map { it.text })
+        // Even after a restart, both changes find their place once Grafana answers again.
+        c.close().join()
+        grafana.storageAnswer = { null }
+        c = controller()
+        until { userRules.size == 2 && model == "example/small" && effort == "low" }
+        withTimeout(5000) { while (writes() < 2) kotlinx.coroutines.delay(20) }
+        assertEquals(listOf("From the web", "From the phone"), webRules())
+        assertEquals(sorted("""{"model":"example/small","effort":"low","contextSizes":{"example/small":16000}}"""), sorted(grafana.storage["preferences"]!!))
+    }
+
+    @Test
+    fun `changes made on the web meanwhile are kept`() = runBlocking {
+        c.close().join()
+        grafana.storage["rules"] = """[{"id":"1","text":"One","enabled":true},{"id":"2","text":"Two","enabled":true}]"""
+        c = controller()
+        ready()
+        until { userRules.size == 2 }
+        grafana.storage["rules"] = """[{"id":"1","text":"One, changed","enabled":true},{"id":"2","text":"Two","enabled":true},{"id":"3","text":"Three","enabled":true}]"""
+        grafana.storage["preferences"] = """{"model":"example/small"}"""
+        c.saveRules(c.state.value.userRules.filter { it.id != "2" }).join()
+        assertEquals(listOf("One, changed", "Three"), webRules())
+        c.setEffort("high").join()
+        assertEquals(sorted("""{"model":"example/small","effort":"high"}"""), sorted(grafana.storage["preferences"]!!))
+        assertEquals("example/small", c.state.value.model)
+    }
+
+    @Test
+    fun `a choice made while the settings are read stays`() = runBlocking {
+        c.close().join()
+        grafana.storage["rules"] = """[{"id":"1","text":"One","enabled":true}]"""
+        grafana.storage["preferences"] = """{"model":"example/small","effort":"high"}"""
+        val stored = JSONObject().put("spec", JSONObject().put("data", JSONObject(grafana.storage.toMap()))).toString()
+        val asked = java.util.concurrent.CountDownLatch(1)
+        grafana.storageAnswer = { r ->
+            if (asked.count > 0 && r.method == "GET") { asked.countDown(); grafana.json(stored).setHeadersDelay(700, java.util.concurrent.TimeUnit.MILLISECONDS) } else null
+        }
+        c = controller()
+        until { health == Health.Ready }
+        asked.await()
+        val saves = listOf(c.setEffort("low"), c.saveRules(listOf(newRule("New"))))
+        until { effort == "low" }
+        saves.forEach { it.join() }
+        val s = c.state.value
+        assertEquals("low" to "example/small", s.effort to s.model)
+        assertEquals(listOf("One", "New"), webRules())
+        assertEquals("low", JSONObject(grafana.storage["preferences"]!!).getString("effort"))
+    }
+
+    @Test
+    fun `the list of models is read again when a model is refused`() = runBlocking {
+        grafana.models = { grafana.json(FakeGrafana.MODELS) }
+        ready()
+        c.loadModels()
+        until { config!!.models.size > 2 }
+        c.setModel("acme/writer").join()
+        // An admin took it away meanwhile.
+        grafana.models = { grafana.json(FakeGrafana.MODELS.replace("acme/writer", "acme/other")) }
+        grafana.replies += Reply.error(400, "This model isn't offered")
+        grafana.replies += Reply.text("Hi")
+        ask("Hello")
+        until { model == "example/large" }
+        assertEquals(2, grafana.count("/resources/models"))
+    }
+
+    @Test
+    fun `renaming or deleting during a summary stays`() = runBlocking {
+        ready()
+        ask("One")
+        val id = ask("Two").current.id
+        grafana.replies += Reply.late(700, Reply.text("summary"))
+        c.compactNow()
+        until { compacting }
+        c.rename(id, "New name").join()
+        val s = until { !compacting && current.compaction != null }
+        assertEquals("New name", s.current.title)
+        assertEquals("New name", ConversationStore(tmp.root).load(id)!!.title)
+        c.compactNow().join()
+        ask("Three")
+        c.compactNow()
+        until { compacting }
+        c.delete(id) {}.join()
+        until { !compacting }
+        assertNull(ConversationStore(tmp.root).load(id))
+        assertTrue(c.state.value.conversations.isEmpty())
+    }
+
+    @Test
+    fun `a full phone doesn't end the app`() = runBlocking {
+        ready()
+        val id = ask("Question").current.id
+        java.io.File(tmp.root, "index.json").delete()
+        java.io.File(tmp.root, "index.json/x").mkdirs()
+        c.delete(id) {}.join()
+        assertTrue(until { conversations.isEmpty() }.conversations.isEmpty())
+        assertEquals("Hello", ask("Still there?").lastExchange!!.answer)
+    }
+
+    @Test
+    fun `the token estimate settles within a long answer`() = runBlocking {
+        ready()
+        fun size() = c.contextInfo(c.state.value, "")!!.let { i -> i.parts.first { it.key == ContextKey.Tools }.tokens + i.parts.first { it.key == ContextKey.Instructions }.tokens }
+        val before = size()
+        val prompt = (before * 1.3).toInt()
+        repeat(12) { grafana.replies += Reply.calls("list_datasources" to "{}", prompt = prompt) }
+        grafana.replies += Reply.text("Done", prompt = prompt)
+        ask("Question")
+        assertTrue("$before -> ${size()}", size() <= before * 1.35)
+    }
+
     @Test
     fun `a model that is gone is replaced by the default`() = runBlocking {
         c.close()
@@ -379,7 +506,6 @@ class ControllerTest {
         val s = until { config!!.models.size > 2 }
         assertEquals(155, s.config!!.models.size)
         assertEquals(listOf("example/large", "example/small"), s.config!!.models.filter { it.recommended }.map { it.id })
-        // The configuration doesn't have the price.
         assertEquals(3.0, s.config!!.model("example/large")!!.promptPrice!!, 0.0)
         c.setModel("acme/writer")
         until { model == "acme/writer" }
@@ -527,7 +653,8 @@ class ControllerTest {
         grafana.replies.clear()
         grafana.replies += busy()
         val failure = ask("Again").lastExchange!!.failure!!
-        assertEquals(FailureKind.Provider, failure.kind)
+        assertTrue(notices.isNotEmpty() && notices.all { it.ownAnswers })
+        assertEquals(FailureKind.OwnAnswers, failure.kind)
         assertEquals("You already have 3 answers running. Wait for one to finish.", failure.message)
         assertTrue(c.state.value.canAsk)
     }

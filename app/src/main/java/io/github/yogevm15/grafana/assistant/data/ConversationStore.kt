@@ -72,8 +72,12 @@ class ConversationStore(private val dir: File) {
     /** Small values of this user on this phone: the open conversation, the draft, the last known rules. */
     fun settings(): JSONObject = read(settings)?.let(::parseObject) ?: JSONObject()
 
-    fun setSetting(key: String, value: Any?) {
-        write(settings, settings().put(key, value ?: JSONObject.NULL).toString())
+    fun setSetting(key: String, value: Any?) = setSettings(mapOf(key to value))
+
+    fun setSettings(values: Map<String, Any?>) {
+        val all = settings()
+        values.forEach { (key, value) -> all.put(key, value ?: JSONObject.NULL) }
+        write(settings, all.toString())
     }
 
     private fun ids(): Set<String> =
@@ -82,10 +86,14 @@ class ConversationStore(private val dir: File) {
 
     private fun file(id: String) = File(dir, PREFIX + id.filter { it.isLetterOrDigit() || it == '-' } + ".json")
 
-    private fun writeIndex(list: List<ConversationSummary>) = write(
-        index,
-        list.toJsonArray { JSONObject().put("id", it.id).put("title", it.title).put("updatedAt", it.updatedAt) }.toString(),
-    )
+    /** The list can always be made from the files again, so failing to write it isn't an error. */
+    private fun writeIndex(list: List<ConversationSummary>) {
+        try {
+            write(index, list.toJsonArray { JSONObject().put("id", it.id).put("title", it.title).put("updatedAt", it.updatedAt) }.toString())
+        } catch (_: IOException) {
+            index.delete()
+        }
+    }
 
     private fun read(file: File): String? = try {
         if (file.exists()) file.readText() else null
@@ -97,9 +105,10 @@ class ConversationStore(private val dir: File) {
     private fun write(file: File, text: String) {
         dir.mkdirs()
         val tmp = File(dir, file.name + ".tmp")
-        tmp.writeText(text)
-        if (!tmp.renameTo(file)) {
-            tmp.copyTo(file, overwrite = true)
+        try {
+            tmp.writeText(text)
+            if (!tmp.renameTo(file)) throw IOException("${file.name} can't be replaced.")
+        } finally {
             tmp.delete()
         }
     }

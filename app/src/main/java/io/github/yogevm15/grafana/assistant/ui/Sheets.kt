@@ -187,7 +187,7 @@ fun ContextSheetContent(info: ContextInfo, busy: Boolean, onSize: (Int) -> Unit,
 @Composable
 private fun partColor(i: Int, count: Int): Color {
     val c = MaterialTheme.colorScheme
-    val stops = listOf(c.primary, c.tertiary, c.secondary, c.outline)
+    val stops = listOf(c.primary, c.tertiary, c.secondary, c.onSurfaceVariant)
     val at = if (count < 2) 0f else i * (stops.size - 1f) / (count - 1)
     val n = at.toInt().coerceAtMost(stops.size - 2)
     return androidx.compose.ui.graphics.lerp(stops[n], stops[n + 1], at - n)

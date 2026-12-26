@@ -35,8 +35,13 @@ sealed interface GrafanaTools {
 /** The answer being written, which may belong to a conversation that isn't on screen. */
 data class LiveAnswer(val conversationId: String, val steps: List<Step>)
 
-/** The provider is busy; the request is sent again at [until] (System.currentTimeMillis). */
-data class RetryNotice(val status: Int, val until: Long)
+/** The request is sent again at [until] (System.currentTimeMillis). */
+data class RetryNotice(
+    val status: Int,
+    val until: Long,
+    /** It waits for other answers of the same user, not for the provider. */
+    val ownAnswers: Boolean = false,
+)
 
 data class ChatState(
     val conversations: List<ConversationSummary> = emptyList(),

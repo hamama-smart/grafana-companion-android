@@ -26,7 +26,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,7 +46,12 @@ import io.github.yogevm15.grafana.assistant.net.MonthlyUsage
 /** This month's usage, the user's rules, and the organization's to read. */
 @Composable
 fun Settings(usage: MonthlyUsage?, rules: List<Rule>, orgRules: List<Rule>, onSave: (List<Rule>) -> Unit, modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues()) {
-    var editing by remember { mutableStateOf<Rule?>(null) }
+    var editing by rememberSaveable(
+        stateSaver = Saver<Rule?, List<Any>>(
+            { r -> if (r == null) emptyList() else listOf(r.id, r.text, r.enabled) },
+            { if (it.isEmpty()) null else Rule(it[0] as String, it[1] as String, it[2] as Boolean) },
+        ),
+    ) { mutableStateOf<Rule?>(null) }
     LazyColumn(modifier.fillMaxSize(), contentPadding = contentPadding, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (usage != null) {
             item { Header(stringResource(R.string.assistant_month)) }

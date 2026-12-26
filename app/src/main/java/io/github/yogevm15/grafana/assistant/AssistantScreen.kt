@@ -62,18 +62,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -102,6 +105,7 @@ import io.github.yogevm15.grafana.assistant.state.Health
 import io.github.yogevm15.grafana.assistant.ui.ChatItemBuilder
 import io.github.yogevm15.grafana.assistant.ui.ChatRows
 import io.github.yogevm15.grafana.assistant.ui.Composer
+import io.github.yogevm15.grafana.assistant.ui.CleanClipboard
 import io.github.yogevm15.grafana.assistant.ui.ComposerActions
 import io.github.yogevm15.grafana.assistant.ui.ContentActions
 import io.github.yogevm15.grafana.assistant.ui.ContextSheetContent
@@ -121,9 +125,11 @@ import io.github.yogevm15.grafana.assistant.ui.OptionsSheetContent
 import io.github.yogevm15.grafana.assistant.ui.Settings
 import io.github.yogevm15.grafana.assistant.ui.ToolsBanner
 import io.github.yogevm15.grafana.assistant.ui.UsageBanner
+import io.github.yogevm15.grafana.assistant.ui.WaitingRow
 import io.github.yogevm15.grafana.assistant.ui.exploreQuery
 import io.github.yogevm15.grafana.assistant.ui.failureText
 import io.github.yogevm15.grafana.assistant.ui.linkTarget
+import io.github.yogevm15.grafana.assistant.ui.markdown.isRtl
 import io.github.yogevm15.grafana.assistant.ui.rememberFollowState
 import io.github.yogevm15.grafana.data.GrafanaSession
 import kotlinx.coroutines.Dispatchers
@@ -176,7 +182,8 @@ fun AssistantScreen(
         onPauseOrDispose { controller.onHidden() }
     }
     val content = rememberContentActions(controller, onOpenInGrafana, onOpenWebAssistant)
-    CompositionLocalProvider(LocalContentActions provides content) {
+    val clipboard = LocalClipboard.current
+    CompositionLocalProvider(LocalContentActions provides content, LocalClipboard provides remember(clipboard) { CleanClipboard(clipboard) }) {
         Assistant(controller, page, { page = it }, onOpenInGrafana, onOpenWebAssistant, onSessionEnded, contentPadding, modifier)
     }
 }
@@ -279,15 +286,19 @@ private fun Assistant(
             val wide = maxWidth >= 720.dp
             val listWidth = if (maxWidth >= 1000.dp) 340.dp else 280.dp
             val low = maxHeight < 420.dp
+            // A phone on its side with the keyboard open: only what is needed to write.
+            val tiny = maxHeight < 240.dp
             val shown = if (wide && page == Page.History) Page.Chat else page
             BackHandler(shown != Page.Chat) { setPage(Page.Chat) }
+            // What a page looked like is kept while another one is shown.
+            val pages = rememberSaveableStateHolder()
             Row(Modifier.fillMaxSize()) {
                 if (wide) Surface(
                     Modifier.width(listWidth).fillMaxHeight(),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                 ) {
                     Column {
-                        FilledTonalButton(newChat, Modifier.padding(16.dp).fillMaxWidth()) {
+                        if (!tiny) FilledTonalButton(newChat, Modifier.padding(16.dp).fillMaxWidth()) {
                             Icon(Icons.Outlined.AddComment, null, Modifier.padding(end = 8.dp).size(18.dp))
                             Text(stringResource(R.string.assistant_new_chat))
                         }
@@ -303,12 +314,12 @@ private fun Assistant(
                             (fadeOut() + slideOutHorizontally { if (forward) -it / 10 else it / 10 })
                     },
                     label = "page",
-                ) { p ->
+                ) { p -> pages.SaveableStateProvider(p.name) {
                     Column(Modifier.fillMaxSize()) {
                         when (p) {
-                            Page.Chat -> ChatPage(controller, state, finished, wide, low, setPage, newChat, onOpenWebAssistant, onSessionEnded, onOpenInGrafana)
+                            Page.Chat -> ChatPage(controller, state, finished, wide, low, tiny, setPage, newChat, onOpenWebAssistant, onSessionEnded, onOpenInGrafana)
                             Page.History -> {
-                                Bar(stringResource(R.string.assistant_history), { setPage(Page.Chat) })
+                                if (!tiny) Bar(stringResource(R.string.assistant_history), { setPage(Page.Chat) })
                                 History(state.conversations, state.current.id, state.live?.conversationId, history, contentPadding = PaddingValues(bottom = 16.dp))
                             }
                             Page.Settings -> {
@@ -322,9 +333,9 @@ private fun Assistant(
                             }
                         }
                     }
-                }
+                } }
             }
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = if (shown == Page.Chat) 140.dp else 0.dp))
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = if (shown == Page.Chat && !tiny) 140.dp else 0.dp))
         }
     }
 }
@@ -354,6 +365,7 @@ private fun ChatPage(
     finished: AssistantEvent.Finished?,
     wide: Boolean,
     low: Boolean,
+    tiny: Boolean,
     setPage: (Page) -> Unit,
     newChat: () -> Unit,
     onOpenWebAssistant: () -> Unit,
@@ -395,7 +407,7 @@ private fun ChatPage(
     )
 
     val empty = state.current.exchanges.isEmpty()
-    Bar(state.current.title.ifEmpty { stringResource(R.string.assistant_title) }, null, small = state.current.title.isNotEmpty()) {
+    if (!tiny) Bar(state.current.title.ifEmpty { stringResource(R.string.assistant_title) }, null, small = state.current.title.isNotEmpty()) {
         var menu by remember { mutableStateOf(false) }
         if (!wide) {
             IconButton({ focusManager.clearFocus(); setPage(Page.History) }) { Icon(Icons.Outlined.History, stringResource(R.string.assistant_history)) }
@@ -411,18 +423,22 @@ private fun ChatPage(
     }
     Column(Modifier.fillMaxSize()) {
         if (empty) EmptyChat(state, notices, { controller.send(it) }, Modifier.weight(1f))
-        else Messages(rows, state, scroll, messages, Modifier.weight(1f).fillMaxWidth())
+        // Opened steps and windows belong to one conversation.
+        else key(rows.conversationId) { Messages(rows, state, scroll, messages, Modifier.weight(1f).fillMaxWidth()) }
         Column(
-            Modifier.align(Alignment.CenterHorizontally).widthIn(max = 744.dp).padding(horizontal = 12.dp).padding(top = 8.dp, bottom = 12.dp),
+            Modifier.align(Alignment.CenterHorizontally).widthIn(max = 744.dp).padding(horizontal = 12.dp).padding(top = if (tiny) 4.dp else 8.dp, bottom = if (tiny) 4.dp else 12.dp),
             Arrangement.spacedBy(8.dp),
         ) {
             val slow = rememberAskToNotify(state.liveSteps != null)
-            AnimatedVisibility(slow.ask, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+            AnimatedVisibility(state.compacting, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+                WaitingRow(state.retry, stringResource(R.string.assistant_compacting))
+            }
+            if (!tiny) AnimatedVisibility(slow.ask, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                 NotifyBanner(slow.allow, slow.dismiss)
             }
-            if (!empty) HealthBanner(state.health, notices)
-            if (state.health == Health.Ready && !toolsNoticeClosed) ToolsBanner(state, notices) { toolsNoticeClosed = true }
-            state.usage?.takeIf { state.health == Health.Ready && it.near && (it.reached || !nearClosed) }?.let { usage ->
+            if (!empty && !tiny) HealthBanner(state.health, notices)
+            if (state.health == Health.Ready && !toolsNoticeClosed && !tiny) ToolsBanner(state, notices) { toolsNoticeClosed = true }
+            state.usage?.takeIf { !tiny && state.health == Health.Ready && it.near && (it.reached || !nearClosed) }?.let { usage ->
                 UsageBanner(usage, notices.checkUsage) { nearClosed = true }
             }
             // Nothing can be sent until an admin or signing in has fixed it.
@@ -441,12 +457,18 @@ private fun ChatPage(
                     openContext = { contextOpen = true },
                 ),
                 maxLines = if (low) 2 else 8,
+                oneRow = tiny,
             )
         }
     }
     // Anything the user asks for brings the end of the conversation into view.
     val busyHere = state.liveSteps != null
-    LaunchedEffect(busyHere) { if (busyHere) scroll.jump(rows.items.size) }
+    // But not again when coming back to an answer that is still being written.
+    var wasBusy by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(busyHere) {
+        if (busyHere && !wasBusy) scroll.jump(rows.items.size)
+        wasBusy = busyHere
+    }
 
     Announcement(finished)
     if (options) ModalBottomSheet({ options = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -525,10 +547,11 @@ private fun rememberAskToNotify(answering: Boolean): AskToNotify {
 
 /** "Continue" in the conversation's language, since the model answers in the language it is asked in. */
 internal fun continueText(e: Exchange): String {
-    val text = e.user + " " + e.answer
+    // A few Hebrew words in an English question don't make it Hebrew.
+    val rtl = isRtl(e.user) ?: isRtl(e.answer)
     return when {
-        text.any { it in '\u05D0'..'\u05EA' } -> "המשך"
-        text.any { it in '\u0620'..'\u064A' } -> "تابع"
-        else -> "Continue"
+        rtl != true -> "Continue"
+        (e.user + e.answer).count { it in '\u0620'..'\u064A' } > (e.user + e.answer).count { it in '\u05D0'..'\u05EA' } -> "تابع"
+        else -> "המשך"
     }
 }

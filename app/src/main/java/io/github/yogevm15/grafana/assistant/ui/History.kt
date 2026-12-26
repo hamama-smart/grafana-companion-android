@@ -80,7 +80,7 @@ fun History(
     contentPadding: PaddingValues = PaddingValues(),
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    var renaming by remember { mutableStateOf<ConversationSummary?>(null) }
+    var renaming by rememberSaveable { mutableStateOf<String?>(null) }
     val found by produceState(conversations, conversations, query) {
         if (query.isNotBlank()) delay(150)
         value = if (query.isBlank()) conversations else actions.search(query)
@@ -106,13 +106,13 @@ fun History(
                 }
                 list.forEach { c ->
                     item(key = c.id, contentType = "row") {
-                        HistoryRow(c, c.id == currentId, c.id == runningId, now, { actions.select(c.id) }, { renaming = c }, { actions.delete(c.id) }, Modifier.animateItem())
+                        HistoryRow(c, c.id == currentId, c.id == runningId, now, { actions.select(c.id) }, { renaming = c.id }, { actions.delete(c.id) }, Modifier.animateItem())
                     }
                 }
             }
         }
     }
-    renaming?.let { c -> RenameDialog(c.title, { renaming = null }) { actions.rename(c.id, it); renaming = null } }
+    conversations.firstOrNull { it.id == renaming }?.let { c -> RenameDialog(c.title, { renaming = null }) { actions.rename(c.id, it); renaming = null } }
 }
 
 @Composable

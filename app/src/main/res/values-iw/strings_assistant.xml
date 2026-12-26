@@ -110,6 +110,7 @@
     <string name="assistant_compact_body">זה קורה מעצמו כשההקשר כמעט מלא.</string>
     <string name="assistant_compacted">%1$s טוקנים כבר סוכמו.</string>
     <string name="assistant_compact_now">סיכום עכשיו</string>
+    <string name="assistant_compacting">מסכם הודעות ישנות</string>
     <string name="assistant_compact_done">ההודעות הישנות סוכמו</string>
     <string name="assistant_compact_failed">לא ניתן היה לסכם</string>
     <string name="assistant_context_size">גודל ההקשר</string>
@@ -170,8 +171,12 @@
     <string name="assistant_error_session">החיבור ל-Grafana הסתיים.</string>
     <string name="assistant_error_empty">המודל לא החזיר תשובה.</string>
     <string name="assistant_error_rate_limited">ספק ה-AI עמוס. כדאי להמתין רגע ולנסות שוב.</string>
+    <string name="assistant_error_usage_limit">ניצלת את כל התקרה החודשית.</string>
+    <string name="assistant_error_unknown_cost">המחיר של המודל הזה לא ידוע, ולכן אי אפשר להשתמש בו עם תקרה חודשית.</string>
+    <string name="assistant_error_own_answers">התשובות האחרות שלך עדיין נכתבות. כדאי לנסות שוב כשהן יסתיימו.</string>
     <string name="assistant_error_unknown">משהו השתבש.</string>
     <string name="assistant_retry_busy">ספק ה-AI עמוס. ניסיון נוסף בעוד %1$d שנ\'</string>
+    <string name="assistant_retry_own">התשובות האחרות שלך עדיין נכתבות. ניסיון נוסף בעוד %1$d שנ\'</string>
     <string name="assistant_retry_down">ספק ה-AI לא מגיב. ניסיון נוסף בעוד %1$d שנ\'</string>
     <string name="assistant_retry_offline">אין גישה ל-Grafana. ניסיון נוסף בעוד %1$d שנ\'</string>
 
@@ -223,6 +228,9 @@
     <string name="assistant_chart_highest">הגבוה ביותר</string>
     <string name="assistant_chart_other">אחר</string>
     <string name="assistant_chart_series_summary">%1$s: אחרון %2$s, מינימום %3$s, מקסימום %4$s</string>
+    <string name="assistant_chart_no_data">אין נתונים בטווח הזמן הזה</string>
+    <string name="assistant_show_some">הצגת %1$d מתוך %2$d</string>
+    <string name="assistant_showing_some">מוצגים %1$d מתוך %2$d</string>
     <string name="assistant_show_all">הצגת כל ה-%1$d</string>
 
     <!-- Notifications -->

@@ -352,7 +352,61 @@ class CompactionTest {
     }
 }
 
+class JsonTest {
+    // Android's parser takes all of these, the one in these tests some.
+    @Test
+    fun `only real JSON passes`() {
+        listOf(
+            "{\"a\":\"line\nbreak\"}", "{'a':1}", "{a:1}", "{\"a\":1}{\"b\":2}", "{\"a\":1} and more", "{\"a\":1", "{\"a\":1,}", "[1,]", "{\"a\"=1}",
+            "{\"a\":01}", "{\"a\":\"\\x\"}", "{\"a\":\"\\u12g4\"}", "{\"a\"}", "", "nul", "// note\n{}", "[1 2]",
+        ).forEach { assertFalse(it, isJson(it)) }
+        listOf(
+            "{}", " { } ", "[]", "\"text\"", "null", "-1.5e+3", "{\"a\":[1,true,null,{\"b\":\"\\u00e9\\n\\\"\"}], \"c\" : 0}", "{\"a\":\"שלום\"}",
+        ).forEach { assertTrue(it, isJson(it)) }
+        assertFalse(isJson("[".repeat(5000)))
+        assertTrue(isJson("{\"q\":\"${"x".repeat(200_000)}\"}"))
+    }
+
+    @Test
+    fun `two calls in one or a broken string are not run`() {
+        assertFalse(argumentsComplete("{\"a\":1}{\"b\":2}"))
+        assertFalse(argumentsComplete("{\"expr\":\"up\n\"}"))
+        assertFalse(argumentsComplete("[1]"))
+        assertTrue(argumentsComplete(" {\"a\":1}\n"))
+    }
+
+    @Test
+    fun `puts changes into a copy that changed elsewhere`() {
+        fun o(s: String) = JSONObject(s)
+        val merged = mergeChanges(
+            base = o("""{"model":"a","contextSizes":{"a":1}}"""),
+            mine = o("""{"model":"b","contextSizes":{"a":1,"b":2}}"""),
+            theirs = o("""{"model":"a","effort":"high","contextSizes":{"a":5,"c":3}}"""),
+        )
+        assertEquals(sorted("""{"model":"b","effort":"high","contextSizes":{"a":5,"b":2,"c":3}}"""), sorted(merged.toString()))
+    }
+}
+
 class RulesTest {
+    @Test
+    fun `a rule that starts with a bracket is still a rule`() {
+        assertEquals(listOf("[prod] is the live server", "Be short"), parseRules("[prod] is the live server\nBe short").map { it.text })
+    }
+
+    @Test
+    fun `puts changed rules into a list that changed elsewhere`() {
+        val a = Rule("a", "A")
+        val b = Rule("b", "B")
+        val new = Rule("n", "New")
+        val theirs = listOf(a, b.copy(text = "B2"), Rule("c", "C"))
+        assertEquals(theirs + new, mergeRules(listOf(a, b), listOf(a, b, new), theirs))
+        assertEquals(theirs.drop(1), mergeRules(listOf(a, b), listOf(b), theirs))
+        assertEquals(listOf(a.copy(enabled = false)) + theirs.drop(1), mergeRules(listOf(a, b), listOf(a.copy(enabled = false), b), theirs))
+        // Never seen before: nothing of theirs is taken away.
+        assertEquals(theirs + new, mergeRules(emptyList(), listOf(new), theirs))
+        assertEquals(theirs, mergeRules(listOf(a, b), listOf(a, b), theirs))
+    }
+
     @Test
     fun `reads every stored format`() {
         assertEquals(listOf("a", "b"), parseRules("a\n\nb ").map { it.text })
