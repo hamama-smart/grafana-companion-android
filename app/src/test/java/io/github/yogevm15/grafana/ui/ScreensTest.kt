@@ -207,4 +207,28 @@ class ScreensTest {
         rule.onNodeWithText("Disk almost full").assertExists()
     }
 
+    @Test
+    fun `names keep their own writing direction and stay in their place`() {
+        val name = "דשבורד CPU של שרתים - 100%"
+        val tag = "a-tag-without-an-end-".repeat(8)
+        val board = Fakes.library.dashboards.first().copy(title = name, isStarred = true, tags = listOf(tag))
+        val state = Fakes.ready.copy(library = Fakes.library.copy(dashboards = listOf(board)), recents = emptyList(), alerts = listOf(Fakes.alerts[0].copy(name = name)))
+        val filter = BrowseFilter(tags = setOf(tag))
+        var isHome by mutableStateOf(true)
+        rule.setContent {
+            GrafanaCompanionTheme(darkTheme = false, wallpaperColors = false) {
+                if (isHome) HomeScreen(state, HomeActions(), PaddingValues())
+                else BrowseIndex(state.library!!).let { BrowseScreen(state, BrowseState(filter, it, it.browse(filter)), TextFieldState(), BrowseActions(), PaddingValues()) }
+            }
+        }
+        // Hebrew in an English app needs marks around it, or its end moves to its beginning.
+        val wrapped = BidiFormatter.getInstance(false).unicodeWrap(name)!!
+        assertEquals("of an alert and of a dashboard", 2, rule.onAllNodes(hasText(wrapped)).fetchSemanticsNodes().size)
+        isHome = false
+        rule.waitForIdle()
+        rule.onNode(hasText(wrapped)).assertExists()
+        val chip = rule.onNode(hasText(tag) and hasClickAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)).getUnclippedBoundsInRoot()
+        assertTrue("$chip", chip.bottom - chip.top <= 48.dp && chip.right - chip.left < 400.dp)
+    }
+
 }

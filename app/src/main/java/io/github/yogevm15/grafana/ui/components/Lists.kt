@@ -118,7 +118,7 @@ fun DashboardRow(
         },
         trailingContent = isStarred?.let { starred -> { StarButton(title, starred, onToggleStar) } },
     ) {
-        Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(ownDirection(title), maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 

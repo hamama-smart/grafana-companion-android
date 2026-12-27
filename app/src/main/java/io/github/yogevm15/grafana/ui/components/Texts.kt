@@ -110,6 +110,9 @@ fun timeAgo(time: Long, clock: () -> Long = System::currentTimeMillis): String {
     }
 }
 
+/** Someone else's text keeps its own writing direction, so that a number or a full stop stays at its end. */
+fun ownDirection(text: String): String = BidiFormatter.getInstance().unicodeWrap(text)
+
 /** Joins the parts that are there. Each keeps its own writing direction. */
 fun joinDetails(vararg parts: String?): String {
     val bidi = BidiFormatter.getInstance()

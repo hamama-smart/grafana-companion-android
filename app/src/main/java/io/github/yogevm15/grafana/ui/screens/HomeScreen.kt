@@ -82,6 +82,7 @@ import io.github.yogevm15.grafana.ui.components.StaleBanner
 import io.github.yogevm15.grafana.ui.components.StateAction
 import io.github.yogevm15.grafana.ui.components.StateMessage
 import io.github.yogevm15.grafana.ui.components.joinDetails
+import io.github.yogevm15.grafana.ui.components.ownDirection
 import io.github.yogevm15.grafana.ui.components.problemText
 import io.github.yogevm15.grafana.ui.components.rowColors
 import io.github.yogevm15.grafana.ui.components.rowShapes
@@ -246,7 +247,7 @@ private fun AlertRow(
             null
         },
     ) {
-        Text(alert.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(ownDirection(alert.name), maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -344,9 +345,9 @@ private fun StarredCard(dashboard: DashboardSummary, onOpen: () -> Unit, modifie
             Icon(Icons.Rounded.SpaceDashboard, contentDescription = null, modifier = Modifier.size(24.dp))
             Spacer(Modifier.size(12.dp))
             Column {
-                Text(dashboard.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(ownDirection(dashboard.title), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 dashboard.folderTitle?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(ownDirection(it), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

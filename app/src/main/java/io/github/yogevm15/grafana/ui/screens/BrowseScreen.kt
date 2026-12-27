@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
@@ -94,6 +95,7 @@ import io.github.yogevm15.grafana.ui.components.StaleBanner
 import io.github.yogevm15.grafana.ui.components.StateAction
 import io.github.yogevm15.grafana.ui.components.StateMessage
 import io.github.yogevm15.grafana.ui.components.joinDetails
+import io.github.yogevm15.grafana.ui.components.ownDirection
 import io.github.yogevm15.grafana.ui.components.problemText
 import io.github.yogevm15.grafana.ui.components.rowColors
 import io.github.yogevm15.grafana.ui.components.rowShapes
@@ -301,7 +303,7 @@ private fun FolderRow(entry: FolderEntry, index: Int, count: Int, columns: Int, 
         },
         trailingContent = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null) },
     ) {
-        Text(entry.folder.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(ownDirection(entry.folder.title), maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -326,7 +328,12 @@ private fun FilterRow(browse: BrowseState, actions: BrowseActions) {
             FilterChip(
                 selected = filter.tags.isNotEmpty(),
                 onClick = { isPickingTags = true },
-                label = { Text(if (filter.tags.isEmpty()) stringResource(R.string.browse_tags) else filter.tags.joinToString(", ")) },
+                label = {
+                    Text(
+                        if (filter.tags.isEmpty()) stringResource(R.string.browse_tags) else filter.tags.joinToString(", "),
+                        Modifier.widthIn(max = 240.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 trailingIcon = { Icon(Icons.Rounded.ArrowDropDown, null, Modifier.size(FilterChipDefaults.IconSize)) },
             )
         }
@@ -388,7 +395,7 @@ internal fun TagPicker(tags: List<Pair<String, Int>>, selected: Set<String>, onS
                 FilterChip(
                     selected = tag in selected,
                     onClick = { onSelect(if (tag in selected) selected - tag else selected + tag) },
-                    label = { Text("$tag  $count") },
+                    label = { Text("$tag  $count", Modifier.widthIn(max = 260.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     leadingIcon = if (tag in selected) {
                         { Icon(Icons.Rounded.Check, null, Modifier.size(FilterChipDefaults.IconSize)) }
                     } else {
