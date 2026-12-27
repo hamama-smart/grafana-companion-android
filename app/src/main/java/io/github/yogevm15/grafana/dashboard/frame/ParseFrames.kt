@@ -140,7 +140,8 @@ private fun field(schema: JSONObject, values: List<Any?>, rows: Int, entities: J
     val texts = enumTexts ?: enum?.arr("text")
     val type = when (val t = schema.text("type")) {
         "time" -> FieldType.TIME
-        "number" -> FieldType.NUMBER
+        // Some sources call it a number and send true and false, which is also what Grafana shows then.
+        "number" -> if (values.firstOrNull { it != null } is Boolean && values.all { it == null || it is Boolean }) FieldType.BOOLEAN else FieldType.NUMBER
         "string" -> FieldType.STRING
         "boolean" -> FieldType.BOOLEAN
         "enum" -> null
@@ -149,7 +150,8 @@ private fun field(schema: JSONObject, values: List<Any?>, rows: Int, entities: J
     }
     if (type == null || enumTexts != null) {
         val named = all(values, rows) { v -> (v as? Number)?.let { texts?.opt(it.toInt()).orNull()?.toString() ?: it.toInt().toString() } }
-        return Field(name, FieldType.STRING, named, labels, config.copy(mappings = config.mappings + enumColors(enum, texts)))
+        val states = texts?.let { all -> List(all.length()) { all.opt(it).orNull()?.toString().orEmpty() } }
+        return Field(name, FieldType.STRING, named, labels, config.copy(mappings = config.mappings + enumColors(enum, texts)), states)
     }
     val special = entities?.let { e ->
         listOf(Double.NaN to "NaN", Double.POSITIVE_INFINITY to "Inf", Double.NEGATIVE_INFINITY to "NegInf")

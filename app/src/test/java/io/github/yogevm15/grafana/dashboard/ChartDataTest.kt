@@ -3,12 +3,14 @@ package io.github.yogevm15.grafana.dashboard
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import io.github.yogevm15.grafana.dashboard.chart.LegendOptions
+import io.github.yogevm15.grafana.dashboard.chart.MarkOptions
 import io.github.yogevm15.grafana.dashboard.chart.ScaleKind
 import io.github.yogevm15.grafana.dashboard.chart.ScaleOptions
 import io.github.yogevm15.grafana.dashboard.chart.chartTimeTicks
 import io.github.yogevm15.grafana.dashboard.chart.decimate
 import io.github.yogevm15.grafana.dashboard.chart.fitIntoLines
 import io.github.yogevm15.grafana.dashboard.chart.isolate
+import io.github.yogevm15.grafana.dashboard.chart.marksOf
 import io.github.yogevm15.grafana.dashboard.chart.toggle
 import io.github.yogevm15.grafana.dashboard.chart.valueScale
 import io.github.yogevm15.grafana.dashboard.field.FieldEnv
@@ -16,6 +18,8 @@ import io.github.yogevm15.grafana.dashboard.field.processFields
 import io.github.yogevm15.grafana.dashboard.frame.Field
 import io.github.yogevm15.grafana.dashboard.frame.FieldType
 import io.github.yogevm15.grafana.dashboard.frame.Frame
+import io.github.yogevm15.grafana.dashboard.frame.earlier
+import io.github.yogevm15.grafana.dashboard.frame.parseFrame
 import io.github.yogevm15.grafana.dashboard.model.FieldConfig
 import io.github.yogevm15.grafana.dashboard.model.parseFieldConfigSource
 import io.github.yogevm15.grafana.dashboard.panels.timeseries.ChartProblem
@@ -34,6 +38,10 @@ import io.github.yogevm15.grafana.dashboard.panels.timeseries.tangents
 import io.github.yogevm15.grafana.dashboard.panels.timeseries.timeSource
 import io.github.yogevm15.grafana.dashboard.panels.timeseries.tooltipFor
 import io.github.yogevm15.grafana.dashboard.panels.timeseries.trendSource
+import io.github.yogevm15.grafana.dashboard.query.Annotation
+import io.github.yogevm15.grafana.dashboard.transform.bestWindow
+import io.github.yogevm15.grafana.dashboard.transform.smoothed
+import io.github.yogevm15.grafana.dashboard.transform.smoothing
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -146,10 +154,15 @@ class ChartDataTest {
     @Test fun `stacks add up, negative values downwards`() {
         val x = listOf(0, 10, 20)
         val chart = place(source(listOf(at(x, "a", 1, 2, 3), at(x, "b", 10, null, 30), at(x, "c", -1, -1, -1), at(x, "d", -5, -5, -5)), """"stacking":{"mode":"normal"}"""), emptySet())
-        assertEquals(listOf(11.0, 33.0), chart[1].points.y.toList())
-        assertEquals(listOf(1.0, 3.0), chart[1].base!!.toList())
-        assertEquals(listOf(true, true), chart[1].points.starts.toList())
+        // A missing value adds nothing.
+        assertEquals(listOf(11.0, 2.0, 33.0), chart[1].points.y.toList())
+        assertEquals(listOf(1.0, 2.0, 3.0), chart[1].base!!.toList())
+        assertEquals(listOf(true, false, false), chart[1].points.starts.toList())
         assertEquals(listOf(-6.0, -6.0, -6.0), chart[3].points.y.toList())
+        // But where all are missing, there is nothing.
+        val gap = place(source(listOf(at(listOf(0, 10, 20, 30, 40), "a", 1, 1, null, 1, 1), at(listOf(0, 10, 20, 30, 40), "b", 1, 1, null, null, 1)), """"stacking":{"mode":"normal"}"""), emptySet())
+        assertEquals(listOf(0.0 to 2.0, 10.0 to 2.0, 30.0 to 1.0, 40.0 to 2.0), drawn(gap[1]))
+        assertEquals(listOf(true, false, true, false), gap[1].points.starts.toList())
         // Hiding one lets those above it down.
         val less = place(source(listOf(at(x, "a", 1, 2, 3), at(x, "b", 10, 20, 30)), """"stacking":{"mode":"normal"}"""), setOf("a"))
         assertEquals(listOf(10.0, 20.0, 30.0), less.single().points.y.toList())
@@ -205,6 +218,48 @@ class ChartDataTest {
         assertEquals(setOf("v"), source(listOf(Frame(fields = listOf(times(2), numbers("v", 1, 2)))), """"hideFrom":{"viz":true,"legend":false}""").initiallyHidden)
     }
 
+    @Test fun `enums are lines of named states`() {
+        val frame = parseFrame(
+            JSONObject("""{"schema":{"fields":[{"name":"t","type":"time"},{"name":"v","type":"number"},{"name":"s","type":"enum","config":{"type":{"enum":{"text":["ON","OFF","STANDBY"]}}}}]},"data":{"values":[[1,2,3],[5,6,7],[1,0,1]]}}"""),
+        )!!
+        assertEquals(listOf("ON", "OFF", "STANDBY"), frame.fields[2].states)
+        val series = source(listOf(frame)).series
+        assertEquals(listOf("v", "s"), series.map { it.name })
+        assertEquals(listOf(1.0, 0.0, 1.0), series[1].points.y.toList())
+        assertEquals(listOf("ON", "OFF", "STANDBY"), series[1].states)
+        assertEquals(Curve.STEP_AFTER, series[1].style.curve)
+    }
+
+    @Test fun `true and false in a number field stay what they are`() {
+        fun typeOf(values: String) = parseFrame(JSONObject("""{"schema":{"fields":[{"name":"v","type":"number"}]},"data":{"values":[$values]}}"""))!!.fields[0].type
+        assertEquals(FieldType.BOOLEAN, typeOf("[null,true,false]"))
+        assertEquals(FieldType.NUMBER, typeOf("[1,2]"))
+        assertEquals(FieldType.NUMBER, typeOf("[null]"))
+    }
+
+    @Test fun `earlier data moves onto the panel's time and goes with its series`() {
+        val now = listOf(at(listOf(100, 110), "a", 1, 2), at(listOf(100, 110), "b", 3, 4)).map { it.copy(refId = "A") }
+        val then = at(listOf(0, 10), "b", 5, 6).copy(refId = "A").earlier(100)
+        val series = timeSource(show(now + then), "1 d earlier").series
+        assertEquals("b (1 d earlier)", series[2].title)
+        assertEquals(listOf(100.0, 110.0), series[2].points.x.toList())
+        assertEquals(series[1].color.copy(alpha = 1f), series[2].color.copy(alpha = 1f))
+        assertTrue(series[2].style.dashes.isNotEmpty())
+        // A tooltip for one series shows what it's compared with too.
+        val hits = place(ChartSource(series), emptySet()).mapIndexed { i, s -> Hit(s, 0, 100.0, i.toDouble(), Offset(0f, i * 10f), null) }
+        assertEquals(listOf("b", "b (1 d earlier)"), tooltipFor(hits, 11f, TooltipOptions(true, false, null, false)).rows.map { it.name })
+        assertEquals(listOf("a"), tooltipFor(hits, 1f, TooltipOptions(true, false, null, false)).rows.map { it.name })
+    }
+
+    @Test fun `each query's annotations get a line when the panel says so`() {
+        val all = listOf("x" to 1L, "y" to 2L, "x" to 3L).map { (source, time) -> Annotation(time, time, null, "", emptyList(), "red", source) }
+        assertEquals(listOf(0, 1, 0), marksOf(all, 0.0, 9.0, false, hasLanes = true).map { it.lane })
+        assertEquals(listOf(0, 0), marksOf(all, 2.0, 9.0, false).map { it.lane })
+        assertFalse(MarkOptions.of(JSONObject("""{"annotations":{"multiLane":true}}""")).hasLines)
+        assertEquals(0.2f, MarkOptions.of(JSONObject("""{"annotations":{"multiLane":true,"regions":{"opacity":0.2}}}""")).regionOpacity)
+        assertTrue(MarkOptions.of(JSONObject()).run { hasLines && regionOpacity > 0 })
+    }
+
     @Test fun `series share an axis only when their units agree`() {
         val config = """{"defaults":{"unit":"s"},"overrides":[{"matcher":{"id":"byName","options":"b"},"properties":[{"id":"unit","value":"bytes"}]}]}"""
         val series = timeSource(show(listOf(at(listOf(1), "a", 1), at(listOf(1), "b", 1), at(listOf(1), "c", 1)), config)).series
@@ -227,6 +282,25 @@ class ChartDataTest {
         assertEquals(2.0, s.logBase, 0.0)
         assertTrue(s.thresholds.isDashed && s.thresholds.hasAreas)
         assertTrue(SeriesStyle.of(JSONObject("""{"spanNulls":true}""")).spanNulls.isInfinite())
+    }
+
+    @Test fun `smoothing takes out the noise and leaves what stands out`() {
+        val random = kotlin.random.Random(1)
+        val wave = DoubleArray(1000) { kotlin.math.sin(it / 80.0) * 10 + random.nextDouble() * 6 }
+        val times = LongArray(1000) { it * 1000L }
+        val smooth = smoothed(times, wave, 100)!!
+        fun roughness(v: List<Double>) = v.zipWithNext { a, b -> kotlin.math.abs(b - a) }.average()
+        assertEquals(1000, smooth.size)
+        assertTrue(roughness(smooth) < roughness(wave.toList()) / 10)
+        assertTrue(smooth.max() - smooth.min() > 12)
+        // One spike in a quiet series would drown in any average.
+        assertEquals(1, bestWindow(DoubleArray(200) { if (it == 100) 50.0 else (it % 2).toDouble() * 0.01 }))
+        assertEquals(1, bestWindow(DoubleArray(5) { it.toDouble() }))
+        assertNull(smoothed(times, DoubleArray(1000) { Double.NaN }, 100))
+        assertEquals(listOf(7.0, 7.0), smoothed(longArrayOf(1, 2), doubleArrayOf(Double.NaN, 7.0), 100))
+        val frames = smoothing(listOf(at(listOf(1, 2, 3), "a", 1, null, 3), Frame(fields = listOf(numbers("x", 1)))), JSONObject())
+        assertEquals(listOf(null, null, "Smoothed"), frames.map { it.name })
+        assertEquals(listOf(1.0, 2.0, 3.0), frames[2].fields[1].values)
     }
 
     @Test fun `smooth curves never overshoot`() {

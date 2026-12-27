@@ -87,7 +87,9 @@ internal fun tooltipFor(hits: List<Hit>, y: Float, options: TooltipOptions, maxR
     val shown = if (options.hidesZeros) hits.filter { it.value != 0.0 } else hits
     val main = shown.filter { it.series.series.isDrawn }.minByOrNull { it.distance(y) } ?: shown.minByOrNull { it.distance(y) }
     if (main == null) return TooltipContent(emptyList(), 0, null)
-    var list = if (options.hasAll) shown else listOf(main)
+    // A series of an earlier time only means something next to the one it's compared with.
+    fun isPair(a: Series, b: Series) = a.pair != null && a.pair == b.pair && (a.earlier == null) != (b.earlier == null)
+    var list = if (options.hasAll) shown else listOf(main) + shown.filter { isPair(it.series.series, main.series.series) }
     list = when (options.isDescending) {
         true -> list.sortedByDescending { it.value }
         false -> list.sortedBy { it.value }
@@ -101,7 +103,12 @@ internal fun tooltipFor(hits: List<Hit>, y: Float, options: TooltipOptions, maxR
         } else list.sortedBy { it.distance(y) }.take(maxRows).sortedBy { it.at.y }
     }
     return TooltipContent(
-        list.map { TooltipRow(it.series.series.title, it.series.series.field.at(it.row).full, it.color, isEmphasized = it === main && list.size > 1) },
+        list.map {
+            TooltipRow(
+                it.series.series.title, it.series.series.field.at(it.row).full, it.color, it === main && list.size > 1,
+                it.series.series.earlier != null,
+            )
+        },
         if (options.hasAll) shown.size - list.size else 0, main,
     )
 }

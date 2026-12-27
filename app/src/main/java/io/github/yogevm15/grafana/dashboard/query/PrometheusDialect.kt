@@ -23,7 +23,8 @@ internal object PrometheusDialect : Dialect() {
             "expr" to withFilters(own.fill(expr, "prometheus"), env.filters),
             "interval" to query.model.text("interval")?.let { own.fill(it) },
             "legendFormat" to query.model.text("legendFormat")?.let { own.fill(it) },
-            "exemplar" to false,
+            // Only samples of a stretch of time have them.
+            "exemplar" to (query.model.optBoolean("exemplar") && query.model.optBoolean("range", true)),
         )
     }
 
@@ -32,11 +33,12 @@ internal object PrometheusDialect : Dialect() {
         val automatic = queries.filter { it.model.text("legendFormat") == "__auto" }.mapTo(HashSet()) { it.refId }
         val named = if (automatic.isEmpty()) frames else frames.map { f -> if (f.refId in automatic) nameByLabels(f, frames) else f }
 
-        val tables = named.filter { formatOf(it) == "table" }
-        val heatmaps = named.filter { formatOf(it) == "heatmap" && it.meta.type != "heatmap-cells" }
-        val done = tables.toHashSet<Frame>().also { it += heatmaps }
+        val exemplars = named.filter { it.isExemplars }
+        val tables = named.filter { formatOf(it) == "table" && !it.isExemplars }
+        val heatmaps = named.filter { formatOf(it) == "heatmap" && it.meta.type != "heatmap-cells" && !it.isExemplars }
+        val done = tables.toHashSet<Frame>().also { it += heatmaps; it += exemplars }
         return named.filter { it !in done }.map { it.copy(meta = it.meta.with(preferred = "graph")) } +
-            tablesOf(tables) + heatmaps.groupBy { it.refId }.values.mapNotNull(::bucketsOf)
+            exemplars + tablesOf(tables) + heatmaps.groupBy { it.refId }.values.mapNotNull(::bucketsOf)
     }
 
     /** A metric's name says nothing next to others of the same name, so labels do. */
