@@ -7,8 +7,10 @@ import io.github.yogevm15.grafana.dashboard.load.PlacedPanel
 import io.github.yogevm15.grafana.dashboard.load.PlacedSection
 import io.github.yogevm15.grafana.dashboard.model.Panel
 import io.github.yogevm15.grafana.dashboard.ui.Block
+import io.github.yogevm15.grafana.dashboard.ui.Cell
 import io.github.yogevm15.grafana.dashboard.ui.Room
 import io.github.yogevm15.grafana.dashboard.ui.arrangeBlocks
+import io.github.yogevm15.grafana.dashboard.ui.heightFor
 import io.github.yogevm15.grafana.dashboard.ui.openPanels
 import io.github.yogevm15.grafana.dashboard.ui.rows
 import org.junit.Assert.assertEquals
@@ -70,6 +72,12 @@ class BlocksTest {
         assertEquals(104.dp, height("stat", 2))
         assertFalse("a text is as high as it needs", height("text", 3).isSpecified)
         assertTrue(height("some-plugin", 8).isSpecified)
+    }
+
+    @Test fun `several numbers in a third of a phone all have their room`() {
+        // The title, and tiles of 58 dp with 6 dp between and 8 dp below them.
+        for (count in 2..4) assertTrue("$count", heightFor(Cell(p("a", "stat", 0, 0, 8, 4), 0.dp, 0.dp, 124.dp, 104.dp), count) >= 38.dp + 58.dp * count + 6.dp * (count - 1) + 8.dp)
+        assertEquals(0.dp, heightFor(Cell(p("a", "stat", 0, 0, 8, 4), 0.dp, 0.dp, 124.dp, 104.dp), 1))
     }
 
     @Test fun `a tablet keeps the places of the web page`() {
