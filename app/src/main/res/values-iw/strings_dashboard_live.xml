@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dash_live_connected">מחובר</string>
+    <string name="dash_live_connecting">מתחבר…</string>
+    <string name="dash_live_waiting">ממתין להודעות</string>
+    <string name="dash_live_quiet">הלוח הזה הוגדר לא להציג הודעות.</string>
+    <string name="dash_live_no_channel">לא נבחר ערוץ ללוח הזה.</string>
+    <string name="dash_live_publish">אפשר לשלוח הודעות רק מעמוד האינטרנט של Grafana.</string>
+    <string name="dash_live_nothing">הלוח הזה לא קיבל נתונים.</string>
+    <string name="dash_live_no_cursor">נגיעה בתרשים תציג כאן את הזמן שלו.</string>
+</resources>

@@ -75,7 +75,6 @@ import io.github.yogevm15.grafana.dashboard.model.QueryOptions
 import io.github.yogevm15.grafana.dashboard.panels.PANEL_TYPES
 import io.github.yogevm15.grafana.dashboard.panels.PanelProps
 import io.github.yogevm15.grafana.dashboard.panels.PanelType
-import io.github.yogevm15.grafana.dashboard.query.Annotation
 import io.github.yogevm15.grafana.dashboard.query.QueryProblem
 import io.github.yogevm15.grafana.dashboard.state.PanelState
 import io.github.yogevm15.grafana.ui.components.intervalLabel
@@ -199,8 +198,8 @@ internal fun ColumnScope.PanelContent(
                     type.hugsContent -> Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
                     else -> Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
                 }
-                val props = remember(placed, env, picture, isExpanded, state.annotations) {
-                    propsOf(placed, env, picture, isExpanded, state.annotations)
+                val props = remember(placed, env, picture, isExpanded, state.annotations, state.isStreaming) {
+                    propsOf(placed, env, picture, isExpanded, state)
                 }
                 type.view(props, space.then(padding))
             }
@@ -246,13 +245,15 @@ internal fun ColumnScope.PanelContent(
 
 private fun panelHasNoTitle(placed: PlacedPanel, env: PanelEnv) = env.title(placed).isEmpty()
 
-private fun propsOf(placed: PlacedPanel, env: PanelEnv, picture: Picture?, isExpanded: Boolean, own: List<Annotation>) = PanelProps(
+private fun propsOf(placed: PlacedPanel, env: PanelEnv, picture: Picture?, isExpanded: Boolean, state: PanelState) = PanelProps(
     id = placed.id, panel = placed.panel, frames = picture?.frames.orEmpty(),
     window = picture?.source?.window ?: env.controller.state.value.window,
     zone = env.zone, isDark = env.isDark,
     interpolator = env.scoped(placed),
-    annotations = annotationsFor(placed.panel, env.dashboard, env.annotations).let { if (own.isEmpty()) it else (it + own).sortedBy { a -> a.time } },
-    cursor = env.cursor, isExpanded = isExpanded, host = env.host,
+    annotations = annotationsFor(placed.panel, env.dashboard, env.annotations).let { shared ->
+        if (state.annotations.isEmpty()) shared else (shared + state.annotations).sortedBy { it.time }
+    },
+    cursor = env.cursor, isExpanded = isExpanded, host = env.host, isStreaming = state.isStreaming,
 )
 
 /** A state of a panel in a few words, with what to do about it when there's room. */

@@ -44,6 +44,7 @@ class OpenDashboards(
     /** Forgets everything of the user. */
     fun clear() {
         retain(emptySet())
+        source?.close()
         source = null
         user = null
         forgetPictures()

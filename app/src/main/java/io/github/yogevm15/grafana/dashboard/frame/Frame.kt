@@ -73,6 +73,8 @@ class FrameMeta(
     val custom: JSONObject = JSONObject(),
     /** Such as "annotations" when it isn't data to draw as series. */
     val topic: String? = null,
+    /** The channel of Grafana Live where more rows of it come in. */
+    val channel: String? = null,
 )
 
 class QueryNotice(/** info, warning or error. */ val severity: String, val text: String, val link: String? = null)

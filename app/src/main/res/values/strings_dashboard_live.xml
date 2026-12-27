@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dash_live_connected">Connected</string>
+    <string name="dash_live_connecting">Connecting…</string>
+    <string name="dash_live_waiting">Waiting for messages</string>
+    <string name="dash_live_quiet">This panel is set up not to show messages.</string>
+    <string name="dash_live_no_channel">No channel is chosen for this panel.</string>
+    <string name="dash_live_publish">Messages can only be sent from Grafana\'s web page.</string>
+    <string name="dash_live_nothing">This panel got no data.</string>
+    <string name="dash_live_no_cursor">Touch a chart to see its time here.</string>
+</resources>

@@ -30,7 +30,10 @@ import java.io.IOException
 import java.net.URLDecoder
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -692,6 +695,77 @@ class LiveDashboardTest {
         backgroundScope.launch { path = live.explorePath(live.placedPanel("panel-2")!!, 1) }
         pass(1)
         assertNull(path)
+    }
+
+    @Test
+    fun `a panel that streams goes on while someone looks at it`() = runTest {
+        var streams = 0
+        val source = FakeDashboards { dashboard(queryPanel(1), queryPanel(2, dataSource = "-- Dashboard --", model = JSONObject().put("panelId", 1))) }
+        fun result(value: Double, updates: Flow<QueryResult>? = null) = QueryResult(series("v" to listOf(value)), TimeWindow(0, 1), updates = updates)
+        val feed = flow {
+            streams++
+            try {
+                while (true) {
+                    delay(250)
+                    emit(result(testScheduler.currentTime.toDouble()))
+                }
+            } finally {
+                streams--
+            }
+        }
+        source.answer = { panel, context ->
+            if (panel.id == 1) result(0.0, feed) else QueryResult(context.otherPanel(1, true).orEmpty(), TimeWindow(0, 1))
+        }
+        fun LiveDashboard.last(id: String) = panel(id).value.frames?.single()?.fields?.last()?.values?.last()
+        val live = open(source)
+        val both = show(live, "panel-1", "panel-2")
+        pass(2_000)
+        assertTrue(live.panel("panel-1").value.isStreaming && live.panel("panel-2").value.isStreaming)
+        assertEquals(1, streams)
+        val one = live.last("panel-1") as Double
+        assertTrue(one > 0)
+        pass(1_000)
+        assertEquals(one + 1_000, live.last("panel-1"))
+        assertTrue("the other panel goes along", live.last("panel-2") as Double > one)
+        assertEquals("only asked for once", listOf(1), source.take().filter { it == 1 })
+        assertFalse(live.state.value.isLoading)
+
+        both.leave(this)
+        pass(10_000)
+        assertEquals("nobody looks", 0, streams)
+        val stopped = live.last("panel-1")
+        pass(10_000)
+        assertEquals(stopped, live.last("panel-1"))
+        // It goes on from there, and only the reusing panel is enough to keep it going.
+        show(live, "panel-2")
+        pass(2_000)
+        assertEquals(1, streams)
+        assertTrue(live.last("panel-2") as Double > stopped as Double)
+        inFront.value = false
+        pass(10_000)
+        assertEquals(0, streams)
+    }
+
+    @Test
+    fun `a stream waits for its first rows and may end with the session`() = runTest {
+        val source = FakeDashboards { dashboard(queryPanel(1)) }
+        source.answer = { _, _ ->
+            QueryResult(emptyList(), TimeWindow(0, 1), updates = flow {
+                delay(1_000)
+                emit(QueryResult(series("v" to listOf(1.0)), TimeWindow(0, 2)))
+                delay(1_000)
+                throw UnauthorizedException()
+            })
+        }
+        val live = open(source)
+        show(live, "panel-1")
+        pass(1_000)
+        assertNull("not empty, only quiet", live.panel("panel-1").value.frames)
+        pass(1_000)
+        assertEquals(1, live.panel("panel-1").value.frames?.size)
+        pass(3_000)
+        assertEquals(1, expirations)
+        assertEquals(1, live.panel("panel-1").value.frames?.size)
     }
 
     @Test

@@ -109,7 +109,13 @@ fun frameOfObjects(list: JSONArray, refId: String? = null, name: String? = null)
         is JSONObject -> first.keys().asSequence().toList().associateWith { key -> all.map { (it as? JSONObject)?.opt(key).orNull() } }
         else -> mapOf("Value" to all)
     }
-    return Frame(name, refId, columns.map { (key, values) -> field(JSONObject().put("name", key), values, all.size, null, null) })
+    return frameOfColumns(columns.toList(), name, refId)
+}
+
+/** Columns that don't say what they hold: it's guessed from their names and values. */
+internal fun frameOfColumns(columns: List<Pair<String, List<Any?>>>, name: String?, refId: String?): Frame {
+    val rows = columns.maxOfOrNull { it.second.size } ?: 0
+    return Frame(name, refId, columns.map { (key, values) -> field(JSONObject().put("name", key), values, rows, null, null) })
 }
 
 private fun parseMeta(json: JSONObject?): FrameMeta {
@@ -128,6 +134,7 @@ private fun parseMeta(json: JSONObject?): FrameMeta {
         executedQuery = json.text("executedQueryString"),
         custom = json.obj("custom") ?: JSONObject(),
         topic = json.text("dataTopic"),
+        channel = json.text("channel"),
     )
 }
 
@@ -243,7 +250,7 @@ private fun guessType(name: String, values: List<Any?>): FieldType {
 
 private val NUMBER = Regex("""\s*-?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?\s*""")
 
-private fun columnsOf(json: Any?): List<List<Any?>> = when (json) {
+internal fun columnsOf(json: Any?): List<List<Any?>> = when (json) {
     is Columns -> json.list
     is JSONArray -> (0 until json.length()).map { columnOf(json.opt(it)) }
     else -> emptyList()

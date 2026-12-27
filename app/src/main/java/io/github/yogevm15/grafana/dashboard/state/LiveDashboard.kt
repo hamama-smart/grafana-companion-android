@@ -20,6 +20,7 @@ import io.github.yogevm15.grafana.dashboard.query.Annotation
 import io.github.yogevm15.grafana.dashboard.query.DataSources
 import io.github.yogevm15.grafana.dashboard.query.QueryContext
 import io.github.yogevm15.grafana.dashboard.query.QueryProblem
+import io.github.yogevm15.grafana.dashboard.query.QueryResult
 import io.github.yogevm15.grafana.dashboard.query.TimeWindow
 import io.github.yogevm15.grafana.dashboard.transform.TransformEnv
 import io.github.yogevm15.grafana.dashboard.transform.applyTransformationsSafely
@@ -39,7 +40,6 @@ import java.time.Instant
 import java.time.ZoneId
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -55,14 +55,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -86,6 +89,8 @@ class LiveDashboard(
     private val background: CoroutineContext = Dispatchers.Default,
     private val clock: () -> Long = System::currentTimeMillis,
 ) : DashboardController {
+    override val live get() = source.live
+
     /** The time that "now" stands for in all panels, until the next refresh. Each refresh makes a new one. */
     private class Moment(val now: Instant)
 
@@ -122,6 +127,8 @@ class LiveDashboard(
         val request: Request, val raw: List<Frame>, val frames: List<Frame>, val window: TimeWindow,
         val problem: QueryProblem?, val at: Long,
         val missing: List<String> = emptyList(), val notices: List<QueryNotice> = emptyList(), val annotations: List<Annotation> = emptyList(),
+        /** What makes the next one, when newer data comes in by itself. */
+        val updates: Flow<suspend () -> Loaded>? = null,
     )
 
     private class VariableWork(val key: String, val affects: Set<String>, val run: suspend (VariableValues) -> Unit) {
@@ -667,50 +674,82 @@ class LiveDashboard(
             when {
                 ask == null -> setLoading(false)
                 ask.isWaiting -> setLoading(true)
-                else -> kept.firstOrNull { it.request == ask.request }?.let(::show) ?: load(ask)
+                else -> (kept.firstOrNull { it.request == ask.request }?.also(::show) ?: load(ask))?.let { follow(it) }
             }
         }
 
-        private suspend fun load(ask: Ask) {
+        /** Shows newer data as it comes in, until the panel is asked for something else or nobody looks at it. */
+        private suspend fun follow(first: Loaded) = try {
+            first.updates?.collect { next -> show(next()) }
+            Unit
+        } catch (_: UnauthorizedException) {
+            expire()
+        } catch (_: Exception) {
+            // What came in so far stays.
+            currentCoroutineContext().ensureActive()
+        }
+
+        private suspend fun load(ask: Ask): Loaded? {
             setLoading(true)
             // The screen says how wide a panel is right after it was first drawn.
             if (width.value == null && ask.request.width == USUAL_WIDTH) delay(WIDTH_WAIT_MS)
             if (ask.request.width > 0) askedWidth = ask.request.width
+            var loaded = try {
+                query(ask)
+            } catch (_: UnauthorizedException) {
+                setLoading(false)
+                expire()
+                return null
+            }
+            // A stream that is silent for a moment isn't empty yet.
+            val updates = loaded.updates?.takeIf { loaded.isEmpty && shown == null }
+            if (updates != null) loaded = withTimeoutOrNull(FIRST_ROWS_MS) { updates.map { it() }.first { !it.isEmpty } } ?: loaded
+            show(loaded)
+            return loaded
+        }
+
+        private val Loaded.isEmpty get() = problem == null && frames.all { it.rows == 0 }
+
+        private suspend fun query(ask: Ask): Loaded {
             val panel = ask.placed.panel
             val env = ask.env
             val interpolator = env.interpolator.with(ask.placed.scoped)
-            var reused: Loaded? = null
+            var reused: Pair<LivePanel, Loaded>? = null
+            var updates: Flow<suspend () -> Loaded>? = null
             val context = QueryContext(
                 env.dashboard, env.range, env.moment.now, env.zone, interpolator, env.adHocFilters, width.value ?: USUAL_WIDTH,
             ) { panelId, transformed ->
-                withContext(mainThread) { other(ask, panelId) }?.let {
+                withContext(mainThread) { other(ask, panelId)?.let { panel -> panel.current()?.let { panel to it } } }?.let {
                     reused = it
-                    if (transformed) it.frames else it.raw
+                    if (transformed) it.second.frames else it.second.raw
                 }
             }
-            val loaded = try {
-                if (panel.queries.isEmpty()) {
-                    Loaded(ask.request, emptyList(), emptyList(), env.window, null, clock())
-                } else {
-                    withContext(background) {
-                        val result = source.query(panel, context)
-                        val wanted = panel.transformations.filter { !it.isDisabled && it.topic == null }
-                        val (frames, missing) = transform(result.frames, wanted, TransformEnv(interpolator, env.zone, result.window.from, result.window.to))
-                        Loaded(
-                            ask.request, result.frames, frames, result.window, result.error ?: reused?.problem, clock(),
-                            missing, result.notices, result.annotations,
-                        )
-                    }
+            suspend fun prepare(result: QueryResult): Loaded = withContext(background) {
+                val wanted = panel.transformations.filter { !it.isDisabled && it.topic == null }
+                val (frames, missing) = transform(result.frames, wanted, TransformEnv(interpolator, env.zone, result.window.from, result.window.to))
+                Loaded(
+                    ask.request, result.frames, frames, result.window, result.error ?: reused?.second?.problem, clock(),
+                    missing, result.notices, result.annotations, updates,
+                )
+            }
+            return try {
+                if (panel.queries.isEmpty()) return Loaded(ask.request, emptyList(), emptyList(), env.window, null, clock())
+                val result = withContext(background) { source.query(panel, context) }
+                val streaming = reused?.takeIf { it.second.updates != null }?.first
+                updates = when {
+                    result.updates != null -> result.updates.map { newer -> suspend { prepare(newer) } }
+                    // The data of a panel that streams goes on here too. Collecting its state counts as looking at it.
+                    streaming != null -> streaming.state.map { it.loadedAt }.distinctUntilChanged().drop(1).conflate().map { suspend { query(ask) } }
+                    else -> null
                 }
-            } catch (_: UnauthorizedException) {
-                setLoading(false)
-                return expire()
+                prepare(result)
+            } catch (e: UnauthorizedException) {
+                throw e
             } catch (e: Exception) {
                 currentCoroutineContext().ensureActive()
                 val problem = if (e is IOException) QueryProblem.Offline else QueryProblem.Failed(e.message ?: e.javaClass.simpleName)
                 Loaded(ask.request, emptyList(), emptyList(), env.window, problem, clock())
             }
-            show(loaded)
         }
 
         private fun show(loaded: Loaded) {
@@ -725,7 +764,7 @@ class LiveDashboard(
                 if (isLost) it.copy(problem = loaded.problem, isLoading = false)
                 else it.copy(
                     loaded.frames, loaded.window, false, loaded.problem, loaded.missing, loaded.notices,
-                    loadedAt = loaded.at, annotations = loaded.annotations,
+                    loadedAt = loaded.at, annotations = loaded.annotations, isStreaming = loaded.updates != null,
                 )
             }
             loadingDone()
@@ -757,14 +796,14 @@ class LiveDashboard(
 
     private fun alertOf(id: String) = alerts[(placed[id]?.panel ?: dashboard?.panels?.get(id))?.id]
 
-    /** The data of the panel that [ask] reuses. */
-    private suspend fun other(ask: Ask, panelId: Int): Loaded? {
+    /** The panel whose data [ask] reuses. */
+    private fun other(ask: Ask, panelId: Int): LivePanel? {
         val same = ask.env.panels.values.filter { it.panel.id == panelId }
         val target = same.firstOrNull { it.scoped == ask.placed.scoped } ?: same.firstOrNull()
         val panel = target?.panel ?: ask.env.dashboard.panels.values.firstOrNull { it.id == panelId } ?: return null
         // Two panels that wait for each other would do so forever.
         if (ask.env.references.leadsTo(panel, ask.placed.panel)) return null
-        return livePanel(target?.id ?: panel.key).current()
+        return livePanel(target?.id ?: panel.key)
     }
 
     private fun updateLoading() {
@@ -862,6 +901,9 @@ class LiveDashboard(
         const val WIDTH_WAIT_MS = 100L
         const val USUAL_WIDTH = 800
         const val KEPT_MS = 5 * 60_000L
+
+        /** How long the first rows of a stream may take before the panel says that there are none. */
+        const val FIRST_ROWS_MS = 3_000L
         const val MAX_ZOOMS = 20
         const val MAX_AMOUNT = 100_000
 

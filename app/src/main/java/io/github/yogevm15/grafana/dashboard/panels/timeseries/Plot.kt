@@ -147,7 +147,9 @@ private fun SizedPlot(
     val limits = remember(chart, layout, props.isDark) { limitsOf(chart, layout, props.isDark) }
 
     val shown = remember { arrayOfNulls<ChartLayout>(1) }
-    val motion = remember(chart, horizontal) { Motion.between(shown[0]?.takeIf { view == null && it.size == layout.size }, layout) }
+    val motion = remember(chart, horizontal) {
+        Motion.between(shown[0]?.takeIf { view == null && !props.isStreaming && it.size == layout.size }, layout)
+    }
     SideEffect { shown[0] = if (view == null) layout else null }
     LaunchedEffect(motion) { motion.progress.animateTo(1f, tween(450, easing = FastOutSlowInEasing)) }
     // The lines appear from left to right once, not each time the user scrolls back to them.

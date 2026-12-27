@@ -299,10 +299,9 @@ class QueryRunnerTest {
     fun `answers what only the page can`() {
         assertEquals(2, run(query("A", "grafana", """{"queryType":"randomWalk","seriesCount":2,"min":0}""")).frames.size)
         assertEquals(2, run(query("A", null, """{"queryType":"snapshot","snapshot":[${series("Q")}]}"""), source = "-- Grafana --").frames.single().rows)
-        assertEquals(QueryProblem.NeedsBrowser("-- Grafana --"), run(query("A", "grafana", """{"queryType":"measurements"}""")).error)
+        assertTrue(run(query("A", "grafana", """{"queryType":"measurements"}""")).orFail().frames.isEmpty())
         run(query("A", "test", """{"scenarioId":"raw_frame","rawFrameContent":"[{\"fields\":[{\"name\":\"x\",\"values\":[1]}]}]"}""")).let { assertEquals("A", it.frames.single().refId) }
         assertTrue(run(query("A", "test", """{"scenarioId":"raw_frame","rawFrameContent":"[{"}""")).error is QueryProblem.Failed)
-        assertEquals(5, run(query("A", "test", """{"scenarioId":"streaming_client","stream":{"bands":2}}""")).frames.single().fields.size - 1)
         run(query("A", "test", """{"scenarioId":"annotations","lines":3}""")).let {
             assertTrue(it.frames.isEmpty())
             assertEquals(listOf("text", "server"), it.annotations[2].tags)

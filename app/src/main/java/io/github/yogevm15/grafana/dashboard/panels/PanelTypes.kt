@@ -15,6 +15,7 @@ import io.github.yogevm15.grafana.dashboard.panels.content.LogsPanel
 import io.github.yogevm15.grafana.dashboard.panels.content.NewsPanel
 import io.github.yogevm15.grafana.dashboard.panels.content.TextPanel
 import io.github.yogevm15.grafana.dashboard.panels.geomap.GeomapPanel
+import io.github.yogevm15.grafana.dashboard.panels.live.DebugPanel
 import io.github.yogevm15.grafana.dashboard.panels.live.LivePanel
 import io.github.yogevm15.grafana.dashboard.panels.matrix.HeatmapPanel
 import io.github.yogevm15.grafana.dashboard.panels.matrix.StateTimelinePanel
@@ -59,7 +60,8 @@ val PANEL_TYPES: Map<String, PanelType> = mapOf(
     "nodeGraph" to PanelType(minHeight = 320.dp, isFullBleed = true) { p, m -> NodeGraphPanel(p, m) },
     "flamegraph" to PanelType(minHeight = 320.dp, maxHeight = 560.dp, isFullBleed = true) { p, m -> FlameGraphPanel(p, m) },
     "traces" to PanelType(minHeight = 320.dp, maxHeight = 560.dp, isFullBleed = true) { p, m -> TracePanel(p, m) },
-    "live" to PanelType(minHeight = 200.dp, needsNoData = true) { p, m -> LivePanel(p, m) },
+    "live" to PanelType(minHeight = 200.dp, maxHeight = 400.dp, needsNoData = true) { p, m -> LivePanel(p, m) },
+    "debug" to PanelType(minHeight = 120.dp, maxHeight = 260.dp, needsNoData = true) { p, m -> DebugPanel(p, m) },
     "grafana-polystat-panel" to PanelType(minHeight = 220.dp) { p, m -> PolystatPanel(p, m) },
     "grafana-clock-panel" to PanelType(canShareRow = true, minHeight = 104.dp, needsNoData = true) { p, m -> ClockPanel(p, m) },
 )
