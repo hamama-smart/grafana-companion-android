@@ -47,6 +47,7 @@ import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.assistant.net.HttpStatusException
 import io.github.yogevm15.grafana.dashboard.model.Panel
 import io.github.yogevm15.grafana.dashboard.panels.PanelProps
+import io.github.yogevm15.grafana.dashboard.ui.isolated
 import io.github.yogevm15.grafana.data.UnauthorizedException
 import io.github.yogevm15.grafana.ui.components.SkeletonRows
 import java.io.IOException
@@ -156,7 +157,7 @@ internal fun ProblemHint(problem: Exception, onRetry: () -> Unit, modifier: Modi
             problem is UnauthorizedException -> stringResource(R.string.assistant_error_session)
             problem is FeedException -> stringResource(R.string.dash_content_news_failed)
             problem is IOException -> stringResource(R.string.offline_title)
-            else -> stringResource(R.string.problem_refused_by_grafana, problem.message ?: problem.javaClass.simpleName)
+            else -> stringResource(R.string.problem_refused_by_grafana, (problem.message ?: problem.javaClass.simpleName).isolated())
         },
         modifier, isError = !isForbidden, action = stringResource(R.string.action_retry).takeIf { !isForbidden }, onAction = onRetry,
     )

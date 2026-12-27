@@ -76,6 +76,7 @@ import androidx.navigation3.ui.NavDisplay
 import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.Shortcuts
 import io.github.yogevm15.grafana.data.DashboardSummary
+import io.github.yogevm15.grafana.dashboard.ui.isolated
 import io.github.yogevm15.grafana.ui.components.Loading
 import io.github.yogevm15.grafana.ui.components.problemText
 import io.github.yogevm15.grafana.ui.nav.Destination
@@ -531,7 +532,7 @@ private fun ShowNotices(vm: AppViewModel, snackbars: SnackbarHostState) {
             snackbars.currentSnackbarData?.dismiss()
             launch {
                 val result = snackbars.showSnackbar(
-                    resources.getString(notice.text, *notice.args.toTypedArray()),
+                    resources.getString(notice.text, *notice.args.map { if (it is String) it.isolated() else it }.toTypedArray()),
                     notice.action?.let { resources.getString(it.label) },
                     duration = if (notice.action == null) SnackbarDuration.Short else SnackbarDuration.Long,
                 )

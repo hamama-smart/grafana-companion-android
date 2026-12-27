@@ -69,6 +69,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.R
+import io.github.yogevm15.grafana.dashboard.ui.isolated
 import io.github.yogevm15.grafana.data.DashboardSummary
 import io.github.yogevm15.grafana.data.FiringAlert
 import io.github.yogevm15.grafana.data.RecentDashboard
@@ -245,7 +246,7 @@ private fun AlertRow(
             null
         },
     ) {
-        Text(alert.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(alert.name.isolated(), maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -343,9 +344,9 @@ private fun StarredCard(dashboard: DashboardSummary, onOpen: () -> Unit, modifie
             Icon(Icons.Rounded.SpaceDashboard, contentDescription = null, modifier = Modifier.size(24.dp))
             Spacer(Modifier.size(12.dp))
             Column {
-                Text(dashboard.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(dashboard.title.isolated(), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 dashboard.folderTitle?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(it.isolated(), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

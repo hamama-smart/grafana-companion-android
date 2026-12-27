@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.R
+import io.github.yogevm15.grafana.dashboard.ui.isolated
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -93,7 +94,7 @@ private fun Choices(title: String, choices: List<Choice<String>>, selected: Set<
         val shown = if (showsAll) choices else choices.take(SHORT_LIST) + choices.drop(SHORT_LIST).filter { it.value in selected }
         (missing + shown).forEach { choice ->
             val name = choice.label.ifEmpty { stringResource(R.string.alerts_list_no_folder) }
-            Chip("$name  ${choice.count}", choice.value in selected) { onToggle(choice.value) }
+            Chip("${name.isolated()}  ${choice.count}", choice.value in selected) { onToggle(choice.value) }
         }
         if (!showsAll) TextButton(onClick = { showsAll = true }) { Text(stringResource(R.string.alerts_list_more_choices, choices.size - shown.size)) }
     }
