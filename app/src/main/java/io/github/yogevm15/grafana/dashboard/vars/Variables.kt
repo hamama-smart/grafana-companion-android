@@ -288,6 +288,9 @@ class Variables(
             val variable = state.variable
             val done = state.copy(isLoading = false, problem = problem, cause = cause)
             return when {
+                // "All" needs no list. With nothing picked, queries would ask for things without a name.
+                problem != null && variable is Variable.Listed && variable.includeAll && state.choice.options.isEmpty() ->
+                    done.copy(choice = Choice(listOf(ALL_OPTION), true))
                 options == null -> done
                 variable is Variable.Listed -> done.copy(options = variable.withAll(options), choice = variable.settle(state.choice, options, keepUnknown))
                 else -> done.copy(options = options)
