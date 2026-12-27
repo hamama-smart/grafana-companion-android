@@ -69,6 +69,7 @@ import io.github.yogevm15.grafana.dashboard.field.ResolvedLink
 import io.github.yogevm15.grafana.dashboard.model.Panel
 import io.github.yogevm15.grafana.dashboard.panels.PanelProps
 import io.github.yogevm15.grafana.dashboard.panels.content.TextPanel
+import io.github.yogevm15.grafana.dashboard.panels.content.prettyJson
 import io.github.yogevm15.grafana.ui.components.Loading
 import java.text.NumberFormat
 import java.time.ZoneOffset
