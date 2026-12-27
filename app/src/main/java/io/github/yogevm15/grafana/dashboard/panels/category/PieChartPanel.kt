@@ -32,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +58,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -78,6 +80,7 @@ import androidx.compose.ui.unit.sp
 import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.dashboard.chart.LegendOptions
 import io.github.yogevm15.grafana.dashboard.chart.TooltipRow
+import io.github.yogevm15.grafana.dashboard.chart.toggle
 import io.github.yogevm15.grafana.dashboard.field.contrastText
 import io.github.yogevm15.grafana.dashboard.panels.PanelProps
 import kotlin.math.PI
@@ -93,8 +96,8 @@ fun PieChartPanel(props: PanelProps, modifier: Modifier = Modifier) {
     val all = remember(props.frames, options) { slices(props.frames, options) }
     if (all.isEmpty()) return Note(stringResource(R.string.dash_category_needs_numbers), modifier)
     // Null until someone uses the legend; until then the dashboard decides.
-    var chosen by remember(props.id) { mutableStateOf<Set<String>?>(null) }
-    val hidden = chosen ?: remember(all) { all.filter { it.isHidden }.mapTo(mutableSetOf()) { it.key } }
+    var chosen by rememberSaveable(props.id) { mutableStateOf<ArrayList<String>?>(null) }
+    val hidden = remember(all, chosen) { chosen?.toSet() ?: all.filter { it.isHidden }.mapTo(mutableSetOf()) { it.key } }
     val shown = remember(all, hidden) { all.filter { it.key !in hidden } }
     val total = remember(shown) { shown.sumOf { it.weight } }
     var picked by remember(props.id) { mutableStateOf<String?>(null) }
@@ -110,12 +113,17 @@ fun PieChartPanel(props: PanelProps, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier.fillMaxSize()) {
         val hasLegend = legend.isShown && inLegend.isNotEmpty()
         val room = maxHeight
-        // A pie is as wide as it's high, so in a wide card the room beside it is free.
-        val isBeside = maxWidth >= 260.dp && (maxWidth > room * 1.35f || legend.isRight && maxWidth > room)
+        val whole = maxWidth
         val rowSize = legendRow(inLegend, options)
+        // Whatever makes the larger pie; where the dashboard wants the legend beside it, it may cost some.
+        // Half of the height is fine for a legend that then shows in full, but one that has to scroll gets less.
+        val legendRoom = rowSize.height(whole, inLegend.size).let { if (it <= room * 0.5f) it else room * 0.4f }
+        val below = minOf(whole, room - legendRoom - 8.dp)
+        val beside = minOf(room, maxOf(whole - rowSize.wanted - 16.dp, whole * 0.45f))
+        val isBeside = whole >= 260.dp && beside >= if (legend.isRight) below * 0.7f else below
         val rows = @Composable { m: Modifier, width: Dp ->
             PieLegend(inLegend, hidden, pick?.key, total, options, rowSize.fit(width, inLegend.size), props.isExpanded, { choose(if (picked == it) null else it) }, { key ->
-                chosen = if (key in hidden) hidden - key else hidden + key
+                chosen = ArrayList(toggle(key, hidden))
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
             }, m)
         }
@@ -123,30 +131,37 @@ fun PieChartPanel(props: PanelProps, modifier: Modifier = Modifier) {
         when {
             !hasLegend || !isBeside && room < 150.dp -> chart(Modifier.fillMaxSize())
             isBeside -> {
-                val labels = if (options.hasLabels && maxWidth > 500.dp) 1.5f else 1f
                 Row(Modifier.fillMaxSize(), Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
-                    val width = (room * labels).coerceAtMost(this@BoxWithConstraints.maxWidth * if (labels > 1) 0.6f else 0.5f)
+                    // Labels may need some room around the pie.
+                    val width = if (options.hasLabels && whole > 500.dp) minOf(room * 1.5f, whole * 0.6f) else beside
                     chart(Modifier.width(width).fillMaxHeight())
                     // A long way from a name to its value is hard to follow.
-                    val rest = (this@BoxWithConstraints.maxWidth - width - 16.dp).coerceAtMost(if (inLegend.size > 8) 720.dp else 360.dp)
+                    val rest = (whole - width - 16.dp).coerceAtMost(if (inLegend.size > 8) 720.dp else 360.dp)
                     rows(Modifier.width(rest), rest)
                 }
             }
             else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 chart(Modifier.weight(1f).fillMaxWidth())
-                rows(Modifier.heightIn(max = room * if (props.isExpanded) 0.45f else 0.4f), this@BoxWithConstraints.maxWidth)
+                rows(Modifier.heightIn(max = legendRoom), whole)
             }
         }
     }
 }
 
 private val SHARE_WIDTH = 38.sp
+private val ROW = 26.dp
+private val TALL_ROW = 38.dp
 
 private class LegendShape(val columns: Int, /** The name has a line for itself. */ val isTall: Boolean)
 
 /** How wide a row of the legend would like to be. */
 private class LegendRow(private val name: Dp, private val value: Dp, private val share: Dp) {
     private val frame = 40.dp
+
+    /** For one line beside the pie; long names are cut rather than taking all of the room. */
+    val wanted: Dp get() = (frame + name.coerceAtMost(130.dp) + value + share).coerceAtMost(240.dp)
+
+    fun height(width: Dp, count: Int): Dp = fit(width, count).let { shape -> (if (shape.isTall) TALL_ROW else ROW) * ((count + shape.columns - 1) / shape.columns) }
 
     /** One line for each slice, or two when names would be cut, and as many columns as fit. */
     fun fit(width: Dp, count: Int): LegendShape {
@@ -156,7 +171,7 @@ private class LegendRow(private val name: Dp, private val value: Dp, private val
         val talls = (width / tall).toInt().coerceIn(1, 4)
         if (value == 0.dp || share == 0.dp) return LegendShape(flats.coerceIn(1, count), false)
         fun rows(columns: Int) = (count + columns - 1) / columns
-        return if (flats > 0 && rows(flats) * 30 <= rows(talls) * 42) LegendShape(flats.coerceAtMost(count), false) else LegendShape(talls.coerceAtMost(count), true)
+        return if (flats > 0 && ROW * rows(flats) <= TALL_ROW * rows(talls)) LegendShape(flats.coerceAtMost(count), false) else LegendShape(talls.coerceAtMost(count), true)
     }
 }
 
@@ -169,7 +184,11 @@ private fun legendRow(slices: List<Slice>, options: PieOptions): LegendRow {
         fun widest(text: (Slice) -> String) = with(density) { slices.take(60).maxOfOrNull { measurer.measure(text(it), style).size.width }?.toDp() ?: 0.dp }
         LegendRow(
             widest { it.title }.coerceAtMost(220.dp), if (options.legendHasValue) widest { it.text } + 8.dp else 0.dp,
-            if (options.legendHasPercent) with(density) { SHARE_WIDTH.toDp() } + 8.dp else 0.dp,
+            when {
+                !options.legendHasPercent -> 0.dp
+                options.legendHasValue -> with(density) { SHARE_WIDTH.toDp() } + 8.dp
+                else -> widest { s -> percentText(1.0, s.decimals) } + 8.dp
+            },
         )
     }
 }
@@ -200,10 +219,10 @@ private fun PieLegend(
                     .background(if (isPicked) scheme.secondaryContainer else Color.Transparent)
                     .combinedClickable(
                         onLongClick = { onToggle(slice.key) },
-                        onLongClickLabel = stringResource(if (isHidden) R.string.dash_category_show else R.string.dash_category_hide),
+                        onLongClickLabel = stringResource(if (isHidden) R.string.dash_timeseries_show else R.string.dash_timeseries_hide),
                     ) { if (isHidden) onToggle(slice.key) else onPick(slice.key) }
                     .semantics { selected = isPicked }
-                    .heightIn(min = if (isRoomy) 44.dp else 30.dp).padding(horizontal = 6.dp, vertical = 4.dp).alpha(if (isHidden) 0.4f else 1f),
+                    .heightIn(min = if (isRoomy) 44.dp else ROW).padding(horizontal = 6.dp, vertical = 3.dp).alpha(if (isHidden) 0.4f else 1f),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -255,17 +274,16 @@ private fun Density.planPie(
     fun hole(r: Float) = if (options.isDonut) r - max(r * 0.3f, min(20.dp.toPx(), r * 0.6f)).coerceAtMost(56.dp.toPx()) else 0f
     if (!options.hasLabels || total <= 0) return PiePlan(full, hole(full), emptyMap(), emptyMap(), emptyList())
     val named = slices.indices.filter { angles[it].second > 0.03f }.sortedByDescending { angles[it].second }.take(40)
-    val widest = min(width * 0.28f, 140.dp.toPx()).toInt()
+    val most = min(width * 0.28f, 140.dp.toPx()).toInt()
     fun parts(slice: Slice, withName: Boolean) = listOfNotNull(
         slice.title.takeIf { withName }, slice.text.takeIf { options.hasValue }, percentText(slice.weight / total, slice.decimals).takeIf { options.hasPercent },
     )
-    fun plan(withName: Boolean): PiePlan {
-        fun texts(among: List<Int>, align: (Int) -> TextAlign) = among.associateWith { i ->
-            val text = parts(slices[i], withName).joinToString("\n")
-            measurer.measure(text, style.copy(textAlign = align(i)), TextOverflow.Ellipsis, maxLines = 4, constraints = Constraints(maxWidth = widest))
-        }
-        val texts = texts(named) { TextAlign.Center }
-        fun inside(r: Float) = named.mapNotNull { i ->
+    fun text(parts: List<String>, align: TextAlign, widest: Int) = measurer.measure(
+        parts.joinToString("\n"), style.copy(textAlign = align), TextOverflow.Ellipsis, maxLines = 4, constraints = Constraints(maxWidth = widest.coerceAtLeast(1)),
+    )
+    fun plan(withName: Boolean, widest: Int = (full * 0.95f).toInt()): PiePlan {
+        val texts = named.associateWith { text(parts(slices[it], withName), TextAlign.Center, widest) }
+        fun inside(r: Float) = named.filter { !texts.getValue(it).hasBrokenWord() }.mapNotNull { i ->
             insideSlice(angles[i].first, angles[i].second, texts.getValue(i).size, hole(r), r, 4.dp.toPx())?.let { i to it }
         }.toMap()
         val within = inside(full)
@@ -275,19 +293,35 @@ private fun Density.planPie(
         if (left.isEmpty()) return plain
         // Some need a place outside, so the circle gets smaller. Not by much, and less when the legend has their names.
         val reach = 20.dp.toPx()
-        val radius = min(full, min(width / 2 - reach - left.maxOf { texts.getValue(it).size.width }, height / 2 - left.maxOf { texts.getValue(it).size.height } * 0.6f))
+        // Words that are too long for one line are cut here rather than broken.
+        fun beside(i: Int): TextLayoutResult {
+            val align = if (angles[i].first + angles[i].second / 2 < PI) TextAlign.Left else TextAlign.Right
+            val parts = parts(slices[i], withName)
+            return text(parts, align, most).takeIf { !it.hasBrokenWord() } ?: text(parts.map { cut(it, most, measurer, style) }, align, most)
+        }
+        val outer = named.associateWith(::beside)
+        val radius = min(full, min(width / 2 - reach - left.maxOf { outer.getValue(it).size.width }, height / 2 - left.maxOf { outer.getValue(it).size.height } * 0.6f))
         if (radius < full * (if (hasLegend) 0.72f else 0.5f) || radius < 32.dp.toPx()) return plain
         val now = inside(radius)
         val out = named.filter { it !in now && (it in within || it in left) }.sorted()
-        val beside = texts(out) { if (angles[it].first + angles[it].second / 2 < PI) TextAlign.Left else TextAlign.Right }
-        val labels = outsideLabels(out.map { it to angles[it] }, beside.mapValues { it.value.size }, radius, height / 2, reach, 3.dp.toPx())
-        return PiePlan(radius, hole(radius), texts + beside, now, labels)
+        val labels = outsideLabels(out.map { it to angles[it] }, outer.mapValues { it.value.size }, radius, height / 2, reach, 3.dp.toPx())
+        return PiePlan(radius, hole(radius), texts + outer.filterKeys { it !in now }, now, labels)
     }
     // All larger slices have a label or none has its name in it, which the legend tells as well.
     fun isWhole(plan: PiePlan) = named.all { i -> angles[i].second < 0.5f || i in plan.inside || plan.outside.any { it.index == i } }
     val first = plan(options.hasName)
-    if (!options.hasName || !hasLegend || isWhole(first)) return first
+    if (!options.hasName || isWhole(first) && (hasLegend || first.outside.isEmpty())) return first
+    // On two lines they may fit after all.
+    val narrow = plan(true, (full * 0.7f).toInt())
+    if (isWhole(narrow) && narrow.outside.isEmpty()) return narrow
+    if (!hasLegend) return first
     return if (options.hasValue || options.hasPercent) plan(false) else PiePlan(full, hole(full), emptyMap(), emptyMap(), emptyList())
+}
+
+/** As much of [text] as fits on a line of [width]. */
+private fun cut(text: String, width: Int, measurer: TextMeasurer, style: TextStyle): String {
+    fun fits(n: Int) = measurer.measure(if (n < text.length) text.take(n) + "…" else text, style, softWrap = false).size.width <= width
+    return if (fits(text.length)) text else text.take((text.length - 1 downTo 1).firstOrNull(::fits) ?: 1) + "…"
 }
 
 @Composable
@@ -406,7 +440,7 @@ private fun Pie(
             Picked(p.title.takeIf { !tooltip.isMulti }, if (tooltip.isShown && !isSaid) rows else emptyList(), around, false, more, p.links)
         }
     }
-    PickedCard(shown, { props.host.openLinks(pick?.title.orEmpty(), it) })
+    PickedCard(shown, LocalLayoutDirection.current, { props.host.openLinks(pick?.title.orEmpty(), it) })
 }
 
 @Composable

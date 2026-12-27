@@ -6,7 +6,12 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 
 private const val STAGGER = 0.35f
 private const val MAX_MOVING = 1500
@@ -50,8 +55,15 @@ internal class Motion(private val keys: List<Any>, private val from: FloatArray,
 /** [keys], [start] and [to] have to be the same objects as long as nothing changes. */
 @Composable
 internal fun rememberMotion(keys: List<Any>, start: FloatArray, to: FloatArray): Motion {
+    // Saved, so that coming back to a panel doesn't start it all over.
+    var hasAppeared by rememberSaveable { mutableStateOf(false) }
     val last = remember { arrayOfNulls<Motion>(1) }
-    val motion = remember(keys, to) { (last[0]?.to(keys, start, to) ?: Motion(keys, start, to, true)).also { last[0] = it } }
-    LaunchedEffect(motion) { motion.run() }
+    val motion = remember(keys, to) {
+        Snapshot.withoutReadObservation { last[0]?.to(keys, start, to) ?: Motion(keys, if (hasAppeared) to else start, to, true) }.also { last[0] = it }
+    }
+    LaunchedEffect(motion) {
+        hasAppeared = true
+        motion.run()
+    }
     return motion
 }

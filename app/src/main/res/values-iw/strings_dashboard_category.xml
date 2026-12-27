@@ -4,14 +4,11 @@
     <string name="dash_category_needs_numbers">אין מספרים להצגה</string>
     <string name="dash_category_total">סך הכול</string>
     <string name="dash_category_count">כמות</string>
-    <string name="dash_category_show">הצגה</string>
-    <string name="dash_category_hide">הסתרה</string>
-    <plurals name="dash_category_links">
-        <item quantity="one">קישור אחד</item>
-        <item quantity="two">שני קישורים</item>
-        <item quantity="other">%1$d קישורים</item>
+    <plurals name="dash_category_bars">
+        <item quantity="one">תרשים עמודות עם קבוצה אחת. %2$s</item>
+        <item quantity="two">תרשים עמודות עם שתי קבוצות. %2$s</item>
+        <item quantity="other">תרשים עמודות עם %1$d קבוצות. %2$s</item>
     </plurals>
-    <string name="dash_category_bars">תרשים עמודות עם %1$d קבוצות. %2$s</string>
     <string name="dash_category_range">%1$s: הגבוה ביותר %2$s (%3$s), הנמוך ביותר %4$s (%5$s)</string>
     <string name="dash_category_pie">תרשים עוגה. %1$s</string>
     <string name="dash_category_histogram">היסטוגרמה מ-%1$s עד %2$s, הנפוץ ביותר %3$s</string>

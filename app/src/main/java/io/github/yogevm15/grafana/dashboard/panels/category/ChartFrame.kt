@@ -1,18 +1,9 @@
 package io.github.yogevm15.grafana.dashboard.panels.category
 
 import android.content.res.Resources
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -24,13 +15,10 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.yogevm15.grafana.R
-import io.github.yogevm15.grafana.dashboard.chart.ChartLegend
 import io.github.yogevm15.grafana.dashboard.chart.LegendItem
-import io.github.yogevm15.grafana.dashboard.chart.LegendOptions
 import io.github.yogevm15.grafana.dashboard.field.DisplayField
 import io.github.yogevm15.grafana.dashboard.field.calcName
 import io.github.yogevm15.grafana.dashboard.field.formatNumber
@@ -39,33 +27,9 @@ import io.github.yogevm15.grafana.dashboard.field.reduce
 import io.github.yogevm15.grafana.dashboard.field.thresholdColors
 import io.github.yogevm15.grafana.dashboard.model.MappingResult
 import io.github.yogevm15.grafana.dashboard.model.ValueMapping
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
-
-/** A chart with its legend, below it or beside it when the dashboard says so and it's wide enough. */
-@Composable
-internal fun ChartFrame(
-    items: List<LegendItem>, options: LegendOptions, onIsolate: (String) -> Unit, onToggle: (String) -> Unit, modifier: Modifier, isExpanded: Boolean,
-    chart: @Composable (Modifier) -> Unit,
-) {
-    BoxWithConstraints(modifier.fillMaxSize()) {
-        val room = maxHeight
-        val width = maxWidth
-        val isShown = options.isShown && items.isNotEmpty() && room >= 120.dp
-        if (isShown && options.isRight && width >= 480.dp) {
-            Row {
-                chart(Modifier.weight(1f).fillMaxHeight())
-                ChartLegend(items, options, onIsolate, onToggle, Modifier.padding(start = 12.dp).widthIn(max = width * 0.35f), maxHeight = room, isExpanded = isExpanded)
-            }
-        } else Column {
-            chart(Modifier.weight(1f).fillMaxWidth())
-            if (isShown) {
-                val share: Dp = room * if (options.isTable || isExpanded) 0.4f else 0.32f
-                ChartLegend(items, options, onIsolate, onToggle, Modifier.padding(top = 6.dp), maxHeight = share.coerceAtMost(if (isExpanded) 260.dp else 104.dp), isExpanded = isExpanded)
-            }
-        }
-    }
-}
 
 @Composable
 internal fun labelStyles(): LabelStyles {
@@ -108,7 +72,7 @@ private fun meanings(mapping: ValueMapping): List<Pair<String, String?>> {
     fun one(what: String, result: MappingResult) = if (result.color == null) null else (result.text ?: what) to result.color
     return when (mapping) {
         is ValueMapping.Values -> mapping.results.entries.sortedBy { it.value.index }.mapNotNull { one(it.key, it.value) }
-        is ValueMapping.Range -> listOfNotNull(one(listOfNotNull(mapping.from, mapping.to).joinToString(" – ") { formatNumber(it).full }, mapping.result))
+        is ValueMapping.Range -> listOfNotNull(one(listOfNotNull(mapping.from, mapping.to).joinToString(" – ") { it.toBigDecimal().stripTrailingZeros().toPlainString() }, mapping.result))
         is ValueMapping.Regex -> listOfNotNull(one(mapping.pattern, mapping.result))
         is ValueMapping.Special -> listOfNotNull(one(mapping.match, mapping.result))
     }
@@ -117,7 +81,12 @@ private fun meanings(mapping: ValueMapping): List<Pair<String, String?>> {
 /** Lines and numbers for the values. */
 internal fun DrawScope.drawValueAxis(axis: ValueAxisMarks, plot: Rect, isVertical: Boolean, grid: Color, hasGrid: Boolean) {
     val gap = 6.dp.toPx()
-    var free = Float.NEGATIVE_INFINITY
+    // Below each other they always fit; side by side only every so many may, and zero is one of them.
+    val apart = if (isVertical || axis.scale.ticks.size < 2) 1 else {
+        val step = plot.width * (axis.scale.at(axis.scale.ticks[1]) - axis.scale.at(axis.scale.ticks[0]))
+        ceil((axis.labels.maxOf { it.size.width } + gap) / max(1f, step)).toInt().coerceAtLeast(1)
+    }
+    val zero = axis.scale.ticks.indexOfFirst { it == 0.0 }.coerceAtLeast(0)
     axis.scale.ticks.forEachIndexed { i, tick ->
         val f = axis.scale.at(tick)
         val text = axis.labels[i]
@@ -130,10 +99,7 @@ internal fun DrawScope.drawValueAxis(axis: ValueAxisMarks, plot: Rect, isVertica
             val x = plot.left + plot.width * f
             if (hasGrid) drawLine(grid, Offset(x, plot.top), Offset(x, plot.bottom), 1.dp.toPx())
             val at = (x - text.size.width / 2f).coerceIn(0f, max(0f, size.width - text.size.width))
-            if (at > free) {
-                drawText(text, axis.color, Offset(at, if (axis.isFar) plot.top - gap - text.size.height else plot.bottom + gap))
-                free = at + text.size.width + gap
-            }
+            if ((i - zero) % apart == 0) drawText(text, axis.color, Offset(at, if (axis.isFar) plot.top - gap - text.size.height else plot.bottom + gap))
         }
     }
     if (axis.options.hasBorder) {

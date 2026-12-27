@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.assistant.engine.obj
+import io.github.yogevm15.grafana.dashboard.chart.ValueScale
 import io.github.yogevm15.grafana.dashboard.field.DisplayField
 import io.github.yogevm15.grafana.dashboard.field.thresholdColors
 import io.github.yogevm15.grafana.dashboard.model.asDouble
