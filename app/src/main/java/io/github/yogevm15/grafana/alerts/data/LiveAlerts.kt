@@ -98,7 +98,7 @@ class LiveAlerts internal constructor(
     /** Until then [rules] may only hold what the page of a rule needs. */
     private var hasList = false
     private var silencesAt = 0L
-    /** When all was last asked for, whatever came of it. */
+    /** When all was last asked for, also when Grafana's own rules couldn't be loaded. Not when the user left before the answer. */
     private var triedAt = 0L
 
     /** What the user just did. It's shown until an answer comes in that was asked for after it was [done]. */
@@ -189,10 +189,10 @@ class LiveAlerts internal constructor(
                 publish()
                 all.awaitAll()
             }
+            triedAt = clock()
             // What is still there from before is as old as it was.
             _state.update { if (it.problem == null) it.copy(loadedAt = clock()) else it }
         } finally {
-            triedAt = clock()
             _state.update { it.copy(isLoading = false, isRefreshing = false) }
         }
     }

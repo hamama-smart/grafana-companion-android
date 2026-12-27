@@ -18,6 +18,7 @@ import io.github.yogevm15.grafana.assistant.engine.toJson
 import io.github.yogevm15.grafana.assistant.engine.toJsonArray
 import io.github.yogevm15.grafana.data.GrafanaSession
 import io.github.yogevm15.grafana.data.UnauthorizedException
+import io.github.yogevm15.grafana.data.text
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -249,7 +250,7 @@ class AssistantBackend(
             .build()
         try {
             s.events(http) { response ->
-                if (!response.isSuccessful) throw errorFrom(response.code, response.body.string())
+                if (!response.isSuccessful) throw errorFrom(response.code, response.body.text())
                 opened = true
             }.collect { events ->
                 for (data in events) {

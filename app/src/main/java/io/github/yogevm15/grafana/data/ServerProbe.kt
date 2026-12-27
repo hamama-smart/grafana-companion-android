@@ -96,6 +96,8 @@ class ServerProbe(private val http: SessionHttp) {
             http.send(Request.Builder().url(url).header("Accept", "application/json").build(), TIMEOUT_MS).useOnIo { response -> judge(base, response) }
         } catch (e: IOException) {
             Answer.Bad(problemOf(e, host), unreachable = true)
+        } catch (_: TooMuchDataException) {
+            Answer.Bad(ConnectProblem.NotGrafana(host))
         }
     }
 

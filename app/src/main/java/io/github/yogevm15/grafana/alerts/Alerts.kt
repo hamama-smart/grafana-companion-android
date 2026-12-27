@@ -55,8 +55,8 @@ data class Rule(
     val canBePaused: Boolean = true,
 ) {
     val severity: String? get() = labels["severity"] ?: instances.firstNotNullOfOrNull { it.labels["severity"] }
-    /** All of what sends alerts is silenced. */
-    val isSilenced: Boolean get() = instances.any { it.state.isLoud } && instances.none { it.state.isLoud && !it.isSilenced }
+    /** All of what sends alerts is silenced, and nothing worse is about to. */
+    val isSilenced: Boolean get() = state != RuleState.PENDING && instances.any { it.state.isLoud } && instances.none { it.state.isLoud && !it.isSilenced }
 }
 
 data class LabelMatcher(val name: String, val value: String, val isRegex: Boolean = false, val isEqual: Boolean = true) {
