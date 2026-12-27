@@ -665,6 +665,19 @@ class LiveDashboardTest {
     }
 
     @Test
+    fun `a panel loads again for what All is made from`() = runTest {
+        val all = queryVariable("host", "x").copy(current = Choice.of(Choice.ALL), includeAll = true, allValue = "\$zone.*")
+        val source = FakeDashboards { dashboard(queryPanel(1, "\$host"), queryPanel(2), variables = listOf(all, queryVariable("zone", "eu"))) }
+        val live = open(source)
+        show(live, "panel-1", "panel-2")
+        pass(500)
+        source.take()
+        live.pick("zone", Choice.of("us"))
+        pass(500)
+        assertEquals(listOf(1), source.take())
+    }
+
+    @Test
     fun `opens the queries of a panel in Explore`() = runTest {
         val source = FakeDashboards { dashboard(queryPanel(1, "up{h=\"\$host\"}[\$__rate_interval]"), queryPanel(2).let { Panel("panel-2", 2, "text", "Text") }, variables = listOf(queryVariable("host", "a"))) }
         val live = open(source)

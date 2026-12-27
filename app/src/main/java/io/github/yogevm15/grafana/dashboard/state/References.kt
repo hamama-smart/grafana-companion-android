@@ -75,7 +75,9 @@ internal class References(
         var before = -1
         while (before != named.size) {
             before = named.size
-            variables.filter { it.name in named }.forEach { named += referencedVariables(it.current.values).known() }
+            variables.filter { it.name in named }.forEach { v ->
+                named += referencedVariables(v.current.values + listOfNotNull((v as? Variable.Listed)?.allValue)).known()
+            }
         }
         return named
     }
