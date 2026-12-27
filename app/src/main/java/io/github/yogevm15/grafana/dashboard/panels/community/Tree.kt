@@ -7,8 +7,10 @@ import kotlin.math.max
 import kotlin.math.min
 
 /** Something with a size, in groups inside of groups: a tile of a treemap or a bubble. */
-internal class TreeNode(val name: String) {
-    val children = mutableListOf<TreeNode>()
+internal class TreeNode(val name: String, private val parent: TreeNode? = null) {
+    val children: List<TreeNode> get() = list
+    private val list = mutableListOf<TreeNode>()
+    private val byName = HashMap<String, TreeNode>()
     /** Of a leaf. */
     var value: Double = 0.0
     var text: String = ""
@@ -22,10 +24,13 @@ internal class TreeNode(val name: String) {
     /** Of all that is in it. */
     val size: Double by lazy { if (isLeaf) value.takeIf { it.isFinite() && it > 0 } ?: 0.0 else children.sumOf { it.size } }
 
-    fun child(name: String): TreeNode = children.firstOrNull { it.name == name } ?: TreeNode(name).also { children += it }
+    fun child(name: String): TreeNode = byName.getOrPut(name) { TreeNode(name, this).also { list += it } }
 
     /** The leaf at the end of [path], with the groups on the way made where they're missing. */
     fun leaf(path: List<String>): TreeNode = path.fold(this) { node, name -> node.child(name) }
+
+    /** Whether it stands for the same as one from other data. */
+    fun isLike(other: TreeNode): Boolean = name == other.name && (parent === other.parent || parent != null && other.parent != null && parent.isLike(other.parent))
 
     fun leaves(): Sequence<TreeNode> = if (isLeaf) sequenceOf(this) else children.asSequence().flatMap { it.leaves() }
 }

@@ -57,10 +57,11 @@ fun BubbleChartPanel(props: PanelProps, modifier: Modifier = Modifier) {
     if (bubbles.isEmpty()) return Note(stringResource(R.string.dash_category_needs_numbers), modifier)
     val leaves = remember(bubbles) { bubbles.filter { it.node.isLeaf } }
     val description = stringResource(R.string.dash_community_bubbles_description, leaves.sortedByDescending { it.r }.take(12).joinToString { "${it.node.name} ${it.node.text}" })
+    val nodes = remember(leaves) { leaves.map { it.node } }
     val picked = remember { Picked<Pair<TreeNode, Offset>>() }
     Box(modifier.semantics { contentDescription = description }) {
-        Bubbles(bubbles, options, props.isDark, { picked.now?.first }) { node, at -> picked.pick(if (node == null || picked.recent()?.first === node) null else node to at) }
-        picked.now?.let { (node, at) -> NodeTip(node, at, props, picked::close) }
+        Bubbles(bubbles, options, props.isDark, { picked.now?.among(nodes)?.first }) { node, at -> picked.pick(if (node == null || picked.recent()?.first?.isLike(node) == true) null else node to at) }
+        picked.now?.among(nodes)?.let { (node, at) -> NodeTip(node, at, props, picked::close) }
     }
 }
 

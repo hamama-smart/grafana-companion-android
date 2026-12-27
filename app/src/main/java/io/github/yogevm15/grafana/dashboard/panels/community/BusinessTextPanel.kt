@@ -75,14 +75,15 @@ fun BusinessTextPanel(props: PanelProps, modifier: Modifier = Modifier) {
     val page = if (parts == null) null else rememberPrepared(props.frames.sumOf { it.rows * it.fields.size } * 40, writer, props.frames, chosen, parts) {
         runCatching { writer.write(props.frames, chosen, parts) }
     }
-    Column(modifier) {
+    // Where it may be as tall as it likes, what has a weight would get no height at all.
+    Column(modifier.finiteHeight()) {
         val names = remember(props.frames) { props.frames.mapIndexed { i, f -> f.name ?: f.frame.refId ?: "${i + 1}" } }
         if (names.size > 1 && !writer.takesAll) LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(names.size) { i -> FilterChip(i == chosen.coerceIn(names.indices), { chosen = i }, { Text(names[i], maxLines = 1) }) }
         }
         val scroll = rememberScrollState()
         page?.onSuccess { html ->
-            HtmlContent(html, props, Modifier.weight(1f, fill = false).finiteHeight().fadingEdge { scroll.canScrollForward }.verticalScroll(scroll))
+            HtmlContent(html, props, Modifier.weight(1f, fill = false).fadingEdge { scroll.canScrollForward }.verticalScroll(scroll))
         }?.onFailure { Note(it.message.orEmpty(), Modifier.padding(16.dp)) }
     }
 }

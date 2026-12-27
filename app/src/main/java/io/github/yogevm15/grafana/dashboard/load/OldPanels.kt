@@ -19,7 +19,10 @@ import org.json.JSONObject
  * annotations, in the classic format, for the time regions of old graphs.
  */
 internal fun renewPanel(panel: JSONObject): List<JSONObject> {
+    val before = panel.text("type")
     translateCommunity(panel)
+    // Now it's of another old type, whatever the server says it once was.
+    if (panel.text("type") != before) panel.remove("autoMigrateFrom")
     val options = panel.child("options")
     val fields = panel.child("fieldConfig")
     fields.child("defaults")

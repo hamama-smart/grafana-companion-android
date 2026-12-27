@@ -14,7 +14,7 @@ private const val MARK_LOW = 0xE500
 private const val LOW_BITS = 10
 private val MARKS = Regex("[\uE100-\uE4FF][\uE500-\uE8FF]")
 
-private val TAG = Regex("</?[a-zA-Z][a-zA-Z0-9-]*(?:\\s+(?:\"[^\"]*\"|'[^']*'|[^'\">]++)*)?/?>|<!--[\\s\\S]*?-->")
+private val TAG = Regex("</?[a-zA-Z][a-zA-Z0-9-]*(?:\\s+(?:\"[^\"]*\"|'[^']*'|[^'\">]++)*)?/?>|<!--[\\s\\S]*?-->|<![a-zA-Z][^>]*>")
 private val IMAGE = Regex("!\\[([^\\]\\n]*)]\\(\\s*<?([^\\s)>]+)>?(?:\\s+[\"'][^\"'\\n]*[\"'])?\\s*(?:=(\\d*)x(\\d*))?\\s*\\)")
 private val BLOCK_START = Regex("^ {0,3}</?([a-zA-Z][a-zA-Z0-9]*)(?:[\\s/>]|$)")
 /** What starts and ends in the same line is only a word of code. */
