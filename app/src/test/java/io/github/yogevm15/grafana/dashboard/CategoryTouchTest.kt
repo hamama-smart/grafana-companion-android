@@ -17,6 +17,8 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
@@ -31,6 +33,8 @@ import io.github.yogevm15.grafana.dashboard.frame.Frame
 import io.github.yogevm15.grafana.dashboard.model.Panel
 import io.github.yogevm15.grafana.dashboard.panels.PANEL_TYPES
 import io.github.yogevm15.grafana.dashboard.panels.PanelHost
+import io.github.yogevm15.grafana.dashboard.panels.category.Motion
+import io.github.yogevm15.grafana.dashboard.panels.category.rememberMotion
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -120,7 +124,7 @@ class CategoryTouchTest {
         // Taken out, the others make up the whole. The first one with this text is the middle of the ring.
         rule.onAllNodesWithText("Rome")[1].performTouchInput { longClick() }
         rule.waitForIdle()
-        rule.onNodeWithText("88").assertIsDisplayed()
+                rule.onNodeWithText("88").assertIsDisplayed()
     }
 
     @Test fun aLongChartScrollsOnTheWholeScreen() {
@@ -133,6 +137,31 @@ class CategoryTouchTest {
         touch(0.6f, 0.1f)
         rule.waitForIdle()
         rule.onAllNodesWithText("some very long name 0").assertCountEquals(0)
+    }
+
+    @Test fun comingBackDoesNotStartAllOver() {
+        val keys = listOf("a")
+        val start = floatArrayOf(0f)
+        val end = floatArrayOf(1f)
+        var motion: Motion? = null
+        val tester = StateRestorationTester(rule)
+        rule.mainClock.autoAdvance = false
+        tester.setContent { motion = rememberMotion(keys, start, end) }
+        assertEquals(0f, motion!!.at(0, 0), 0.1f)
+        rule.mainClock.advanceTimeBy(2000)
+        assertEquals(1f, motion!!.at(0, 0), 0f)
+        tester.emulateSavedInstanceStateRestore()
+        assertEquals(1f, motion!!.at(0, 0), 0f)
+    }
+
+    @Test fun legendsSortByACalculation() {
+        val two = Frame("t", "A", listOf(texts("city", "Oslo", "Rome"), numbers("few", 1, 2), numbers("lots", 90, 80)))
+        show(panel("barchart", """{"legend":{"displayMode":"table","calcs":["max"]}}"""), two, isExpanded = true)
+        fun top(name: String) = rule.onNodeWithText(name).getBoundsInRoot().top
+        assertTrue(top("few") < top("lots"))
+        rule.onNodeWithText("Max").performClick()
+        rule.waitForIdle()
+        assertTrue(top("lots") < top("few"))
     }
 
     @Test fun chartsAreDescribed() {

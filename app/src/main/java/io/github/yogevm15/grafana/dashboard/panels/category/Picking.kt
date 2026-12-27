@@ -6,19 +6,20 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,12 +34,14 @@ import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.assistant.engine.obj
@@ -94,41 +97,36 @@ internal class Picked(
     val links: List<ResolvedLink> = emptyList(),
 )
 
-/** The tooltip above a chart, with a button for the links of what was picked. Fades away with the last of it still in place. */
+/** The tooltip above a chart, with a button for the links of what was picked. Fades away with the last of it still in place. [direction] is that of its texts. */
 @Composable
-internal fun PickedCard(picked: Picked?, onLinks: (List<ResolvedLink>) -> Unit, modifier: Modifier = Modifier) {
+internal fun PickedCard(card: Picked?, direction: LayoutDirection, onLinks: (List<ResolvedLink>) -> Unit, modifier: Modifier = Modifier) {
+    val picked = card?.takeIf { it.rows.isNotEmpty() || it.links.isNotEmpty() }
     var last by remember { mutableStateOf(picked) }
     if (picked != null && last !== picked) last = picked
     val shown = animateFloatAsState(if (picked != null) 1f else 0f, MaterialTheme.motionScheme.fastEffectsSpec(), label = "tooltip")
-    val card = last ?: return
+    val seen = last ?: return
     if (picked == null && shown.value == 0f) return
     Layout({
-        Column(
-            Modifier.graphicsLayer { alpha = shown.value.coerceIn(0f, 1f); (0.92f + 0.08f * shown.value).let { scaleX = it; scaleY = it } },
-            verticalArrangement = Arrangement.spacedBy(2.dp), horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            if (card.rows.isNotEmpty()) ChartTooltip(card.title, card.rows, more = card.more)
-            if (card.links.isNotEmpty()) {
-                AssistChip(
-                    onClick = { onLinks(card.links) },
-                    label = {
-                        val title = card.links.singleOrNull()?.title?.ifBlank { null }
-                        Text(title ?: pluralStringResource(R.plurals.dash_category_links, card.links.size, card.links.size), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    },
-                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(AssistChipDefaults.IconSize)) },
-                    colors = AssistChipDefaults.assistChipColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer, labelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        leadingIconContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    ),
-                    border = null,
-                )
-            }
+        CompositionLocalProvider(LocalLayoutDirection provides direction) {
+            ChartTooltip(
+                seen.title.takeIf { seen.rows.isNotEmpty() }, seen.rows,
+                Modifier.graphicsLayer { alpha = shown.value.coerceIn(0f, 1f); (0.92f + 0.08f * shown.value).let { scaleX = it; scaleY = it } }, seen.more,
+                footer = if (seen.links.isEmpty()) null else { { LinkButton(seen.links) { onLinks(seen.links) } } },
+            )
         }
     }, modifier.fillMaxSize()) { measurables, constraints ->
         val gap = 10.dp.roundToPx()
         val placeable = measurables.first().measure(Constraints(maxWidth = constraints.maxWidth, maxHeight = constraints.maxHeight))
-        val at = clearOf(card.around, card.isBeside, IntSize(placeable.width, placeable.height), IntSize(constraints.maxWidth, constraints.maxHeight), gap)
+        val at = clearOf(seen.around, seen.isBeside, IntSize(placeable.width, placeable.height), IntSize(constraints.maxWidth, constraints.maxHeight), gap)
         layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(at) }
+    }
+}
+
+@Composable
+private fun LinkButton(links: List<ResolvedLink>, onClick: () -> Unit) {
+    TextButton(onClick, Modifier.height(36.dp), contentPadding = PaddingValues(horizontal = 4.dp)) {
+        Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.padding(end = 6.dp).size(16.dp))
+        Text(links.singleOrNull()?.title?.ifBlank { null } ?: stringResource(R.string.dash_timeseries_links), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

@@ -3,6 +3,8 @@ package io.github.yogevm15.grafana.dashboard
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.IntSize
+import io.github.yogevm15.grafana.dashboard.chart.ScaleKind
+import io.github.yogevm15.grafana.dashboard.chart.ScaleOptions
 import io.github.yogevm15.grafana.dashboard.field.FieldEnv
 import io.github.yogevm15.grafana.dashboard.field.processFields
 import io.github.yogevm15.grafana.dashboard.frame.Field
@@ -15,12 +17,18 @@ import io.github.yogevm15.grafana.dashboard.panels.category.BarOptions
 import io.github.yogevm15.grafana.dashboard.panels.category.BucketScale
 import io.github.yogevm15.grafana.dashboard.panels.category.HistogramOptions
 import io.github.yogevm15.grafana.dashboard.panels.category.PieOptions
-import io.github.yogevm15.grafana.dashboard.panels.category.ScaleOptions
 import io.github.yogevm15.grafana.dashboard.panels.category.Stacking
 import io.github.yogevm15.grafana.dashboard.panels.category.angleOf
 import io.github.yogevm15.grafana.dashboard.panels.category.angles
 import io.github.yogevm15.grafana.dashboard.panels.category.barData
+import io.github.yogevm15.grafana.dashboard.panels.category.at
+import io.github.yogevm15.grafana.dashboard.panels.category.barScale
 import io.github.yogevm15.grafana.dashboard.panels.category.bucketSize
+import io.github.yogevm15.grafana.dashboard.panels.category.labels
+import io.github.yogevm15.grafana.dashboard.panels.category.scaleOptions
+import io.github.yogevm15.grafana.dashboard.panels.category.tickText
+import io.github.yogevm15.grafana.dashboard.panels.category.wholeTicks
+import io.github.yogevm15.grafana.dashboard.panels.category.zero
 import io.github.yogevm15.grafana.dashboard.panels.category.clearOf
 import io.github.yogevm15.grafana.dashboard.panels.category.edgeStep
 import io.github.yogevm15.grafana.dashboard.panels.category.histogram
@@ -33,7 +41,6 @@ import io.github.yogevm15.grafana.dashboard.panels.category.stack
 import io.github.yogevm15.grafana.dashboard.panels.category.thinned
 import io.github.yogevm15.grafana.dashboard.panels.category.timeName
 import io.github.yogevm15.grafana.dashboard.panels.category.totalText
-import io.github.yogevm15.grafana.dashboard.panels.category.valueScale
 import java.util.Locale
 import kotlin.math.PI
 import org.json.JSONObject
@@ -92,29 +99,24 @@ class CategoryDataTest {
         assertEquals(listOf(0, 1, 2), thinned(3, 10) { 0.0 }.toList())
     }
 
-    private fun scale(low: Double, high: Double, options: ScaleOptions = ScaleOptions(), target: Int = 4, whole: Boolean = false) =
-        valueScale(low, high, 1.0, options, target, whole) { v, d -> if (d == null) v.toString() else String.format(Locale.US, "%.${d}f", v) }
+    @Test fun axesOfBars() {
+        val json = """{"defaults":{"min":4,"custom":{"axisSoftMax":50,"axisCenteredZero":true,"scaleDistribution":{"type":"log","log":2}}}}"""
+        val options = scaleOptions(listOf(parseFieldConfigSource(JSONObject(json)).defaults))
+        assertEquals(listOf(4.0, 50.0, 2.0), listOf(options.min, options.softMax, options.base))
+        assertTrue(options.isCentered && options.kind == ScaleKind.LOG)
 
-    @Test fun valueAxesIncludeZeroUnlessToldOtherwise() {
-        scale(5.0, 19.0).let { assertEquals(0.0, it.min, 0.0); assertEquals(20.0, it.max, 0.0); assertEquals(0.25f, it.at(5.0), 1e-6f) }
-        scale(5.0, 19.0, ScaleOptions(min = 4.0, max = 14.0)).let { assertEquals(4.0, it.min, 0.0); assertEquals(14.0, it.max, 0.0); assertEquals(1f, it.at(19.0), 0f) }
-        scale(5.0, 19.0, ScaleOptions(isCentered = true)).let { assertEquals(0.5f, it.at(0.0), 0f) }
-        scale(5.0, 19.0, ScaleOptions(softMax = 50.0)).let { assertEquals(50.0, it.max, 0.0) }
-        scale(-5.0, -1.0).let { assertEquals(0.0, it.max, 0.0); assertEquals(1f, it.at(it.zero), 0f) }
-        scale(0.0, 0.0).let { assertTrue(it.max > it.min) }
-        scale(Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY).let { assertTrue(it.max > it.min) }
-        // Few numbers, but the axis still ends close to the data.
-        scale(-5.0, 19.0, target = 1).let { assertEquals(-10.0, it.min, 0.0); assertEquals(20.0, it.max, 0.0); assertTrue(it.ticks.size <= 3 && 0.0 in it.ticks) }
-        scale(0.0, 2.0, whole = true).let { assertEquals(listOf(0.0, 1.0, 2.0), it.ticks) }
-    }
-
-    @Test fun logarithmicAxesStartBelowTheSmallest() {
-        val s = valueScale(1.0, 5000.0, 10.0, ScaleOptions(logBase = 10.0), 6) { v, _ -> v.toString() }
-        assertEquals(1.0, s.min, 1e-9)
-        assertEquals(10000.0, s.max, 1e-6)
-        assertEquals(0.5f, s.at(100.0), 1e-6f)
-        assertEquals(0f, s.at(-3.0), 0f)
-        assertEquals(100.0, s.valueAt(0.5f), 1e-6)
+        val plain = ScaleOptions(hasZero = true)
+        barScale(5.0, 19.0, 5.0, plain, 4).let {
+            assertEquals(0.0, it.min, 0.0)
+            assertEquals(listOf("0", "5", "10", "15", "20"), it.labels(null) { v, d -> tickText(v, null, d) })
+        }
+        barScale(-5.0, -1.0, Double.POSITIVE_INFINITY, plain, 4).let { assertEquals(1f, it.at(it.zero), 0f) }
+        assertEquals(listOf(0.0, 1.0, 2.0), barScale(0.0, 2.0, 1.0, plain, 8).wholeTicks().ticks)
+        assertEquals(listOf("0%", "50%", "100%"), barScale(0.0, 1.0, 1.0, plain.copy(max = 1.0), 2).labels(null) { v, d -> tickText(v, "percentunit", d) })
+        assertTrue(barScale(Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, plain, 4).let { it.max > it.min })
+        // The smallest bar can still be seen.
+        barScale(10.0, 5000.0, 10.0, ScaleOptions(ScaleKind.LOG), 6).let { assertTrue(it.at(10.0) > 0f); assertEquals(0f, it.at(-3.0), 0f) }
+        assertTrue(barScale(-5.0, 0.0, Double.POSITIVE_INFINITY, ScaleOptions(ScaleKind.LOG, hasZero = true), 4).kind == ScaleKind.LINEAR)
     }
 
     @Test fun namesLoseWhatTheyShare() {
