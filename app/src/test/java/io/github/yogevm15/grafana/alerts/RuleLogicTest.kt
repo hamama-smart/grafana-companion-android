@@ -113,6 +113,13 @@ class RuleLogicTest {
         assertFalse(worstFirst(quiet).first().isSilenced)
     }
 
+    @Test fun `a rule that is about to fire isn't quiet because of missing data somewhere`() {
+        val waits = rule.instances.first { it.state == RuleState.PENDING }
+        val missing = waits.copy(state = RuleState.NO_DATA, silencedBy = listOf("x"))
+        assertFalse(rule.copy(state = RuleState.PENDING, instances = listOf(waits, missing)).isSilenced)
+        assertTrue(rule.copy(state = RuleState.NO_DATA, instances = listOf(missing)).isSilenced)
+    }
+
     @Test fun `what narrows the instances down can be taken away again`() {
         val query = mutableStateOf("node")
         val filter = mutableStateOf<RuleState?>(RuleState.FIRING)
