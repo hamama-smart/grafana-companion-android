@@ -32,12 +32,12 @@
     <string name="dash_table_pick_frame">בחירת טבלה</string>
     <plurals name="dash_table_rows">
         <item quantity="one">שורה אחת</item>
-        <item quantity="two">%1$s שורות</item>
+        <item quantity="two">שתי שורות</item>
         <item quantity="other">%1$s שורות</item>
     </plurals>
     <plurals name="dash_table_rows_of">
         <item quantity="one">%1$s מתוך שורה אחת</item>
-        <item quantity="two">%1$s מתוך %2$s שורות</item>
+        <item quantity="two">%1$s מתוך שתי שורות</item>
         <item quantity="other">%1$s מתוך %2$s שורות</item>
     </plurals>
 </resources>

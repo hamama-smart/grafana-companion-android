@@ -17,7 +17,7 @@
     <string name="dash_timeseries_hidden">Hidden</string>
     <string name="dash_timeseries_show_all">Show all</string>
     <string name="dash_timeseries_legend_hint">Tap to show only one. Hold to hide it.</string>
-    <string name="dash_timeseries_no_time">There’s no time in this data, so it can’t be drawn over time.</string>
+    <string name="dash_timeseries_no_time">There\'s no time in this data, so it can\'t be drawn over time.</string>
     <string name="dash_timeseries_no_numbers">There are no numbers in this data to draw.</string>
     <string name="dash_timeseries_one_table">This chart needs all its data in one table.</string>
     <string name="dash_timeseries_unsorted">The values of %s have to go up for a trend.</string>

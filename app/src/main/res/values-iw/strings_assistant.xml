@@ -21,7 +21,7 @@
     <string name="assistant_undo">ביטול</string>
     <string name="assistant_try_again">ניסיון נוסף</string>
     <string name="assistant_continue">המשך</string>
-    <string name="assistant_sign_in">התחברות</string>
+    <string name="assistant_sign_in">כניסה</string>
     <string name="assistant_set_up">הגדרה</string>
     <string name="assistant_open_web">פתיחת גרסת הדפדפן</string>
     <string name="assistant_open_configuration">פתיחת ההגדרות</string>
@@ -72,18 +72,18 @@
     <string name="assistant_models_default">ברירת מחדל</string>
     <string name="assistant_models_more">יש עוד %1$d. אפשר למצוא אותם בחיפוש.</string>
     <string name="assistant_models_loading">שאר המודלים נטענים…</string>
-    <string name="assistant_models_failed">לא הצלחנו לטעון את שאר המודלים.</string>
+    <string name="assistant_models_failed">לא ניתן היה לטעון את שאר המודלים.</string>
     <string name="assistant_models_no_match">אין מודל מתאים.</string>
 
     <!-- Monthly usage -->
     <string name="assistant_month">החודש</string>
     <string name="assistant_month_of">%1$s מתוך %2$s</string>
     <string name="assistant_month_no_limit">אין לך תקרה חודשית.</string>
-    <string name="assistant_month_limit_resets">התקרה תתאפס ב-%1$s.</string>
+    <string name="assistant_month_limit_resets">התקרה תתאפס ב־%1$s.</string>
     <string name="assistant_month_near">ניצלת %1$d%% מהתקרה החודשית (%2$s).</string>
     <string name="assistant_month_reached">ניצלת את כל התקרה החודשית (%1$s).</string>
-    <string name="assistant_month_resets">היא תתאפס ב-%1$s.</string>
-    <string name="assistant_month_resets_raise">היא תתאפס ב-%1$s; מנהלי Grafana יכולים להעלות אותה.</string>
+    <string name="assistant_month_resets">היא תתאפס ב־%1$s.</string>
+    <string name="assistant_month_resets_raise">היא תתאפס ב־%1$s; מנהלי Grafana יכולים להעלות אותה.</string>
     <string name="assistant_month_raise">מנהלי Grafana יכולים להעלות אותה.</string>
     <string name="assistant_limit_none">מנהלי Grafana לא נתנו לך גישה לעוזר.</string>
     <string name="assistant_check_again">בדיקה חוזרת</string>
@@ -99,7 +99,7 @@
 
     <!-- Context -->
     <string name="assistant_context">הקשר</string>
-    <string name="assistant_context_used">ההקשר מלא ב-%1$d%%</string>
+    <string name="assistant_context_used">ההקשר מלא ב־%1$d%%</string>
     <string name="assistant_context_total">בשימוש %1$s מתוך %2$s טוקנים (%3$d%%)</string>
     <string name="assistant_part_instructions">הנחיות</string>
     <string name="assistant_part_tools">כלים</string>
@@ -125,7 +125,7 @@
     <string name="assistant_thinking">חושב…</string>
     <string name="assistant_working">עובד…</string>
     <string name="assistant_thought">חשיבה</string>
-    <string name="assistant_thought_seconds">חשיבה של %1$d שנ\'</string>
+    <string name="assistant_thought_seconds">חשיבה של %1$d שנ׳</string>
     <string name="assistant_expanded">מורחב</string>
     <string name="assistant_collapsed">מכווץ</string>
     <string name="assistant_show_details">הצגת פרטים</string>
@@ -140,7 +140,7 @@
     <string name="assistant_previous_answer">התשובה הקודמת</string>
     <string name="assistant_next_answer">התשובה הבאה</string>
     <string name="assistant_version">%1$d מתוך %2$d</string>
-    <string name="assistant_open_explore">פתיחה ב-Explore</string>
+    <string name="assistant_open_explore">פתיחה ב־Explore</string>
     <string name="assistant_explore">Explore</string>
     <string name="assistant_dashboard">דשבורד</string>
     <string name="assistant_rendered_panel">תמונה של פאנל</string>
@@ -150,7 +150,7 @@
     <!-- Usage -->
     <string name="assistant_usage">שימוש</string>
     <string name="assistant_tokens">%1$s טוקנים</string>
-    <string name="assistant_seconds">%1$s שנ\'</string>
+    <string name="assistant_seconds">%1$s שנ׳</string>
     <string name="assistant_usage_input">טוקנים בקלט</string>
     <string name="assistant_usage_output">טוקנים בפלט</string>
     <string name="assistant_usage_reasoning">טוקנים לחשיבה</string>
@@ -166,36 +166,36 @@
     <string name="assistant_interrupted">התשובה נקטעה באמצע.</string>
     <string name="assistant_cut_off">התשובה הגיעה למגבלת האורך של המודל.</string>
     <string name="assistant_limit_reached">העוזר נעצר אחרי שלבים רבים.</string>
-    <string name="assistant_error_offline">אין גישה ל-Grafana. כדאי לבדוק את החיבור.</string>
+    <string name="assistant_error_offline">אין גישה ל־Grafana. כדאי לבדוק את החיבור.</string>
     <string name="assistant_error_lost">החיבור נותק באמצע התשובה.</string>
-    <string name="assistant_error_session">החיבור ל-Grafana הסתיים.</string>
+    <string name="assistant_error_session">החיבור ל־Grafana הסתיים.</string>
     <string name="assistant_error_empty">המודל לא החזיר תשובה.</string>
-    <string name="assistant_error_rate_limited">ספק ה-AI עמוס. כדאי להמתין רגע ולנסות שוב.</string>
+    <string name="assistant_error_rate_limited">ספק ה־AI עמוס. כדאי להמתין רגע ולנסות שוב.</string>
     <string name="assistant_error_usage_limit">ניצלת את כל התקרה החודשית.</string>
     <string name="assistant_error_unknown_cost">המחיר של המודל הזה לא ידוע, ולכן אי אפשר להשתמש בו עם תקרה חודשית.</string>
     <string name="assistant_error_own_answers">התשובות האחרות שלך עדיין נכתבות. כדאי לנסות שוב כשהן יסתיימו.</string>
     <string name="assistant_error_unknown">משהו השתבש.</string>
-    <string name="assistant_retry_busy">ספק ה-AI עמוס. ניסיון נוסף בעוד %1$d שנ\'</string>
-    <string name="assistant_retry_own">התשובות האחרות שלך עדיין נכתבות. ניסיון נוסף בעוד %1$d שנ\'</string>
-    <string name="assistant_retry_down">ספק ה-AI לא מגיב. ניסיון נוסף בעוד %1$d שנ\'</string>
-    <string name="assistant_retry_offline">אין גישה ל-Grafana. ניסיון נוסף בעוד %1$d שנ\'</string>
+    <string name="assistant_retry_busy">ספק ה־AI עמוס. ניסיון נוסף בעוד %1$d שנ׳</string>
+    <string name="assistant_retry_own">התשובות האחרות שלך עדיין נכתבות. ניסיון נוסף בעוד %1$d שנ׳</string>
+    <string name="assistant_retry_down">ספק ה־AI לא מגיב. ניסיון נוסף בעוד %1$d שנ׳</string>
+    <string name="assistant_retry_offline">אין גישה ל־Grafana. ניסיון נוסף בעוד %1$d שנ׳</string>
 
     <!-- Problems -->
     <string name="assistant_not_configured_title">כמעט מוכן</string>
-    <string name="assistant_not_configured_admin">צריך להוסיף מפתח של ספק AI בהגדרות הפלאגין.</string>
+    <string name="assistant_not_configured_admin">צריך להוסיף מפתח של ספק AI בהגדרות התוסף.</string>
     <string name="assistant_not_configured_user">מנהל Grafana צריך להוסיף מפתח של ספק AI.</string>
     <string name="assistant_missing_title">העוזר לא מותקן</string>
-    <string name="assistant_missing_body">בשרת הזה חסר הפלאגין Assistant BYOK. מנהל Grafana יכול להתקין אותו.</string>
+    <string name="assistant_missing_body">בשרת הזה חסר התוסף Assistant BYOK. מנהל Grafana יכול להתקין אותו.</string>
     <string name="assistant_session_title">החיבור הסתיים</string>
-    <string name="assistant_session_body">צריך להתחבר שוב ל-Grafana כדי להמשיך. השיחות נשמרו.</string>
-    <string name="assistant_offline_title">אין גישה ל-Grafana</string>
+    <string name="assistant_session_body">צריך להיכנס שוב ל־Grafana כדי להמשיך. השיחות נשמרו.</string>
+    <string name="assistant_offline_title">אין גישה ל־Grafana</string>
     <string name="assistant_offline_body">כדאי לבדוק את החיבור ולנסות שוב.</string>
     <string name="assistant_failed_title">העוזר לא נטען</string>
     <string name="assistant_tools_not_installed">בלי האפליקציה Grafana LLM, העוזר לא יכול לקרוא את הנתונים.</string>
     <string name="assistant_tools_off">הכלים של Grafana כבויים, ולכן העוזר לא יכול לקרוא את הנתונים.</string>
     <string name="assistant_tools_failed">הכלים של Grafana לא נטענו.</string>
     <string name="assistant_model_replaced">המודל שנבחר כבר לא זמין. בשימוש: %1$s.</string>
-    <string name="assistant_not_saved">נשמר רק בטלפון. אין גישה ל-Grafana.</string>
+    <string name="assistant_not_saved">נשמר רק בטלפון. אין גישה ל־Grafana.</string>
     <string name="assistant_storage_failed">לא ניתן היה לשמור את השיחה. ייתכן שהאחסון מלא.</string>
 
     <!-- History -->
@@ -231,7 +231,7 @@
     <string name="assistant_chart_no_data">אין נתונים בטווח הזמן הזה</string>
     <string name="assistant_show_some">הצגת %1$d מתוך %2$d</string>
     <string name="assistant_showing_some">מוצגים %1$d מתוך %2$d</string>
-    <string name="assistant_show_all">הצגת כל ה-%1$d</string>
+    <string name="assistant_show_all">הצגת כל ה־%1$d</string>
 
     <!-- Notifications -->
     <string name="assistant_notify_ask">לקבל התראה כשהתשובה מוכנה?</string>
@@ -260,8 +260,8 @@
     <string name="assistant_tool_metrics">מחפש מדדים|חיפוש מדדים|חיפוש המדדים נכשל</string>
     <string name="assistant_tool_labels">קורא תוויות|קריאת תוויות|קריאת התוויות נכשלה</string>
     <string name="assistant_tool_logs">קורא לוגים|קריאת לוגים|קריאת הלוגים נכשלה</string>
-    <string name="assistant_tool_traces">קורא עקבות|קריאת עקבות|קריאת העקבות נכשלה</string>
-    <string name="assistant_tool_cloudwatch">מריץ שאילתה ב-CloudWatch|הרצת שאילתה ב-CloudWatch|השאילתה ב-CloudWatch נכשלה</string>
+    <string name="assistant_tool_traces">קורא מעקבים|קריאת מעקבים|קריאת המעקבים נכשלה</string>
+    <string name="assistant_tool_cloudwatch">מריץ שאילתה ב־CloudWatch|הרצת שאילתה ב־CloudWatch|השאילתה ב־CloudWatch נכשלה</string>
     <string name="assistant_tool_profiles">קורא פרופילים|קריאת פרופילים|קריאת הפרופילים נכשלה</string>
     <string name="assistant_tool_alert_rules">קורא התראות|קריאת התראות|קריאת ההתראות נכשלה</string>
     <string name="assistant_tool_silences">קורא השתקות|קריאת השתקות|קריאת ההשתקות נכשלה</string>
