@@ -3,6 +3,7 @@ package io.github.yogevm15.grafana.dashboard.panels
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.dashboard.panels.canvas.CanvasPanel
+import io.github.yogevm15.grafana.dashboard.panels.canvas.canvasRatio
 import io.github.yogevm15.grafana.dashboard.panels.category.BarChartPanel
 import io.github.yogevm15.grafana.dashboard.panels.category.HistogramPanel
 import io.github.yogevm15.grafana.dashboard.panels.category.PieChartPanel
@@ -56,7 +57,9 @@ val PANEL_TYPES: Map<String, PanelType> = mapOf(
     "annolist" to PanelType(minHeight = 200.dp, needsNoData = true, isFullBleed = true, hugsContent = true) { p, m -> AnnotationListPanel(p, m) },
     "news" to PanelType(minHeight = 240.dp, needsNoData = true, isFullBleed = true, hugsContent = true) { p, m -> NewsPanel(p, m) },
     "geomap" to PanelType(minHeight = 300.dp, isFullBleed = true) { p, m -> GeomapPanel(p, m) },
-    "canvas" to PanelType(minHeight = 220.dp, needsNoData = true, isFullBleed = true) { p, m -> CanvasPanel(p, m) },
+    "canvas" to PanelType(
+        minHeight = 140.dp, maxHeight = 560.dp, needsNoData = true, isFullBleed = true, ratio = { p, columns, rows -> canvasRatio(p.options, columns, rows) },
+    ) { p, m -> CanvasPanel(p, m) },
     "nodeGraph" to PanelType(minHeight = 320.dp, isFullBleed = true) { p, m -> NodeGraphPanel(p, m) },
     "flamegraph" to PanelType(minHeight = 320.dp, maxHeight = 560.dp, isFullBleed = true) { p, m -> FlameGraphPanel(p, m) },
     "traces" to PanelType(minHeight = 320.dp, maxHeight = 560.dp, isFullBleed = true) { p, m -> TracePanel(p, m) },

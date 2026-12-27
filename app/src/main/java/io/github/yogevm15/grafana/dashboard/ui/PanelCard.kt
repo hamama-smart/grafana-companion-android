@@ -256,6 +256,7 @@ private fun propsOf(placed: PlacedPanel, env: PanelEnv, picture: Picture?, isExp
     },
     exemplars = state.annotations.filter { it.exemplar != null },
     cursor = env.cursor, isExpanded = isExpanded, host = env.host, isStreaming = state.isStreaming,
+    columns = placed.w, rows = placed.h,
 )
 
 /** A state of a panel in a few words, with what to do about it when there's room. */

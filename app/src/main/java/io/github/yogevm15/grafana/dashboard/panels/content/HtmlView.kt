@@ -52,10 +52,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
@@ -88,6 +88,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.assistant.ui.markdown.highlight
+import io.github.yogevm15.grafana.dashboard.chart.SvgPainter
 import io.github.yogevm15.grafana.dashboard.net.GrafanaRest
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -500,15 +501,15 @@ internal fun columnWidths(
 private sealed interface Loaded {
     data object Not : Loaded
     data object Failed : Loaded
-    class Ready(val image: ImageBitmap) : Loaded
+    class Ready(val picture: AnyPicture) : Loaded
 }
 
 @Composable
 private fun PictureView(picture: Picture, actions: HtmlActions, modifier: Modifier, isInRow: Boolean) {
     val address = remember(picture.src, actions.rest) { fullAddress(picture.src, actions.rest) }
     val state = key(address) {
-        produceState(address?.let(::cachedPicture)?.let(Loaded::Ready) ?: if (address == null) Loaded.Failed else Loaded.Not) {
-            if (value is Loaded.Not) value = address?.let { loadPicture(it, actions.rest) }?.let(Loaded::Ready) ?: Loaded.Failed
+        produceState(address?.let(::cachedAnyPicture)?.let(Loaded::Ready) ?: if (address == null) Loaded.Failed else Loaded.Not) {
+            if (value is Loaded.Not) value = address?.let { loadAnyPicture(it, actions.rest) }?.let(Loaded::Ready) ?: Loaded.Failed
         }.value
     }
     val target = picture.link ?: address?.takeIf { !it.startsWith("data:") }
@@ -522,12 +523,18 @@ private fun PictureView(picture: Picture, actions: HtmlActions, modifier: Modifi
     val frame = if (isInRow) modifier else modifier.fillMaxWidth().wrapContentWidth(aside)
     when (state) {
         is Loaded.Ready -> {
-            val image = state.image
-            val ratio = image.width.toFloat() / image.height.coerceAtLeast(1)
-            val height = picture.height ?: picture.width?.let { it / ratio } ?: image.height.toFloat()
+            val shown = state.picture
+            val ratio = shown.width / shown.height.coerceAtLeast(0.01f)
+            val height = picture.height ?: picture.width?.let { it / ratio } ?: shown.height
+            val painter = remember(shown) {
+                when (shown) {
+                    is AnyPicture.Pixels -> BitmapPainter(shown.image)
+                    is AnyPicture.Shapes -> SvgPainter(shown.drawing)
+                }
+            }
             val width = (picture.width ?: (height * ratio)).coerceAtMost(4000f)
             Image(
-                image, picture.alt.ifEmpty { null },
+                painter, picture.alt.ifEmpty { null },
                 frame.width(width.dp).fittingHeight(width / height.coerceAtLeast(1f))
                     .then(if (picture.link == null) Modifier else Modifier.clickable(role = Role.Image) { actions.openUrl(picture.link) }),
                 contentScale = ContentScale.Fit,
