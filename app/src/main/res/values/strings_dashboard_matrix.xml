@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dash_matrix_duration">Duration</string>
+    <plurals name="dash_matrix_links">
+        <item quantity="one">Open link</item>
+        <item quantity="other">%1$d links</item>
+    </plurals>
+    <!-- Read aloud by screen readers. The names of the series follow. -->
+    <string name="dash_matrix_timeline_description">State timeline, %1$s. %2$s</string>
+    <string name="dash_matrix_history_description">Status history, %1$s. %2$s</string>
+    <!-- A series, and what it was at the end. -->
+    <string name="dash_matrix_row_description">%1$s, last %2$s</string>
+    <!-- From the lowest to the highest value that is shown. -->
+    <string name="dash_matrix_heatmap_description">Heatmap, %1$s to %2$s</string>
+    <string name="dash_matrix_xy_description">Scatter chart, %1$s against %2$s</string>
+</resources>

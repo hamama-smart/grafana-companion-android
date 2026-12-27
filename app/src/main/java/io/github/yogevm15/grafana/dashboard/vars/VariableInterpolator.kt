@@ -7,6 +7,7 @@ import io.github.yogevm15.grafana.dashboard.model.Dashboard
 import io.github.yogevm15.grafana.dashboard.model.Option
 import io.github.yogevm15.grafana.dashboard.model.Variable
 import io.github.yogevm15.grafana.dashboard.query.TimeWindow
+import io.github.yogevm15.grafana.dashboard.query.roundInterval
 import io.github.yogevm15.grafana.data.GrafanaUser
 import io.github.yogevm15.grafana.util.TimeRange
 import java.time.Instant
@@ -210,18 +211,9 @@ internal fun intervalMs(text: String): Long? = INTERVAL.matchEntire(text.trim().
     (it.groupValues[1].toDouble() * UNIT_MS.getValue(it.groupValues[2].ifEmpty { "s" })).toLong()
 }
 
-/** Below each limit, the interval that is used. */
-private val ROUND_INTERVALS = longArrayOf(
-    10, 1, 15, 10, 35, 20, 75, 50, 150, 100, 350, 200, 750, 500, 1_500, 1_000, 3_500, 2_000, 7_500, 5_000, 12_500, 10_000, 17_500, 15_000,
-    25_000, 20_000, 45_000, 30_000, 90_000, 60_000, 210_000, 120_000, 450_000, 300_000, 750_000, 600_000, 1_050_000, 900_000,
-    1_500_000, 1_200_000, 2_700_000, 1_800_000, 5_400_000, 3_600_000, 9_000_000, 7_200_000, 16_200_000, 10_800_000, 32_400_000, 21_600_000,
-    86_400_000, 43_200_000, 604_800_000, 86_400_000, 1_814_400_000, 604_800_000, 3_628_800_000, 2_592_000_000, Long.MAX_VALUE, 31_536_000_000,
-)
-
 /** The interval that splits [span] ms in about as many steps as the variable asks for, such as "5m". */
 internal fun autoInterval(variable: Variable.Interval, span: Long): String {
-    val step = span.toDouble() / variable.autoCount.coerceAtLeast(1)
-    val rounded = ROUND_INTERVALS.indices.step(2).first { step < ROUND_INTERVALS[it] }.let { ROUND_INTERVALS[it + 1] }
+    val rounded = roundInterval(span.toDouble() / variable.autoCount.coerceAtLeast(1))
     return intervalText(max(rounded, intervalMs(variable.autoMin) ?: 1L))
 }
 

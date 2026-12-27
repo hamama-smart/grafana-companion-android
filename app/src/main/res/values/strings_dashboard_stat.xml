@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Read by screen readers. First the name, then the value. -->
+    <string name="dash_stat_named">%1$s: %2$s</string>
+    <!-- First the value, then by how much it changed, such as "12%". -->
+    <string name="dash_stat_up">%1$s, up %2$s</string>
+    <string name="dash_stat_down">%1$s, down %2$s</string>
+    <!-- First the value, then the ends of the gauge's scale. -->
+    <string name="dash_stat_on_scale">%1$s, on a scale from %2$s to %3$s</string>
+    <!-- What a tap does. -->
+    <string name="dash_stat_open_links">Open link</string>
+</resources>

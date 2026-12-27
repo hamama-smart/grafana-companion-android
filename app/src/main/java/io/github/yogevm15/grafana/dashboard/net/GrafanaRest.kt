@@ -1,5 +1,6 @@
 package io.github.yogevm15.grafana.dashboard.net
 
+import io.github.yogevm15.grafana.assistant.net.HttpResult
 import io.github.yogevm15.grafana.assistant.net.HttpStatusException
 import io.github.yogevm15.grafana.assistant.net.fetch
 import io.github.yogevm15.grafana.assistant.net.toBody
@@ -32,9 +33,16 @@ class GrafanaRest(val session: GrafanaSession) {
 
     /** The answer's status and body, also for errors: a failed query says why in there. */
     suspend fun post(path: String, body: JSONObject): Pair<Int, JSONObject> {
-        val answer = session.fetch(session.request(path).header("Accept", "application/json").post(body.toBody()).build())
+        val answer = postText(path, body)
         val json = if (answer.ok) parsed(answer.body) { JSONObject(it) } else runCatching { JSONObject(answer.body) }.getOrDefault(JSONObject())
         return answer.code to json
+    }
+
+    /** Like [post], for answers too big to read twice. */
+    suspend fun postText(path: String, body: JSONObject, headers: Map<String, String> = emptyMap()): HttpResult {
+        val request = session.request(path).header("Accept", "application/json")
+        headers.forEach { (name, value) -> request.header(name, value) }
+        return session.fetch(request.post(body.toBody()).build())
     }
 
     private suspend fun <T> parsed(body: String, parse: (String) -> T): T = withContext(Dispatchers.Default) {
