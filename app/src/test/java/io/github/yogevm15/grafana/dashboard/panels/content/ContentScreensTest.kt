@@ -323,6 +323,17 @@ class ContentScreensTest {
         rule.onNode(hasText("line 5;", substring = true) and hasAnyAncestor(isDialog())).assertExists()
     }
 
+    @Test fun aLevelThatIsGoneAfterARefreshCanStillBeTurnedOff() {
+        var frames by mutableStateOf(listOf(numbered(3), numbered(1, "error")))
+        rule.setContent { Themed(Look.LIGHT) { LogsPanel(props(panel("logs"), frames, isExpanded = true), Modifier.fillMaxSize()) } }
+        rule.onNodeWithText("Error 1").performClick()
+        rule.onNodeWithText("line 3;", substring = true).assertDoesNotExist()
+        frames = listOf(numbered(3))
+        rule.waitForIdle()
+        rule.onNodeWithText("Error 0").performClick()
+        rule.onNodeWithText("line 3;", substring = true).assertExists()
+    }
+
     @Test @Config(qualifiers = TABLET) fun logsOnATablet() {
         show(Look.DARK, FakeHost(), Card("logs", """{"showTime":true,"showLabels":true}""", null, listOf(logs())), isExpanded = true)
         rule.save("logs-tablet")

@@ -134,8 +134,10 @@ fun LogsPanel(props: PanelProps, modifier: Modifier = Modifier) {
         val isWide = maxWidth >= 560.dp
         Column(Modifier.fillMaxSize()) {
             if (props.isExpanded) {
-                val levels = prepare(isQuick, list) { list.rows.groupingBy { it.level }.eachCount().toSortedMap().toList() }.orEmpty()
-                LogTools(query, levels, level, { level = it }, wraps, { wraps = it })
+                val levels = prepare(isQuick, list) { list.rows.groupingBy { it.level }.eachCount() }.orEmpty()
+                // The one that was chosen stays, or there would be no way back when it's gone after a refresh.
+                val chosen = level?.let { mapOf(it to 0) }.orEmpty()
+                LogTools(query, (chosen + levels).toSortedMap().toList(), level, { level = it }, wraps, { wraps = it })
             }
             if (options.showCommonLabels && list.common.isNotEmpty()) CommonLabels(list.common)
             if (rows.isEmpty()) ListHint(Icons.Rounded.Search, stringResource(R.string.browse_no_match_title), Modifier.weight(1f))
@@ -263,7 +265,7 @@ private fun LogTools(
         Alignment.CenterVertically,
     ) {
         FilterChip(wraps, { onWrap(!wraps) }, { Text(stringResource(R.string.dash_content_logs_wrap)) })
-        if (levels.size > 1) levels.forEach { (it, count) ->
+        if (levels.size > 1 || level != null) levels.forEach { (it, count) ->
             FilterChip(
                 level == it, { onLevel(if (level == it) null else it) }, { Text("${stringResource(it.label)} $count") },
                 leadingIcon = { Box(Modifier.padding(start = 4.dp).widthIn(8.dp).heightIn(8.dp).drawBehind { drawCircle(it.color, 4.dp.toPx()) }) },
