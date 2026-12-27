@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="alert_rule_firing">פעילה</string>
+    <string name="alert_rule_error">שגיאה</string>
+    <string name="alert_rule_pending">בהמתנה</string>
+    <string name="alert_rule_no_data">אין נתונים</string>
+    <string name="alert_rule_recovering">בהתאוששות</string>
+    <string name="alert_rule_normal">תקין</string>
+    <string name="alert_rule_paused">מושהה</string>
+    <string name="alert_rule_state_for">%1$s כבר %2$s</string>
+    <string name="alert_rule_state_new">%1$s, ממש עכשיו</string>
+    <string name="alert_rule_pending_in">בהמתנה: תופעל בעוד %1$s</string>
+    <string name="alert_rule_pending_soon">בהמתנה: תופעל בעוד פחות מדקה</string>
+    <string name="alert_rule_pending_now">בהמתנה: עומדת לפעול</string>
+    <string name="alert_rule_not_allowed">אין לך הרשאה לזה</string>
+    <string name="alert_rule_loaded">עודכן %1$s</string>
+    <string name="alert_rule_count_of">%1$d מתוך %2$d מופעים</string>
+    <string name="alert_rule_recording">כותב מדד</string>
+    <string name="alert_rule_since">מאז %1$s</string>
+
+    <string name="alert_rule_silence">השתקה</string>
+    <string name="alert_rule_silence_change">שינוי ההשתקה</string>
+    <string name="alert_rule_silence_one">להשתיק רק את זה</string>
+    <string name="alert_rule_silenced">מושתק</string>
+    <string name="alert_rule_silenced_until">מושתק עד %1$s</string>
+    <string name="alert_rule_silenced_some">%1$d מתוך %2$d מופעים פעילים מושתקים עד %3$s</string>
+    <string name="alert_rule_silence_from">יושתק מ־%1$s עד %2$s</string>
+    <string name="alert_rule_by">על ידי %1$s</string>
+    <string name="alert_rule_end_now">סיום עכשיו</string>
+    <string name="alert_rule_change">שינוי</string>
+    <string name="alert_rule_silence_ended">ההשתקה הסתיימה</string>
+    <string name="alert_rule_undo">ביטול</string>
+    <string name="alert_rule_done">סיום</string>
+    <string name="alert_rule_save">שמירה</string>
+    <string name="alert_rule_next">הבא</string>
+    <string name="alert_rule_how_long">לכמה זמן</string>
+    <string name="alert_rule_what">מה יושתק</string>
+    <string name="alert_rule_scope_instance">המופע הזה</string>
+    <string name="alert_rule_scope_rule">כל הכלל</string>
+    <string name="alert_rule_custom">אחר</string>
+    <string name="alert_rule_end_time">שעת סיום</string>
+    <string name="alert_rule_until">עד %1$s</string>
+    <string name="alert_rule_today">היום</string>
+    <string name="alert_rule_tomorrow">מחר</string>
+    <string name="alert_rule_yesterday">אתמול</string>
+    <string name="alert_rule_moment">%1$s, %2$s</string>
+    <string name="alert_rule_past">הזמן הזה כבר עבר</string>
+    <string name="alert_rule_comment">למה</string>
+    <string name="alert_rule_comment_default">בבדיקה</string>
+    <string name="alert_rule_comment_missing">אחרים צריכים לדעת למה</string>
+    <string name="alert_rule_remove_label">%1$s, הסרה</string>
+    <string name="alert_rule_quiet_some">%1$d מתוך %2$d מופעים פעילים יושתקו</string>
+    <string name="alert_rule_quiet_later">שום דבר לא פעיל עכשיו. אם זה ישתנה, יישאר שקט.</string>
+    <string name="alert_rule_quiet_none">אף מופע פעיל לא מתאים</string>
+
+    <string name="alert_rule_dashboard">דשבורד</string>
+    <string name="alert_rule_runbook">מדריך טיפול</string>
+    <string name="alert_rule_ask">שאלה</string>
+    <string name="alert_rule_pause">השהיית הכלל</string>
+    <string name="alert_rule_resume">חידוש הכלל</string>
+    <string name="alert_rule_edit">עריכה ב־Grafana</string>
+    <string name="alert_rule_pause_title">להשהות את הכלל?</string>
+    <string name="alert_rule_pause_text">Grafana תפסיק לבדוק את %1$s, לכולם, עד שמישהו יחדש. כדי רק להשתיק לזמן מה, עדיפה השתקה.</string>
+    <string name="alert_rule_pause_yes">השהיה</string>
+    <string name="alert_rule_paused_done">הכלל הושהה</string>
+    <string name="alert_rule_resumed">הכלל חודש</string>
+
+    <string name="alert_rule_gone_title">הכלל לא קיים יותר</string>
+    <string name="alert_rule_gone_text">הוא נמחק, הועבר, או שהקישור שגוי.</string>
+    <string name="alert_rule_no_access_title">אין לך גישה לכלל הזה</string>
+    <string name="alert_rule_no_access_text">מי שמנהל את Grafana יכול לתת לך גישה לתיקייה שלו.</string>
+    <string name="alert_rule_failed_title">אי אפשר לטעון את הכלל</string>
+    <string name="alert_rule_error_title">הבדיקה האחרונה נכשלה</string>
+    <string name="alert_rule_copy_error">העתקת השגיאה</string>
+
+    <string name="alert_rule_last">%1$s אחרונות</string>
+    <string name="alert_rule_limit">סף %1$s</string>
+    <string name="alert_rule_chart_none">אי אפשר לצייר בגרף את מה שהכלל בודק</string>
+    <string name="alert_rule_chart_empty">אין נתונים בזמן הזה</string>
+
+    <string name="alert_rule_instances">מופעים</string>
+    <string name="alert_rule_by_labels">לפי %1$s</string>
+    <string name="alert_rule_search">חיפוש מופעים</string>
+    <string name="alert_rule_show_all">הצגת כל ה־%1$d</string>
+    <string name="alert_rule_show_fewer">הצגת פחות</string>
+    <string name="alert_rule_show_more">הצגת עוד</string>
+    <string name="alert_rule_instance_number">מופע %1$d</string>
+    <string name="alert_rule_labels">תוויות</string>
+    <string name="alert_rule_copy_labels">העתקת התוויות</string>
+    <string name="alert_rule_summary">תקציר</string>
+    <string name="alert_rule_description">תיאור</string>
+
+    <string name="alert_rule_history">היסטוריה</string>
+    <string name="alert_rule_history_none">לא ידוע על שינויים</string>
+    <string name="alert_rule_changed">מ־%1$s ל־%2$s</string>
+    <string name="alert_rule_and_more">%1$s ועוד %2$d</string>
+    <string name="alert_rule_day_quiet">לא הופעלה ביממה האחרונה</string>
+    <string name="alert_rule_day_total">%1$s ביממה האחרונה, %2$s בסך הכול</string>
+    <string name="alert_rule_day_ago">לפני 24 שעות</string>
+    <string name="alert_rule_now">עכשיו</string>
+    <string name="alert_rule_reason_missing">לא מדווח יותר</string>
+    <string name="alert_rule_reason_updated">הכלל השתנה</string>
+    <string name="alert_rule_reason_deleted">הכלל נמחק</string>
+
+    <string name="alert_rule_details">איך זה עובד</string>
+    <string name="alert_rule_provisioned">מגיע מקובץ או מ־API, ולכן אי אפשר לשנות אותו כאן</string>
+    <string name="alert_rule_expression">ביטוי</string>
+    <string name="alert_rule_condition">קובע</string>
+    <string name="alert_rule_copy_query">העתקת שאילתה %1$s</string>
+    <string name="alert_rule_every">נבדק כל</string>
+    <string name="alert_rule_last_check">בדיקה אחרונה</string>
+    <string name="alert_rule_pending_period">מופעלת אחרי</string>
+    <string name="alert_rule_at_once">מייד</string>
+    <string name="alert_rule_keep_firing">ממשיכה לפעול עוד</string>
+    <string name="alert_rule_without_data">בלי נתונים</string>
+    <string name="alert_rule_on_error">כשבדיקה נכשלת</string>
+    <string name="alert_rule_contact">יעד להתראות</string>
+    <string name="alert_rule_updated">שונה</string>
+    <string name="alert_rule_updated_by">שונה על ידי</string>
+    <string name="alert_rule_source">מקור</string>
+    <string name="alert_rule_does_alert">מופעלת</string>
+    <string name="alert_rule_does_normal">נחשב תקין</string>
+    <string name="alert_rule_does_keep">נשארת במצב האחרון</string>
+    <string name="alert_rule_does_no_data">מתריעה שאין נתונים</string>
+    <string name="alert_rule_does_error">מתריעה שאי אפשר לבדוק</string>
+    <string name="alert_rule_when_fires">כשהיא פעילה: %1$s</string>
+    <string name="alert_rule_resume_yes">חידוש</string>
+
+    <plurals name="alert_rule_minutes">
+        <item quantity="one">דקה</item>
+        <item quantity="two">שתי דקות</item>
+        <item quantity="other">%1$d דקות</item>
+    </plurals>
+    <plurals name="alert_rule_hours">
+        <item quantity="one">שעה</item>
+        <item quantity="two">שעתיים</item>
+        <item quantity="other">%1$d שעות</item>
+    </plurals>
+    <plurals name="alert_rule_days">
+        <item quantity="one">יום</item>
+        <item quantity="two">יומיים</item>
+        <item quantity="other">%1$d ימים</item>
+    </plurals>
+    <plurals name="alert_rule_weeks">
+        <item quantity="one">שבוע</item>
+        <item quantity="two">שבועיים</item>
+        <item quantity="other">%1$d שבועות</item>
+    </plurals>
+    <plurals name="alert_rule_quiet_all">
+        <item quantity="one">המופע הפעיל יושתק</item>
+        <item quantity="two">שני המופעים הפעילים יושתקו</item>
+        <item quantity="other">כל %1$d המופעים הפעילים יושתקו</item>
+    </plurals>
+    <plurals name="alert_rule_quiet_elsewhere">
+        <item quantity="one">גם מופע פעיל אחד של כללים אחרים</item>
+        <item quantity="two">גם שני מופעים פעילים של כללים אחרים</item>
+        <item quantity="other">גם %1$d מופעים פעילים של כללים אחרים</item>
+    </plurals>
+    <plurals name="alert_rule_day_fired">
+        <item quantity="one">הופעלה פעם אחת</item>
+        <item quantity="two">הופעלה פעמיים</item>
+        <item quantity="other">הופעלה %1$d פעמים</item>
+    </plurals>
+</resources>

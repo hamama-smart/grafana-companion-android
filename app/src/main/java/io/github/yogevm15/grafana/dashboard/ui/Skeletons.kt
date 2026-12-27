@@ -45,7 +45,7 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /** How strong skeletons are right now. One for the whole screen, so that all of them breathe together. */
-private val LocalPulse = compositionLocalOf<State<Float>?> { null }
+internal val LocalPulse = compositionLocalOf<State<Float>?> { null }
 
 @Composable
 internal fun ProvidePulse(content: @Composable () -> Unit) {
