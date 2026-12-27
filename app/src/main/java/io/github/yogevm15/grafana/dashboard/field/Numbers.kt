@@ -1,5 +1,6 @@
 package io.github.yogevm15.grafana.dashboard.field
 
+import io.github.yogevm15.grafana.dashboard.frame.Frame
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.DecimalFormatSymbols
@@ -8,6 +9,8 @@ import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.ln
 import kotlin.math.pow
+import org.json.JSONArray
+import org.json.JSONObject
 
 // Grafana's texts come from JavaScript's numbers, so these write and round them the same way. They run for
 // every cell of a table, so the usual cases do without String.format and BigDecimal.
@@ -27,7 +30,7 @@ internal fun jsText(v: Double): String {
     return sign + when {
         exponent in -6..-1 -> "0." + "0".repeat(-exponent - 1) + digits
         exponent in 0..20 ->
-            if (digits.length <= exponent + 1) digits + "0".repeat(exponent + 1 - digits.length) else digits.take(exponent + 1) + "." + digits.drop(exponent + 1)
+            if (digits.length <= exponent + 1) digits.padEnd(exponent + 1, '0') else digits.take(exponent + 1) + "." + digits.drop(exponent + 1)
         else -> scientific(digits, exponent)
     }
 }
@@ -171,7 +174,7 @@ internal fun parseNumber(text: String): Double {
         if (radix != 10) return t.substring(2).takeIf { it[0].isLetterOrDigit() }?.toLongOrNull(radix)?.toDouble() ?: Double.NaN
     }
     if (t.any { it !in '0'..'9' && it != '.' && it != '-' && it != '+' && it != 'e' && it != 'E' }) {
-        return if (t.endsWith("Infinity") && t.length == 9) (if (first == '-') Double.NEGATIVE_INFINITY else if (first == '+') Double.POSITIVE_INFINITY else Double.NaN) else Double.NaN
+        return when (t) { "-Infinity" -> Double.NEGATIVE_INFINITY; "+Infinity" -> Double.POSITIVE_INFINITY; else -> Double.NaN }
     }
     return t.toDoubleOrNull() ?: Double.NaN
 }
@@ -190,9 +193,9 @@ internal fun textOf(value: Any?): String = when (value) {
     null -> ""
     is String -> value
     is Double -> jsText(value)
-    is org.json.JSONArray -> (0 until value.length()).joinToString(", ") { textOf(value.opt(it)) }
-    is Collection<*> -> if (value.firstOrNull() is io.github.yogevm15.grafana.dashboard.frame.Frame) "" else value.joinToString(", ") { textOf(it) }
-    org.json.JSONObject.NULL -> ""
+    is JSONArray -> (0 until value.length()).joinToString(", ") { textOf(value.opt(it)) }
+    is Collection<*> -> if (value.firstOrNull() is Frame) "" else value.joinToString(", ") { textOf(it) }
+    JSONObject.NULL -> ""
     is Float -> jsText(value.toDouble())
     else -> value.toString()
 }

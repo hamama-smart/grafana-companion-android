@@ -8,6 +8,7 @@ import io.github.yogevm15.grafana.dashboard.model.FieldConfig
 import io.github.yogevm15.grafana.dashboard.model.FieldConfigSource
 import io.github.yogevm15.grafana.dashboard.vars.Interpolator
 import java.time.ZoneId
+import java.util.IdentityHashMap
 import kotlin.math.abs
 
 /** One value, ready to show. */
@@ -51,6 +52,9 @@ class DisplayField(
     val origin: FieldOrigin? = null,
 ) {
     val type: FieldType get() = this.field.type
+
+    /** The name as in Grafana, even if another field has the same. For headers, and wherever nothing is found by name. */
+    val title: String get() = origin?.title ?: name
     fun at(row: Int): DisplayValue = display(field.values.getOrNull(row))
 
     private val range: ValueRange by lazy(LazyThreadSafetyMode.PUBLICATION) { origin?.range ?: rangeOf(field, config) }
@@ -105,7 +109,6 @@ class FieldEnv(
 /** What a [DisplayField] was made from, for what is only worked out when someone asks. */
 class FieldOrigin internal constructor(
     internal val of: FrameOrigin,
-    /** The name as in Grafana, even if another field has the same. */
     internal val title: String,
     /** Its number among the series of the panel. */
     internal val index: Int,
@@ -115,10 +118,17 @@ class FieldOrigin internal constructor(
 
 internal class FrameOrigin(val frame: Frame, val index: Int, val source: FieldConfigSource, val env: FieldEnv) {
     lateinit var fields: List<DisplayField>
+    /** The settings that are worked out so far. */
+    val configs = IdentityHashMap<Field, FieldConfig>()
+
+    /** The name of the frame, which can come from what its only field is called. */
+    val title: String get() = frameName(frame, index) { configs[it] ?: it.config }
 }
 
 /** Turns the values of a field into what is shown. Called for each cell and tooltip, so all that can be is prepared. */
-internal class ValueDisplay(field: Field, private val config: FieldConfig, zone: ZoneId, val colors: FieldColors, private val range: ValueRange) : (Any?) -> DisplayValue {
+internal class ValueDisplay(
+    field: Field, private val config: FieldConfig, zone: ZoneId, private val colors: FieldColors, private val range: ValueRange,
+) : (Any?) -> DisplayValue {
     private val unit: String? = when (field.type) {
         FieldType.TIME -> config.unit?.takeIf(::isDateUnit) ?: "dateTimeAsSystem"
         FieldType.BOOLEAN -> config.unit?.takeIf { it.startsWith("bool") }

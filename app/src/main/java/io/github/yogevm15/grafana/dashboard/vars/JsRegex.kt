@@ -24,9 +24,38 @@ internal class JsRegex private constructor(private val pattern: Pattern, private
         return found
     }
 
+    /** `text.replace(regex, with)`: the first match, or all with the flag "g", and `$1`, `$&` or `$<name>` in [with] filled in. */
+    fun replace(text: String, with: String): String {
+        val matcher = pattern.matcher(text)
+        var done = 0
+        val out = StringBuilder()
+        while (matcher.find()) {
+            out.append(text, done, matcher.start())
+            out.append(if ('$' in with) REFERENCE.replace(with) { filled(it.value, matcher) } else with)
+            done = matcher.end()
+            if (!isGlobal) break
+        }
+        return if (done == 0 && out.isEmpty()) text else out.append(text, done, text.length).toString()
+    }
+
+    private fun filled(reference: String, m: Matcher): String {
+        if (reference == "$$") return "$"
+        if (reference == "$&") return m.group()
+        if (reference[1] == '<') return reference.substring(2, reference.length - 1).takeIf { it in names }?.let { m.group(it) }.orEmpty()
+        val number = reference.drop(1)
+        val first = number.take(1).toInt()
+        return when {
+            number.toInt() in 1..m.groupCount() -> m.group(number.toInt()).orEmpty()
+            // With fewer than twelve groups, $12 is the first one and a 2.
+            number.length == 2 && first in 1..m.groupCount() -> m.group(first).orEmpty() + number[1]
+            else -> reference
+        }
+    }
+
     private fun Matcher.toMatch() = Match(group(), (1..groupCount()).map { group(it) }, names.associateWith { group(it) })
 
     companion object {
+        private val REFERENCE = Regex("""\$(\$|&|<[^>]*>|\d{1,2})""")
         private val DELIMITED = Regex("^/(.*?)/(g?i?m?y?s?)$")
 
         /** @throws PatternSyntaxException when it's not a regular expression */
@@ -34,6 +63,13 @@ internal class JsRegex private constructor(private val pattern: Pattern, private
             if (!text.startsWith("/")) return compile("^$text$", "")
             val (body, flags) = DELIMITED.find(text)?.destructured ?: throw PatternSyntaxException("Not a valid regular expression", text, -1)
             return compile(body, flags)
+        }
+
+        /** The same, but null when it's not a regular expression. */
+        fun parseOrNull(text: String): JsRegex? = try {
+            parse(text)
+        } catch (_: PatternSyntaxException) {
+            null
         }
 
         private fun compile(body: String, flags: String): JsRegex {

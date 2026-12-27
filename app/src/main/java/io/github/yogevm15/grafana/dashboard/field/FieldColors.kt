@@ -50,7 +50,6 @@ internal class FieldColors(config: FieldConfig, type: FieldType, val isDark: Boo
         mode == "shades" -> shades(fixed(isDark)).let { it[index % it.size] }
         else -> null
     }
-    val isByIndex: Boolean = mode == "shades" || palette != null && ofSeries != null && settings?.assignment != "seriesName" && mode != "palette-classic-by-name"
 
     private val isPercentage = config.thresholds?.isPercentage == true
     private val steps = config.thresholds?.steps.orEmpty()
@@ -66,7 +65,7 @@ internal class FieldColors(config: FieldConfig, type: FieldType, val isDark: Boo
 
     /** The color of [value]; minus infinity stands for something that isn't a number, which [raw] is then. */
     fun of(value: Double, raw: Any? = value): Color = when {
-        yesNo != null -> if (value != 0.0 && value != Double.NEGATIVE_INFINITY) yesNo.first else yesNo.second
+        yesNo != null -> if (value != 0.0) yesNo.first else yesNo.second
         ofSeries != null -> ofSeries
         palette != null -> palette[(valueHash(textOf(raw)) % palette.size).toInt()]
         scale != null -> scaleColor(scale, range.fraction(value))

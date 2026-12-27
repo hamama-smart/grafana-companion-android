@@ -26,10 +26,10 @@ data class FieldConfig(
     val interval: Double? = null,
     /** The options of the panel's plugin for this field. Never change it, make a copy. */
     val custom: JSONObject = JSONObject(),
-    /** Whether min and max, when not set, are those of the field alone and not of all the panel's data. */
-    val fieldMinMax: Boolean? = null,
     /** How calculations see missing values: "connected" (left out), "null" or "null as zero". */
     val nullValueMode: String? = null,
+    /** Whether min and max, when not set, are those of the field alone and not of all the panel's data. */
+    val fieldMinMax: Boolean? = null,
 )
 
 class FieldConfigSource(val defaults: FieldConfig = FieldConfig(), val overrides: List<FieldOverride> = emptyList())

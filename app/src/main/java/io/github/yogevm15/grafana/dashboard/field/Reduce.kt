@@ -6,6 +6,7 @@ import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.assistant.engine.arr
 import io.github.yogevm15.grafana.dashboard.frame.Field
 import io.github.yogevm15.grafana.dashboard.frame.FieldType
+import io.github.yogevm15.grafana.dashboard.frame.Frame
 import io.github.yogevm15.grafana.dashboard.model.FieldConfigSource
 import io.github.yogevm15.grafana.dashboard.model.Matcher
 import io.github.yogevm15.grafana.dashboard.model.asDouble
@@ -33,6 +34,12 @@ fun reduce(field: Field, calc: String): Any? {
     val values = field.values
     val nullIsZero = field.config.isNullZero
     val countsNull = nullIsZero || field.config.nullValueMode == "null"
+    if (values.isEmpty()) return when (current(calc)) {
+        "sum", "count", "countAll" -> 0.0
+        "allIsZero" -> false
+        "allIsNull" -> true
+        else -> null
+    }
     when (current(calc)) {
         "last" -> return values.lastOrNull()
         "first" -> return values.firstOrNull()
@@ -46,9 +53,10 @@ fun reduce(field: Field, calc: String): Any? {
         "changeCount" -> return seen(values, countsNull, nullIsZero).zipWithNext().count { (a, b) -> a != b }.toDouble()
     }
     if (field.type != FieldType.NUMBER && field.type != FieldType.TIME) return when (current(calc)) {
-        "allIsNull" -> values.none(::isThere)
+        // Grafana only looks for numbers here, and matchers count on that.
+        "allIsNull" -> true
         "allIsZero" -> false
-        "sum", "delta", "variance", "stdDev" -> if (values.isEmpty() && calc != "sum") null else 0.0
+        "sum", "delta", "variance", "stdDev" -> 0.0
         else -> null
     }
     val numbers = numbers(field, nullIsZero)
@@ -64,10 +72,10 @@ fun reduce(field: Field, calc: String): Any? {
         "range" -> if (n == 0) null else numbers.max() - numbers.min()
         "diff" -> if (n == 0) null else numbers.last() - numbers.first()
         "diffperc" -> if (n == 0) null else (numbers.last() - numbers.first()) / numbers.first() * 100
-        "delta" -> if (values.isEmpty()) null else delta(numbers)
+        "delta" -> delta(numbers)
         "step" -> if (n < 2) null else (1 until n).minOf { numbers[it] - numbers[it - 1] }
-        "variance" -> if (values.isEmpty()) null else variance(numbers)
-        "stdDev" -> if (values.isEmpty()) null else sqrt(variance(numbers))
+        "variance" -> variance(numbers)
+        "stdDev" -> sqrt(variance(numbers))
         "median" -> if (n == 0) null else numbers.sortedArray().let { s -> if (n % 2 == 0) (s[n / 2 - 1] + s[n / 2]) / 2 else s[n / 2] }
         else -> percentile(id)?.let { p -> if (n == 0) null else numbers.sortedArray()[Math.round((n - 1) * (p / 100.0)).toInt()] }
     }
@@ -208,7 +216,7 @@ fun reduceValues(frames: List<DisplayFrame>, reduceOptions: JSONObject?): List<R
     val calcs = reduceOptions?.arr("calcs")?.let { a -> (0 until a.length()).map { a.opt(it).toString() } }?.ifEmpty { listOf("last") } ?: listOf("lastNotNull")
     val wanted = reduceOptions?.text("fields")
     val plain = frames.map { it.frame }
-    val names = frames.flatMap { frame -> frame.fields.map { it.field to (it.origin?.title ?: it.name) } }.let { java.util.IdentityHashMap(it.toMap()) }
+    val names = frames.flatMap { frame -> frame.fields.map { it.field to it.title } }.toMap()
     val matches = fieldMatcher(if (wanted == null) Matcher("numeric", null) else Matcher("byRegexp", wanted)) { field, _, _ -> names[field].orEmpty() }
     val fields = frames.flatMap { frame -> frame.fields.filter { matches(it.field, frame.frame, plain) }.map { frame to it } }
 
@@ -229,11 +237,11 @@ private class Reduced(val frame: DisplayFrame, val field: DisplayField, val calc
         val shown = field.withRange(range)
         val value = shown.display(raw)
         val scope = field.origin?.scope
-        val named = field.config.displayName
+        val named = field.config.displayName?.takeIf { it.isNotEmpty() }
         val times = frame.time?.field?.times
         val hasTrend = field.type == FieldType.NUMBER && field.field.size > 1
         return ReducedValue(
-            title = if (named != null && scope != null) scope.at(null, calc = calc).fill(named) else field.origin?.title ?: field.name,
+            title = if (named != null && scope != null) scope.at(null, calc = calc).fill(named) else field.title,
             value = value,
             field = shown,
             trend = if (hasTrend) field.field.numbers else null,
@@ -261,7 +269,8 @@ private fun DisplayField.withRange(range: ValueRange? = null): DisplayField {
 /** Sums and counts can be far outside the range of the values. Those of the same calculation then share a range that starts at 0. */
 private fun fitted(all: List<Reduced>): List<ReducedValue> {
     fun isOutside(r: Reduced) = r.field.type == FieldType.NUMBER && !staysInRange(r.calc) && r.number.isFinite() && r.raw is Double
-    val ranges = all.filter(::isOutside).groupBy { it.calc }.mapValues { (_, same) -> minOf(0.0, same.minOf { it.number }) to maxOf(0.0, same.maxOf { it.number }) }
+    val ranges = all.filter(::isOutside).groupBy { it.calc }
+        .mapValues { (_, same) -> minOf(0.0, same.minOf { it.number }) to maxOf(0.0, same.maxOf { it.number }) }
     return all.map { r ->
         val config = r.field.config
         val shared = ranges[r.calc]
@@ -295,23 +304,23 @@ private fun DisplayValue.withColor(color: Color) =
 
 /** The texts in the same row, and the name of the field if it isn't the only one with numbers. */
 private fun rowTitle(frame: DisplayFrame, field: DisplayField, row: Int): String {
-    field.config.displayName?.let { named -> return field.origin?.scope?.at(row)?.fill(withoutCells(named)) ?: named }
+    field.config.displayName?.takeIf { it.isNotEmpty() }?.let { named -> return field.origin?.scope?.at(row)?.fill(withoutCells(named)) ?: named }
     val others = frame.fields.filter { it !== field }
-    val texts = others.filter { it.type == FieldType.STRING }.map { it.at(row).text }.filter { it.isNotEmpty() }
-    val name = field.origin?.let { fieldName(field.field.copy(config = field.config), frame.frame) } ?: field.name
+    val texts = others.filter { it.type == FieldType.STRING }.map { it.display(it.field.values.getOrNull(row) ?: "").text }.filter { it.isNotEmpty() }
+    val name = if (field.origin == null) field.name else FieldNames(emptyList()).of(field.field, frame.frame, field.config)
     return (if (texts.isEmpty() || others.any { it.type == FieldType.NUMBER }) texts + name else texts).joinToString(" ")
 }
 
 /** An override can give the row with this very title a color. */
 private fun overriddenColor(title: String, source: FieldConfigSource, isDark: Boolean): Color? = source.overrides
     .filter { it.matcher.id == "byName" && it.matcher.options == title }
-    .firstNotNullOfOrNull { rule -> rule.properties.firstNotNullOfOrNull { (id, value) -> if (id == "color") (value as? JSONObject)?.text("fixedColor") else null } }
+    .flatMap { it.properties }.firstNotNullOfOrNull { (id, value) -> if (id == "color") (value as? JSONObject)?.text("fixedColor") else null }
     ?.let { namedColor(it, isDark) }?.takeIf { it != Color.Unspecified }
 
 private fun noValue(frames: List<DisplayFrame>): ReducedValue? {
     val origin = frames.firstNotNullOfOrNull { it.fields.firstOrNull()?.origin } ?: return null
     val text = origin.of.source.defaults.noValue ?: return null
-    val frame = io.github.yogevm15.grafana.dashboard.frame.Frame(fields = listOf(Field("", FieldType.OTHER, listOf(null))))
+    val frame = Frame(fields = listOf(Field("", FieldType.OTHER, listOf(null))))
     val field = processFields(listOf(frame), FieldConfigSource(origin.of.source.defaults.copy(noValue = text)), origin.of.env)[0].fields[0]
     return ReducedValue("", field.at(0), field.withRange())
 }
