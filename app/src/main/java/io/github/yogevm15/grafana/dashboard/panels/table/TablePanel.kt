@@ -308,7 +308,7 @@ internal fun nextSort(sort: List<SortBy>, name: String): List<SortBy> {
 private fun childFrames(props: PanelProps, source: TableSource, row: Int): List<DisplayFrame> {
     source.children[row]?.let { return it }
     val frames = source.nested?.field?.values?.getOrNull(row).let { v -> (v as? List<*>)?.filterIsInstance<Frame>() ?: listOfNotNull(v as? Frame) }
-    return processFields(frames, props.panel.fieldConfig, FieldEnv(props.isDark, props.zone, props.interpolator, props.window.from, props.window.to))
+    return processFields(frames, props.panel.fieldConfig, FieldEnv(props.isDark, props.zone, props.interpolator, props.window.from, props.window.to, props.panel.type))
 }
 
 @Composable

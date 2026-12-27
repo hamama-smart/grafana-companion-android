@@ -100,11 +100,11 @@ private class StateBook(private val isDark: Boolean, private val mergesSteps: Bo
         val shown = field.at(row)
         val value = field.field.values.getOrNull(row)
         val mode = field.config.color?.mode ?: "thresholds"
-        val color = shown.color.orElse(field.color).orElse(classicColor(0))
+        val color = shown.color.orElse(field.color).orElse(classicColor(0, isDark))
         if (isMapped(field.config, value)) return State(shown.full, color, shown.full, false)
         if (field.type == FieldType.STRING && (mode == "thresholds" || mode.startsWith("continuous")) && field.config.mappings.isEmpty()) {
             // Numbers decide about the colors, and words have none. A color for each word tells them apart.
-            val own = ownColors.getOrPut(shown.full) { classicColor(ownColors.size) }
+            val own = ownColors.getOrPut(shown.full) { classicColor(ownColors.size, isDark) }
             return State(shown.full, own, shown.full, false)
         }
         if (field.type != FieldType.NUMBER) return State(shown.full, color, shown.full, false)
@@ -127,7 +127,7 @@ private class StateBook(private val isDark: Boolean, private val mergesSteps: Bo
         val steps = LinkedHashMap<String, Color>()
         for (row in rows) stepNames[row.field]?.forEachIndexed { i, step ->
             val name = LEFT_TO_RIGHT + step + LEFT_TO_RIGHT
-            steps.getOrPut(name) { namedColor(row.field.config.thresholds!!.steps[i].color, isDark).orElse(used[name] ?: classicColor(i)) }
+            steps.getOrPut(name) { namedColor(row.field.config.thresholds!!.steps[i].color, isDark).orElse(used[name] ?: classicColor(i, isDark)) }
         }
         if (steps.size > MAX_LEGEND) steps.keys.retainAll(used.keys)
         return (steps.toList() + used.filterKeys { it !in steps }.toList()).take(MAX_LEGEND)

@@ -63,7 +63,7 @@ internal fun slices(frames: List<DisplayFrame>, options: PieOptions): List<Slice
     val all = reduceValues(frames, options.reduceOptions).filter { it.value.numeric.isFinite() }.mapIndexed { i, v: ReducedValue ->
         val times = seen.merge(v.title, 1, Int::plus)!!
         Slice(
-            if (times == 1) v.title else "${v.title}\u0000$times", v.title, v.value.numeric, v.value.full, v.color.orElse(classicColor(i)), v.field.config.unit,
+            if (times == 1) v.title else "${v.title}\u0000$times", v.title, v.value.numeric, v.value.full, v.color.orElse(classicColor(i, v.field.isDark)), v.field.config.unit,
             v.field.config.decimals, v.links, v.field.isHidden("viz"), !v.field.isHidden("legend"), !v.field.isHidden("tooltip"),
         )
     }

@@ -18,7 +18,6 @@ import io.github.yogevm15.grafana.dashboard.frame.FieldType
 import io.github.yogevm15.grafana.dashboard.frame.Frame
 import io.github.yogevm15.grafana.dashboard.model.asDouble
 import io.github.yogevm15.grafana.dashboard.model.text
-import kotlin.math.absoluteValue
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -156,7 +155,7 @@ class TableColumn(val field: DisplayField) {
                 field.display(number).takeIf { it.isColorByValue }?.color
             else -> null
         }
-        Pill(label, color ?: classicColor(label.hashCode().absoluteValue.coerceAtLeast(0)))
+        Pill(label, color ?: classicColor(label.hashCode(), field.isDark))
     }
 }
 

@@ -51,6 +51,8 @@ class DisplayField(
     /** Where it came from. Null when it wasn't made by [processFields]. */
     val origin: FieldOrigin? = null,
 ) {
+    /** Whether its colors are made for a dark background. */
+    val isDark: Boolean get() = origin?.of?.env?.isDark ?: true
     val type: FieldType get() = this.field.type
 
     /** The name as in Grafana, even if another field has the same. For headers, and wherever nothing is found by name. */
