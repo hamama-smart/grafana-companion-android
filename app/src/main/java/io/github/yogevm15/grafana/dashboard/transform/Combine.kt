@@ -3,6 +3,7 @@ package io.github.yogevm15.grafana.dashboard.transform
 import io.github.yogevm15.grafana.assistant.engine.arr
 import io.github.yogevm15.grafana.assistant.engine.str
 import io.github.yogevm15.grafana.assistant.engine.strings
+import io.github.yogevm15.grafana.dashboard.field.numberedName
 import io.github.yogevm15.grafana.dashboard.frame.Field
 import io.github.yogevm15.grafana.dashboard.frame.FieldType
 import io.github.yogevm15.grafana.dashboard.frame.Frame
@@ -51,15 +52,22 @@ internal fun TransformRun.join(data: List<Frame>, by: FieldMatch?, mode: String)
             }
         })
     }
-    return when {
-        data.size == 1 -> data.first()
-        parts.isEmpty() -> Frame()
+    val joined = when {
+        data.size == 1 -> return data.first()
+        parts.isEmpty() -> return Frame()
         // Nothing can match what isn't there.
         mode == "inner" && parts.size < data.size ->
             Frame(fields = (listOf(parts[0].key) + parts.flatMap { it.fields }).map { it.copy(values = emptyList()) })
         mode == "inner" || mode == "outerTabular" -> joinTables(parts, isOuter = mode == "outerTabular")
         else -> align(parts)
     }
+    return joined.copy(
+        fields = joined.fields.mapIndexed { i, field ->
+            // The times that aren't joined by are columns like others, called "Time 1" and "Time 2".
+            val isColumn = i > 0 && field.type == FieldType.TIME && field.labels.isEmpty()
+            if (isColumn) field.copy(config = field.config.copy(displayNameFromDS = field.config.displayNameFromDS ?: numberedName(field, joined))).keepGaps(field) else field
+        },
+    )
 }
 
 private fun TransformRun.sortByKey(frame: Frame, key: Field): Frame {

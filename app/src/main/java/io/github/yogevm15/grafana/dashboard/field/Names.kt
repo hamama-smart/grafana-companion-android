@@ -68,7 +68,7 @@ internal class FieldNames(val frames: List<Frame>) {
             field.name.isNotEmpty() -> field.name
             else -> VALUE
         }
-        return if (name == field.name) numbered(field, frame) else name
+        return if (name == field.name) numberedName(field, frame) else name
     }
 
     private fun onlyLabel(frames: List<Frame>): String? {
@@ -78,22 +78,22 @@ internal class FieldNames(val frames: List<Frame>) {
         }
         return only
     }
+}
 
-    /** "Value 1" and "Value 2" when a frame has the same name twice. */
-    private fun numbered(field: Field, frame: Frame?): String {
-        var others = 0
-        var isPast = false
-        for (other in frame?.fields.orEmpty()) {
-            if (other === field) {
-                isPast = true
-                if (others > 0) return "${field.name} ${others + 1}"
-            } else if (other.name == field.name) {
-                others++
-                if (isPast) break
-            }
+/** "Value 1" and "Value 2" when a frame has the same name twice. */
+internal fun numberedName(field: Field, frame: Frame?): String {
+    var others = 0
+    var isPast = false
+    for (other in frame?.fields.orEmpty()) {
+        if (other === field) {
+            isPast = true
+            if (others > 0) return "${field.name} ${others + 1}"
+        } else if (other.name == field.name) {
+            others++
+            if (isPast) break
         }
-        return if (others > 0) "${field.name} $others" else field.name
     }
+    return if (others > 0) "${field.name} $others" else field.name
 }
 
 /** `{a="1", b="2"}` */
