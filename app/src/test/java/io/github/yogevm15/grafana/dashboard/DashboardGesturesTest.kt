@@ -70,6 +70,14 @@ class DashboardGesturesTest {
     private fun chart() = rule.onAllNodes(hasContentDescription("cart", substring = true)).onFirst()
     private fun opened(id: String) = FakeDashboard.controller(state = FakeDashboard.state().copy(openPanel = id))
 
+    @Test fun `the menu of a panel leads to its data`() {
+        show(FakeDashboard.controller())
+        rule.onNodeWithText("Orders").performTouchInput { longClick() }
+        rule.onNodeWithText("Inspect data").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Statistics").assertIsDisplayed()
+    }
+
     @Test fun `the values pointed at don't float over a panel that shrinks`() {
         show(opened(FakeDashboard.requests.id))
         rule.waitForIdle()

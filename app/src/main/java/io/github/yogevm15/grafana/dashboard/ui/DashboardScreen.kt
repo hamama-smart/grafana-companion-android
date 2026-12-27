@@ -44,6 +44,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -188,7 +189,8 @@ fun DashboardScreen(
             if (shown == Sheet.Time) {
                 TimeRangeSheet(state.range, state.refresh, controller::setRange, controller::setRefresh) { sheet = null }
             } else if (env != null) {
-                Sheets(shown, state, env, rest) { if (sheet == shown) sheet = null }
+                // One that leads to another is replaced at once, and the new one has to slide in by itself.
+                key(shown) { Sheets(shown, state, env, rest) { if (sheet == shown) sheet = null } }
             }
         }
     }
