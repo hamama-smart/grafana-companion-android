@@ -189,6 +189,7 @@ class TimeSeriesScreensTest {
         Triple(panel("timeseries", "{}", custom(""""drawStyle":"bars","fillOpacity":100"""), "3000 bars"), lines("a" to walk(4, 3000, step = 8.0)), 110.dp),
         Triple(panel("timeseries", "{}", "{}", "Flat"), lines("a" to List(50) { 42.0 }), 100.dp),
         Triple(panel("timeseries", "{}", "{}", "Tiny"), lines("a" to walk(4, 50).map { it * 1e-9 + 1 }), 100.dp),
+        Triple(panel("timeseries", "{}", """{"defaults":{"unit":"percent","decimals":0}}""", "Too few decimals"), lines("a" to walk(4, 50).map { it * 1e-5 }), 100.dp),
         Triple(panel("timeseries", "{}", "{}", "Infinite"), lines("a" to listOf(1.0, Double.POSITIVE_INFINITY, 1e300, Double.NaN, -1e300, 5.0)), 100.dp),
         Triple(panel("timeseries", "{}", "{}", "All null"), lines("a" to List(50) { null }), 100.dp),
     )

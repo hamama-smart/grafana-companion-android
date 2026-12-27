@@ -222,6 +222,21 @@ class ChartTouchTest {
         assertEquals(before, cursor.time)
     }
 
+    @Test fun `a refresh keeps the zoom of the big chart, another time range doesn't`() {
+        fun at(end: Long, span: Long) = props(
+            panel("timeseries"), listOf(Frame(fields = listOf(times(100, end - span, end), Field("CPU", FieldType.NUMBER, walk(5, 100))))),
+            isExpanded = true, window = TimeWindow(end - span, end), host = host,
+        )
+        var now by mutableStateOf(at(NOW, 6 * HOUR))
+        rule.setContent { Themed(Look.LIGHT) { Box(Modifier.height(400.dp).testTag("chart0")) { PANEL_TYPES.getValue("timeseries").view(now, Modifier.fillMaxSize()) } } }
+        rule.onNodeWithTag("chart0").performTouchInput { pinch(center - Offset(50f, 0f), center - Offset(200f, 0f), center + Offset(50f, 0f), center + Offset(200f, 0f)) }
+        rule.onNodeWithText("Use this time range").assertExists()
+        now = at(NOW + 30_000, 6 * HOUR)
+        rule.onNodeWithText("Use this time range").assertExists()
+        now = at(NOW, HOUR)
+        rule.onNodeWithText("Use this time range").assertDoesNotExist()
+    }
+
     private fun TouchInjectionScope.pinch(a0: Offset, a1: Offset, b0: Offset, b1: Offset) {
         down(0, a0)
         down(1, b0)
