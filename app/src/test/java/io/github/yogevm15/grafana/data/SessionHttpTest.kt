@@ -310,4 +310,18 @@ class SessionHttpTest {
         answer { MockResponse().setResponseCode(if (it.path == ROTATE) 200 else 401).setBody(NEEDS_ROTATION + rest) }
         assertThrows<UnauthorizedException> { session.open(session.request("api/user").build()) }
     }
+
+    @Test
+    fun `an answer to the former user leaves no cookies behind`() = runBlocking {
+        val http = SessionHttp(cookies, OkHttpClient())
+        server.enqueue(MockResponse().addHeader("Set-Cookie", "grafana_session=renewed; Path=/").setHeadersDelay(500, TimeUnit.MILLISECONDS))
+        val late = async(Dispatchers.IO) { http.send(Request.Builder().url(base).build()).close() }
+        server.takeRequest()
+        http.clearCookies()
+        late.await()
+        assertEquals(null, cookies.getCookieHeader(""))
+        server.enqueue(MockResponse().addHeader("Set-Cookie", "grafana_session=next; Path=/"))
+        http.send(Request.Builder().url(base).build()).close()
+        assertEquals("grafana_session=next", cookies.getCookieHeader(""))
+    }
 }

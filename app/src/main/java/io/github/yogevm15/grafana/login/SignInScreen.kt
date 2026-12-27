@@ -1,6 +1,8 @@
 package io.github.yogevm15.grafana.login
 
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.keyframes
@@ -107,6 +109,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.ui.LoginState
 import io.github.yogevm15.grafana.ui.components.Loading
@@ -562,6 +566,8 @@ private fun PasswordField(
     var isVisible by remember { mutableStateOf(false) }
     // Not for longer than it takes to check the typing.
     LaunchedEffect(isEnabled) { if (!isEnabled) isVisible = false }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { isVisible = false }
+    if (isVisible) KeepOffPictures()
     OutlinedSecureTextField(
         state = state,
         label = { Text(label) },
@@ -590,6 +596,19 @@ private fun PasswordField(
         },
     )
 }
+
+/** While a password can be read, the window stays out of screenshots, recordings and the pictures of the recent apps. */
+@Composable
+private fun KeepOffPictures() {
+    val window = LocalActivity.current?.window ?: return
+    DisposableEffect(window) {
+        if (readable++ == 0) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { if (--readable == 0) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+    }
+}
+
+/** How many passwords can be read just now: a new one is typed twice. Only for the main thread. */
+private var readable = 0
 
 @Composable
 private fun FieldError(text: String) = Text(text, Modifier.semantics { liveRegion = LiveRegionMode.Polite })

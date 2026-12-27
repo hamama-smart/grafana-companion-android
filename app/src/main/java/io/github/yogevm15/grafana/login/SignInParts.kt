@@ -32,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,12 +40,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.ui.LoginState
@@ -62,10 +68,17 @@ internal fun ServerLine(name: String, isEncrypted: Boolean, modifier: Modifier =
             tint = if (isEncrypted) LocalContentColor.current else MaterialTheme.colorScheme.error,
         )
         Spacer(Modifier.width(6.dp))
-        // The end of a name says whose it is.
-        Text(
-            name, maxLines = 1, overflow = TextOverflow.StartEllipsis, style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr),
-        )
+        val site = name.substringBefore('/')
+        val style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr)
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Row(Modifier.clearAndSetSemantics { text = AnnotatedString(name) }) {
+                // The end of a name says whose it is. A long path must not push it out.
+                Text(site, maxLines = 1, overflow = TextOverflow.StartEllipsis, style = style)
+                if (site != name) {
+                    Text(name.removePrefix(site), Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis, style = style)
+                }
+            }
+        }
     }
 }
 

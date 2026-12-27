@@ -105,6 +105,9 @@ class GrafanaApiClient(val http: SessionHttp) {
             block()
         } catch (_: JSONException) {
             throw GrafanaApiException("Unexpected answer from Grafana")
+        } catch (_: StackOverflowError) {
+            // Android's parser goes as deep as the text does.
+            throw GrafanaApiException("Unexpected answer from Grafana")
         }
     }
 
@@ -139,6 +142,8 @@ class GrafanaApiClient(val http: SessionHttp) {
             val json = try {
                 JSONObject(body)
             } catch (_: JSONException) {
+                return null
+            } catch (_: StackOverflowError) {
                 return null
             }
             if (!json.has("database")) return null

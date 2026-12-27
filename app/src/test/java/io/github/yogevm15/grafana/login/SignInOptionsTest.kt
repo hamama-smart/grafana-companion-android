@@ -68,4 +68,13 @@ class SignInOptionsTest {
             """<script>window.grafanaBootData = { settings: load() }</script>""", """<script>window.grafanaBootData = { settings: {"a":"\""",
         ).forEach { assertNull(it, SignInOptions.settingsIn(it)) }
     }
+
+    @Test
+    fun `a hostile server can't flood the screen`() {
+        val long = "x".repeat(100_000)
+        val many = (1..5_000).joinToString(",") { """"p$it":{"name":"$long"}""".takeIf { _ -> it < 5 } ?: """"p$it":{}""" }
+        val options = options("""{"oauth":{$many},"loginHint":"$long","passwordHint":"$long"}""")
+        assertTrue(options.providers.size <= 20)
+        assertTrue((options.providers.map { it.name } + options.userHint!! + options.passwordHint!!).all { it.length <= 101 })
+    }
 }

@@ -804,4 +804,23 @@ class AppViewModelTest {
         assertTrue("there was something to look at", seen.size > 2)
         assertTrue(ShadowLog.getLogs().none { "secret" in "${it.msg} ${it.throwable}" })
     }
+
+    @Test
+    fun `someone who signed in just before the app ended doesn't get what the last user saw`() {
+        signedIn().openDashboard("a", null)
+        settle()
+        // The session on the phone is another user's by now, but nothing was saved for them yet.
+        grafana.userId = 2
+        val vm = create()
+        waitFor("the other user") { vm.state.value.run { user?.id == 2L && library != null && !isCheckingAssistant } }
+        assertTrue(vm.state.value.recents.isEmpty())
+        settle()
+        assertEquals("also not after the next start", emptyList<Any>(), create().also { next -> waitFor("ready") { next.state.value.phase == Phase.READY } }.state.value.recents)
+    }
+
+    @Test
+    fun `an answer nested without end doesn't end the app`() {
+        val vm = atSignIn("{\"a\":".repeat(100_000) + "1" + "}".repeat(100_000))
+        assertEquals(Offer.Unknown, vm.signIn.state.value.offer)
+    }
 }

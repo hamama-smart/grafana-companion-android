@@ -2,6 +2,7 @@ package io.github.yogevm15.grafana.login
 
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.getValue
@@ -10,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -28,10 +30,13 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.core.view.children
+import androidx.lifecycle.Lifecycle
 import io.github.yogevm15.grafana.data.ConnectProblem
 import io.github.yogevm15.grafana.ui.LoginState
 import io.github.yogevm15.grafana.util.GrafanaUrls
@@ -277,5 +282,41 @@ class SignInScreenTest {
         state = state.copy(isAccepted = false)
         button.performClick()
         assertTrue(done.isEmpty())
+    }
+
+    @Test
+    fun `a long path doesn't hide whose server it is`() {
+        show("https://evil.example.net/${"a".repeat(80)}/grafana.example.com")
+        val texts = mutableListOf<TextLayoutResult>()
+        rule.onNodeWithText("evil.example.net", useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(texts) }
+        assertFalse("the start is cut off", texts.single().isLineEllipsized(0))
+    }
+
+    @Test
+    fun `a password that can be read stays out of screenshots and the recent apps`() {
+        fun isSecret() = rule.activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0
+        show()
+        passwordField.performTextInput("secret")
+        assertFalse(isSecret())
+        rule.onNodeWithContentDescription("Show password").performClick()
+        rule.waitForIdle()
+        assertTrue(isSecret())
+        rule.onNodeWithContentDescription("Hide password").performClick()
+        rule.waitForIdle()
+        assertFalse(isSecret())
+        rule.onNodeWithContentDescription("Show password").performClick()
+        isShown = false
+        rule.waitForIdle()
+        assertFalse(isSecret())
+    }
+
+    @Test
+    fun `a readable password hides again when the app leaves the screen`() {
+        show()
+        passwordField.performTextInput("secret")
+        rule.onNodeWithContentDescription("Show password").performClick()
+        rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        rule.onNodeWithContentDescription("Show password").assertIsDisplayed()
     }
 }

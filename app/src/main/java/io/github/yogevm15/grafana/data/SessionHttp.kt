@@ -45,9 +45,11 @@ class SessionHttp(
         .cookieJar(CookieJar.NO_COOKIES)
         .followRedirects(false)
         .followSslRedirects(false)
-        .addInterceptor(CookieInterceptor(cookies))
+        .addInterceptor(CookieInterceptor(cookies) { clearings })
         .addInterceptor(StreamTimeoutInterceptor)
         .build()
+
+    @Volatile private var clearings = 0
 
     private val rotation = Mutex()
 
@@ -61,6 +63,12 @@ class SessionHttp(
             interceptors().removeAll { it is CookieInterceptor || it === StreamTimeoutInterceptor }
         }.build(),
     )
+
+    /** Forgets every cookie, also those that answers still on their way bring: they belong to whoever was signed in. */
+    suspend fun clearCookies() {
+        clearings++
+        cookies.clearAll()
+    }
 
     /** Sends [request] without touching the session token. */
     suspend fun send(request: Request, connectTimeoutMs: Int? = null): Response {
@@ -161,9 +169,10 @@ class SessionHttp(
 const val APP_USER_AGENT = "GrafanaCompanion/${BuildConfig.VERSION_NAME}"
 
 /** Passes cookies between OkHttp and the shared store as they are. */
-private class CookieInterceptor(private val store: SessionCookieStore) : Interceptor {
+private class CookieInterceptor(private val store: SessionCookieStore, private val clearings: () -> Int) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val url = chain.request().url.toString()
+        val clearingsBefore = clearings()
         val sent = store.getCookieHeader(url)
         val request = if (sent.isNullOrEmpty()) {
             chain.request()
@@ -175,7 +184,7 @@ private class CookieInterceptor(private val store: SessionCookieStore) : Interce
         // Grafana clears the session cookie on a 401. If a newer cookie arrived
         // in the meantime, that answer is about the old one and must not erase it.
         val outdated = response.code == 401 && store.getCookieHeader(url) != sent
-        if (received.isNotEmpty() && !outdated) {
+        if (received.isNotEmpty() && !outdated && clearings() == clearingsBefore) {
             received.forEach { store.setCookie(url, it) }
             store.flush()
         }

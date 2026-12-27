@@ -349,7 +349,7 @@ class AppViewModel(
                 // There is nothing left to go back to.
                 _state.update { it.copy(connect = it.connect.copy(returnTo = null)) }
                 forgetUser()
-                api.http.cookies.clearAll()
+                api.http.clearCookies()
                 prefs.serverUrl = saved
             }
         }
@@ -417,7 +417,7 @@ class AppViewModel(
         _state.update { it.copy(phase = Phase.STARTING) }
         val clearing = viewModelScope.launch {
             forgetUser()
-            api.http.cookies.clearAll()
+            api.http.clearCookies()
             clearWebData()
             _state.update { it.copy(phase = Phase.LOGIN, login = LoginState()) }
         }
@@ -470,7 +470,13 @@ class AppViewModel(
                 coroutineScope {
                     launch {
                         val user = api.currentUser(base)
-                        apply { it.withUser(base, user) }
+                        val known = _state.value.user
+                        if (known == null || known.id == user.id) {
+                            apply { it.withUser(base, user) }
+                        } else if (epoch == started && _state.value.phase == Phase.READY) {
+                            // The app ended between someone else's sign-in and saving it.
+                            sessionJob = viewModelScope.launch { signedIn(base, user) }
+                        }
                     }
                     launch {
                         val included = starChanges.filterValues { it.isSaved }

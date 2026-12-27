@@ -32,13 +32,13 @@ data class SignInOptions(
         )
 
         internal fun provider(id: String, name: String? = null) =
-            SignInProvider(id, name?.trim()?.ifEmpty { null } ?: NAMES[id] ?: id)
+            SignInProvider(id, (name?.trim()?.ifEmpty { null } ?: NAMES[id] ?: id).short(MAX_NAME))
 
         internal fun of(settings: JSONObject): SignInOptions {
             val oauth = settings.optJSONObject("oauth") ?: JSONObject()
             val auth = settings.optJSONObject("auth") ?: JSONObject()
             val saml = if (settings.optBoolean("samlEnabled")) listOf(provider("saml", settings.optString("samlName"))) else emptyList()
-            val others = oauth.keys().asSequence().map { id -> provider(id, oauth.optJSONObject(id)?.optString("name")) }.toList()
+            val others = oauth.keys().asSequence().take(MAX_PROVIDERS).map { id -> provider(id, oauth.optJSONObject(id)?.optString("name")) }.toList()
             val hasEmailCode = auth.optBoolean("passwordlessEnabled")
             return SignInOptions(
                 hasForm = !settings.optBoolean("disableLoginForm") && !hasEmailCode,
@@ -55,7 +55,7 @@ data class SignInOptions(
         }
 
         private fun JSONObject.hint(name: String, usual: String) =
-            optString(name).trim().takeIf { it.isNotEmpty() && !it.equals(usual, ignoreCase = true) }
+            optString(name).trim().takeIf { it.isNotEmpty() && !it.equals(usual, ignoreCase = true) }?.short(MAX_NAME)
 
         /** Reads the settings out of an answer in JSON (`bootdata`) or out of the sign-in page, where a script sets them. */
         internal fun settingsIn(body: String): JSONObject? = try {
@@ -65,6 +65,9 @@ data class SignInOptions(
                 settingsObject(body)?.let(::JSONObject)
             }
         } catch (_: JSONException) {
+            null
+        } catch (_: StackOverflowError) {
+            // Android's parser goes as deep as the text does.
             null
         }
 
@@ -89,6 +92,12 @@ data class SignInOptions(
             return null
         }
 
+        /** Nobody has signed in yet, so the server may be anyone's: what it says must not fill the screen, or hang the app. */
+        internal fun String.short(max: Int = MAX_MESSAGE) = if (length > max) take(max) + "…" else this
+
+        private const val MAX_PROVIDERS = 19
+        private const val MAX_NAME = 100
+        private const val MAX_MESSAGE = 500
         internal const val BOOT_DATA = "grafanaBootData"
     }
 }

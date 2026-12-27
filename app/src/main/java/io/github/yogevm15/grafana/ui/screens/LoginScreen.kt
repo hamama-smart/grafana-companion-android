@@ -102,7 +102,7 @@ fun LoginScreen(
 private fun WebLogin(web: WebSignIn, urls: GrafanaUrls, login: LoginState, dark: Boolean, actions: LoginActions) {
     val panes = LocalWebPanes.current
     val pane = remember(panes, web.key) { panes?.get(web.key, urls, WebPane.Kind.LOGIN, dark) { web.url } }
-    val context = LocalContext.current
+    val autofill = LocalContext.current.getSystemService(AutofillManager::class.java)
     DisposableEffect(pane) {
         pane?.onMoved = {
             when {
@@ -116,12 +116,16 @@ private fun WebLogin(web: WebSignIn, urls: GrafanaUrls, login: LoginState, dark:
             pane?.onMoved = {}
             pane?.onLoginRequired = {}
             // Lets password managers offer to save what was typed.
-            context.getSystemService(AutofillManager::class.java)?.commit()
+            autofill?.commit()
         }
     }
     val canGoBack = pane != null && pane.canGoBack && pane.failure == null
     // Behind a guard there is no form to return to: the system's Back leaves the app, and the arrow leads to the other servers.
-    val onClose = if (web.isGuard) actions.onChangeServer else actions.signIn::closeWeb
+    val onClose = {
+        // What was typed before giving up may well be wrong.
+        autofill?.cancel()
+        if (web.isGuard) actions.onChangeServer() else actions.signIn.closeWeb()
+    }
     BackHandler(enabled = canGoBack || !web.isGuard) { if (canGoBack) pane.goBack() else onClose() }
     LoginFrame(
         title = web.provider ?: stringResource(R.string.login_title),
