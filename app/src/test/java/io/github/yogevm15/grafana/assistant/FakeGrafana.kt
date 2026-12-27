@@ -163,7 +163,7 @@ class FakeGrafana(subPath: String = "") : AutoCloseable {
         val params = message.optJSONObject("params") ?: JSONObject()
         val result = when (message.getString("method")) {
             "initialize" -> JSONObject().put("protocolVersion", "2025-06-18")
-            "tools/list" -> JSONObject().put("tools", JSONArray(tools))
+            "tools/list" -> if (tools == "hang") return MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE) else JSONObject().put("tools", JSONArray(tools))
             else -> {
                 val name = params.getString("name")
                 toolCalls += name

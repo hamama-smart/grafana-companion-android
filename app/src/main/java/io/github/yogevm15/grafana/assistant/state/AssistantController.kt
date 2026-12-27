@@ -113,6 +113,7 @@ import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
@@ -134,6 +135,8 @@ class AssistantController(
     /** Scales the waits between attempts; tests set it to 0. */
     backoff: Double = 1.0,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** A question waits for the list of Grafana's tools, but not longer than this. */
+    private val toolsTimeoutMs: Long = 20_000,
 ) {
     @Volatile
     var session: GrafanaSession = session
@@ -476,23 +479,24 @@ class AssistantController(
     private suspend fun grafanaTools(): List<McpTool> {
         mcpTools?.takeIf { System.currentTimeMillis() - mcpToolsAt < TOOLS_TTL_MS }?.let { return it }
         val state = try {
-            when (mcp.availability()) {
-                McpAvailability.NotInstalled -> GrafanaTools.NotInstalled
-                McpAvailability.Off -> GrafanaTools.Off
-                McpAvailability.Ready -> {
-                    mcpTools = mcp.listTools()
-                    mcpToolsAt = System.currentTimeMillis()
-                    set { copy(tools = GrafanaTools.Ready) }
-                    return mcpTools!!
+            withTimeout(toolsTimeoutMs) {
+                when (mcp.availability()) {
+                    McpAvailability.NotInstalled -> GrafanaTools.NotInstalled
+                    McpAvailability.Off -> GrafanaTools.Off
+                    McpAvailability.Ready -> {
+                        mcpTools = mcp.listTools()
+                        mcpToolsAt = System.currentTimeMillis()
+                        GrafanaTools.Ready
+                    }
                 }
             }
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
             GrafanaTools.Failed(e.message.orEmpty())
         }
-        mcpTools = null
+        if (state != GrafanaTools.Ready) mcpTools = null
         set { copy(tools = state) }
-        return emptyList()
+        return mcpTools.orEmpty()
     }
 
     /** A chart's data: from when it was made, or by running its queries again. */

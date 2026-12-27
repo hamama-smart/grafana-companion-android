@@ -719,4 +719,16 @@ class ControllerTest {
         assertEquals(FailureKind.UsageLimit to "You've reached your monthly limit", limit.kind to limit.message)
         assertEquals(2, grafana.completions.size)
     }
+
+    @Test
+    fun `tools that never answer don't hold up a question`() = runBlocking {
+        ready()
+        c.close()
+        grafana.tools = "hang"
+        c = AssistantController(session, ConversationStore(tmp.root), backoff = 0.0, toolsTimeoutMs = 500)
+        until { health == Health.Ready }
+        val s = withTimeout(10_000) { ask("Hello") }
+        assertEquals("Hello", s.lastExchange!!.answer)
+        assertTrue(until { tools is GrafanaTools.Failed }.tools is GrafanaTools.Failed)
+    }
 }
