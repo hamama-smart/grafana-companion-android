@@ -7,7 +7,6 @@ import io.github.yogevm15.grafana.dashboard.frame.Frame
 import io.github.yogevm15.grafana.dashboard.frame.QueryNotice
 import io.github.yogevm15.grafana.dashboard.load.Placed
 import io.github.yogevm15.grafana.dashboard.load.PlacedPanel
-import io.github.yogevm15.grafana.dashboard.load.PlacedSection
 import io.github.yogevm15.grafana.dashboard.load.UnreadableDashboard
 import io.github.yogevm15.grafana.dashboard.load.allPanels
 import io.github.yogevm15.grafana.dashboard.load.findPanel
@@ -382,13 +381,10 @@ class LiveDashboard(
         if (panel != null) _state.update { it.copy(openPanel = it.layout?.findPanel(panel)?.id) }
         if (tab != null) {
             val tabs = (state.value.layout as? Placed.Tabs)?.tabs.orEmpty()
-            tabs.firstOrNull { it.slug(interpolator) == tab }?.let { found ->
-                _state.update { it.copy(selectedTabs = it.selectedTabs + (tabs.first().id to found.id)) }
-            }
+            val index = DashboardAddress.tabIndex(tabs.map { interpolator.replace(it.title, it.scoped) }, tab)
+            if (index >= 0) _state.update { it.copy(selectedTabs = it.selectedTabs + (tabs.first().id to tabs[index].id)) }
         }
     }
-
-    private fun PlacedSection.slug(interpolator: Interpolator) = DashboardAddress.slugOf(interpolator.replace(title, scoped))
 
     // The address
 
@@ -407,8 +403,8 @@ class LiveDashboard(
             variables = parameters(),
             panel = (panel ?: state.openPanel?.let(placed::get))?.path ?: wantedPanel,
             tab = wantedTab ?: tabs?.firstOrNull()?.let { first ->
-                val selected = state.selectedTabs[first.id]?.takeIf { it != first.id }
-                tabs.firstOrNull { it.id == selected }?.slug(state.interpolator)
+                val selected = tabs.indexOfFirst { it.id == state.selectedTabs[first.id] }
+                if (selected <= 0) null else DashboardAddress.tabName(tabs.map { state.interpolator.replace(it.title, it.scoped) }, selected)
             },
         ).toPath()
     }

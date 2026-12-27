@@ -673,6 +673,28 @@ class LiveDashboardTest {
     }
 
     @Test
+    fun `tabs have the names that Grafana gives them in the address`() = runTest {
+        val titles = listOf("Overview", "Disk & I/O", "רשת", "CPU", "CPU")
+        val source = FakeDashboards {
+            dashboard(queryPanel(1), layout = Layout.Tabs(titles.map { Section(it, Layout.Grid(listOf(GridItem("panel-1", 0, 0, 24, 8)))) }))
+        }.apply { arranging = { dashboard, variables, span -> arrangeAsGrafana(dashboard, variables, span) } }
+        fun LiveDashboard.tab() = (state.value.layout as Placed.Tabs).tabs.let { selectedTab(it, state.value.selectedTabs) }
+        mapOf("disk-io" to 1, "רשת" to 2, "CPU" to 3, "CPU__2" to 4).forEach { (name, index) ->
+            val live = open(source)
+            pass(500)
+            val tabs = (live.state.value.layout as Placed.Tabs).tabs
+            live.selectTab(tabs[0].id, tabs[index].id)
+            assertEquals(name, DashboardAddress.of(live.path())!!.tab)
+            val again = open(source, live.path())
+            pass(500)
+            assertEquals(name, index, again.tab())
+        }
+        // Since 13.1 the web says it in full.
+        assertEquals(1, open(source, "d/abc?dtab=Disk-%26-I%2FO").also { pass(500) }.tab())
+        assertEquals(0, open(source, "d/abc?dtab=gone").also { pass(500) }.tab())
+    }
+
+    @Test
     fun `a week starts on Sunday, or as the dashboard says`() = runTest {
         // NOW is a Sunday.
         mapOf("" to "2026-12-27", ""","weekStart":"browser" """ to "2026-12-27", ""","weekStart":"monday" """ to "2026-12-21").forEach { (setting, start) ->
