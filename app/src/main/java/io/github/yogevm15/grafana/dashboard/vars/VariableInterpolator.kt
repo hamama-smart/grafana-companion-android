@@ -203,7 +203,7 @@ internal fun labelFilters(filters: List<AdHocFilter>): String = filters.joinToSt
 private val LABEL_REGEX = Regex("""[*+?()|\\.\[\]{}^$]""")
 private fun escapeLabelRegex(value: String) = LABEL_REGEX.replace(value) { "\\" + it.value }
 
-private val INTERVAL = Regex("(\\d+(?:\\.\\d+)?)(ms|[Mwdhmsy])?")
+private val INTERVAL = Regex("([0-9]+(?:\\.[0-9]+)?)(ms|[Mwdhmsy])?")
 private val UNIT_MS = mapOf("ms" to 1L, "s" to 1_000L, "m" to 60_000L, "h" to 3_600_000L, "d" to 86_400_000L, "w" to 604_800_000L, "M" to 2_592_000_000L, "y" to 31_536_000_000L)
 
 /** "10s", also ">10s" and plain seconds, in ms. */

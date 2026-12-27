@@ -138,7 +138,7 @@ internal fun JSONObject?.texts(): Map<String, String> =
 /** Null also for the year 1, which stands for never. */
 internal fun epoch(text: String?): Long? = text?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }?.takeIf { it > 0 }
 
-private val DURATION = Regex("""(\d+(?:\.\d+)?)(ns|us|µs|ms|y|w|d|h|m|s)""")
+private val DURATION = Regex("""([0-9]+(?:\.[0-9]+)?)(ns|us|µs|ms|y|w|d|h|m|s)""")
 private val DURATION_MS = mapOf(
     "ns" to 1e-6, "us" to 1e-3, "µs" to 1e-3, "ms" to 1.0, "s" to 1e3, "m" to 60e3, "h" to 3600e3, "d" to 86400e3, "w" to 604800e3, "y" to 31536000e3,
 )
