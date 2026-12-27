@@ -46,6 +46,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -134,7 +135,7 @@ fun DashboardScreen(
             ) { sheet = it }
         }
     }
-    val place = remember(controller) { ListPlace() }
+    val place = rememberSaveable(controller, saver = ListPlace.Saved) { ListPlace() }
     val saved = rememberSaveableStateHolder()
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
@@ -198,6 +199,16 @@ private class ListPlace {
         val index = blocks.indexOfFirst { b -> b is Block.Panels && b.cells.any { it.placed.id == panel } }
         if (index < 0 || list.layoutInfo.visibleItemsInfo.any { it.key == blocks[index].key && it.offset >= 0 }) return
         list.requestScrollToItem(index + itemsBefore, -room)
+    }
+
+    companion object {
+        /** So that the dashboard is still there where it was after a look at another screen. */
+        val Saved = listSaver<ListPlace, Any>(
+            save = { place -> place.lists.flatMap { (tab, list) -> listOf(tab, list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset) } },
+            restore = { saved ->
+                ListPlace().apply { saved.chunked(3).forEach { (tab, index, offset) -> lists[tab as String] = LazyListState(index as Int, offset as Int) } }
+            },
+        )
     }
 }
 
