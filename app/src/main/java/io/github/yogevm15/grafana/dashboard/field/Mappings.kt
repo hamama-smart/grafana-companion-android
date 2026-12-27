@@ -16,7 +16,8 @@ internal class Mappings(mappings: List<ValueMapping>) {
     private fun rule(mapping: ValueMapping): ((Any?) -> MappingResult?)? = when (mapping) {
         is ValueMapping.Values -> {
             // Most values are numbers, and shouldn't be written out just to be looked up.
-            val numbers = mapping.results.entries.mapNotNull { (key, result) -> key.toDoubleOrNull()?.takeIf { jsText(it) == key }?.let { it to result } }.toMap()
+            val numbers = HashMap<Double, MappingResult>()
+            for ((key, result) in mapping.results) key.toDoubleOrNull()?.takeIf { jsText(it) == key }?.let { numbers[it] = result }
             ({ value ->
                 when (value) {
                     null -> null
@@ -34,7 +35,9 @@ internal class Mappings(mappings: List<ValueMapping>) {
             }
             if (n.isNaN() || mapping.from != null && n < mapping.from || mapping.to != null && n > mapping.to) null else mapping.result
         }
-        is ValueMapping.Regex -> JsRegex.parseOrNull(mapping.pattern)?.let { regex -> { value -> if (value is String) byRegex(regex, value, mapping) else null } }
+        is ValueMapping.Regex -> JsRegex.parseOrNull(mapping.pattern)?.let { regex ->
+            { value -> if (value is String) byRegex(regex, value, mapping) else null }
+        }
         is ValueMapping.Special -> { value ->
             val isNaN = value is Double && value.isNaN()
             val fits = when (mapping.match) {

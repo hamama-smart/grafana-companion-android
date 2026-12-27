@@ -69,7 +69,10 @@ internal class DatePattern(pattern: String, private val locale: Locale = Locale.
         "a", "A" -> DateFormatSymbols.getInstance(locale).amPmStrings.map { if (token == "a") it.lowercase(locale) else it }.let { names ->
             text { names[if (it.hour < 12) 0 else 1] }
         }
-        "z", "zz" -> text { TimeZone.getTimeZone(it.zone).let { zone -> zone.getDisplayName(it.zone.rules.isDaylightSavings(it.toInstant()), TimeZone.SHORT, locale) } }
+        "z", "zz" -> text {
+            val isSummer = it.zone.rules.isDaylightSavings(it.toInstant())
+            TimeZone.getTimeZone(it.zone).getDisplayName(isSummer, TimeZone.SHORT, locale)
+        }
         "Z", "ZZ" -> text {
             val minutes = it.offset.totalSeconds / 60
             (if (minutes < 0) "-" else "+") + two(abs(minutes) / 60) + (if (token == "Z") ":" else "") + two(abs(minutes) % 60)
@@ -88,7 +91,8 @@ internal class DatePattern(pattern: String, private val locale: Locale = Locale.
         /** Grafana's default. */
         const val FULL = "YYYY-MM-DD HH:mm:ss"
         private val TOKEN = Regex(
-            """\[[^\[\]]*\]|\\.|Do|D{1,4}|MM?M?M?|YYYYY|YYYY|YY|Y|yyyy|yy|y|Q|d{1,4}|e|E|ww?|WW?|gggg|gg|GGGG|GG|HH?|hh?|kk?|mm?|ss?|S{1,9}|a|A|zz?|ZZ?|x|X|.""",
+            """\[[^\[\]]*\]|\\.|Do|D{1,4}|M{1,4}|YYYYY|YYYY|YY|Y|yyyy|yy|y|Q|d{1,4}|e|E|ww?|WW?|gggg|gg|GGGG|GG|""" +
+                """HH?|hh?|kk?|mm?|ss?|S{1,9}|a|A|zz?|ZZ?|x|X|.""",
             RegexOption.DOT_MATCHES_ALL,
         )
         private val LONG = Regex("""\[[^\[\]]*\]|LTS|LT|L{1,4}""")
@@ -251,7 +255,8 @@ internal fun hoursMinutesSeconds(sec: Double, withDays: Boolean): NumberText {
     val days = if (withDays) s / 86400 else 0
     val rest = s - days * 86400
     val hours = rest / 3600
-    return NumberText((if (days > 0) "$days d " else "") + (if (hours < 10) "0$hours" else "$hours") + ":" + two((rest / 60 % 60).toInt()) + ":" + two((rest % 60).toInt()))
+    val time = (if (hours < 10) "0$hours" else "$hours") + ":" + two((rest / 60 % 60).toInt()) + ":" + two((rest % 60).toInt())
+    return NumberText(if (days > 0) "$days d $time" else time)
 }
 
 private fun NumberText.ago() = NumberText(text, prefix, "$suffix ago")

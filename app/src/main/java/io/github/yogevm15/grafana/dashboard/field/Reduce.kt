@@ -6,6 +6,7 @@ import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.assistant.engine.arr
 import io.github.yogevm15.grafana.dashboard.frame.Field
 import io.github.yogevm15.grafana.dashboard.frame.FieldType
+import io.github.yogevm15.grafana.dashboard.frame.Frame
 import io.github.yogevm15.grafana.dashboard.model.FieldConfigSource
 import io.github.yogevm15.grafana.dashboard.model.Matcher
 import io.github.yogevm15.grafana.dashboard.model.asDouble
@@ -215,7 +216,7 @@ fun reduceValues(frames: List<DisplayFrame>, reduceOptions: JSONObject?): List<R
     val calcs = reduceOptions?.arr("calcs")?.let { a -> (0 until a.length()).map { a.opt(it).toString() } }?.ifEmpty { listOf("last") } ?: listOf("lastNotNull")
     val wanted = reduceOptions?.text("fields")
     val plain = frames.map { it.frame }
-    val names = frames.flatMap { frame -> frame.fields.map { it.field to (it.origin?.title ?: it.name) } }.let { java.util.IdentityHashMap(it.toMap()) }
+    val names = frames.flatMap { frame -> frame.fields.map { it.field to it.title } }.toMap()
     val matches = fieldMatcher(if (wanted == null) Matcher("numeric", null) else Matcher("byRegexp", wanted)) { field, _, _ -> names[field].orEmpty() }
     val fields = frames.flatMap { frame -> frame.fields.filter { matches(it.field, frame.frame, plain) }.map { frame to it } }
 
@@ -240,7 +241,7 @@ private class Reduced(val frame: DisplayFrame, val field: DisplayField, val calc
         val times = frame.time?.field?.times
         val hasTrend = field.type == FieldType.NUMBER && field.field.size > 1
         return ReducedValue(
-            title = if (named != null && scope != null) scope.at(null, calc = calc).fill(named) else field.origin?.title ?: field.name,
+            title = if (named != null && scope != null) scope.at(null, calc = calc).fill(named) else field.title,
             value = value,
             field = shown,
             trend = if (hasTrend) field.field.numbers else null,
@@ -268,7 +269,8 @@ private fun DisplayField.withRange(range: ValueRange? = null): DisplayField {
 /** Sums and counts can be far outside the range of the values. Those of the same calculation then share a range that starts at 0. */
 private fun fitted(all: List<Reduced>): List<ReducedValue> {
     fun isOutside(r: Reduced) = r.field.type == FieldType.NUMBER && !staysInRange(r.calc) && r.number.isFinite() && r.raw is Double
-    val ranges = all.filter(::isOutside).groupBy { it.calc }.mapValues { (_, same) -> minOf(0.0, same.minOf { it.number }) to maxOf(0.0, same.maxOf { it.number }) }
+    val ranges = all.filter(::isOutside).groupBy { it.calc }
+        .mapValues { (_, same) -> minOf(0.0, same.minOf { it.number }) to maxOf(0.0, same.maxOf { it.number }) }
     return all.map { r ->
         val config = r.field.config
         val shared = ranges[r.calc]
@@ -312,13 +314,13 @@ private fun rowTitle(frame: DisplayFrame, field: DisplayField, row: Int): String
 /** An override can give the row with this very title a color. */
 private fun overriddenColor(title: String, source: FieldConfigSource, isDark: Boolean): Color? = source.overrides
     .filter { it.matcher.id == "byName" && it.matcher.options == title }
-    .firstNotNullOfOrNull { rule -> rule.properties.firstNotNullOfOrNull { (id, value) -> if (id == "color") (value as? JSONObject)?.text("fixedColor") else null } }
+    .flatMap { it.properties }.firstNotNullOfOrNull { (id, value) -> if (id == "color") (value as? JSONObject)?.text("fixedColor") else null }
     ?.let { namedColor(it, isDark) }?.takeIf { it != Color.Unspecified }
 
 private fun noValue(frames: List<DisplayFrame>): ReducedValue? {
     val origin = frames.firstNotNullOfOrNull { it.fields.firstOrNull()?.origin } ?: return null
     val text = origin.of.source.defaults.noValue ?: return null
-    val frame = io.github.yogevm15.grafana.dashboard.frame.Frame(fields = listOf(Field("", FieldType.OTHER, listOf(null))))
+    val frame = Frame(fields = listOf(Field("", FieldType.OTHER, listOf(null))))
     val field = processFields(listOf(frame), FieldConfigSource(origin.of.source.defaults.copy(noValue = text)), origin.of.env)[0].fields[0]
     return ReducedValue("", field.at(0), field.withRange())
 }

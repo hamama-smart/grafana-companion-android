@@ -50,7 +50,6 @@ internal class FieldColors(config: FieldConfig, type: FieldType, val isDark: Boo
         mode == "shades" -> shades(fixed(isDark)).let { it[index % it.size] }
         else -> null
     }
-    val isByIndex: Boolean = mode == "shades" || palette != null && ofSeries != null && settings?.assignment != "seriesName" && mode != "palette-classic-by-name"
 
     private val isPercentage = config.thresholds?.isPercentage == true
     private val steps = config.thresholds?.steps.orEmpty()

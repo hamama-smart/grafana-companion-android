@@ -53,7 +53,10 @@ internal fun fieldMatcher(matcher: Matcher, nameOf: (Field, Frame, List<Frame>) 
         "byValue" -> byValue(options as? JSONObject)
         "anyMatch" -> all(options, nameOf).let { inner -> { field, frame, all -> inner.any { it(field, frame, all) } } }
         "allMatch" -> all(options, nameOf).let { inner -> { field, frame, all -> inner.all { it(field, frame, all) } } }
-        "invertMatch" -> parseMatcher(options as? JSONObject)?.let { fieldMatcher(it, nameOf) }.let { inner -> { f, frame, all -> inner == null || !inner(f, frame, all) } }
+        "invertMatch" -> {
+            val inner = parseMatcher(options as? JSONObject)?.let { fieldMatcher(it, nameOf) };
+            { field, frame, all -> inner == null || !inner(field, frame, all) }
+        }
         "alwaysMatch" -> { _, _, _ -> true }
         else -> { _, _, _ -> false }
     }

@@ -128,7 +128,10 @@ internal class DataScope(
             null, "raw", "text", "glob", "csv", "pipe" -> text
             "uriencode" -> percentEncode(text, ";,/?:@&=+$#")
             "percentencode" -> percentEncode(text)
-            else -> "\${value:$format}".let { ask -> env.interpolator.replace(ask, mapOf("value" to ScopedVar(value, text))).let { if (it == ask) text else it } }
+            else -> {
+                val asked = "\${value:$format}"
+                env.interpolator.replace(asked, mapOf("value" to ScopedVar(value, text))).let { if (it == asked) text else it }
+            }
         }
     }
 

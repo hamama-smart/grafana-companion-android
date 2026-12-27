@@ -293,6 +293,7 @@ class FieldsTest {
         assertEquals(listOf(0.0..100.0, 50.0..100.0), ranges("""{"defaults":{"fieldMinMax":true},"overrides":[${override("byName", "\"a\"", "fieldMinMax" to "false")}]}"""))
         assertEquals(listOf(-5.0..10.0, -5.0..100.0), ranges("""{"defaults":{"fieldMinMax":true,"min":-5}}"""))
         assertEquals(listOf(-5.0..100.0, 0.0..100.0), ranges("""{"overrides":[${override("byName", "\"a\"", "min" to "-5")}]}"""))
+        assertEquals(listOf(-20.0..-20.0, -20.0..-20.0), ranges("""{"defaults":{"max":-20}}"""))
         assertNull(shown(listOf(frame))[0].fields[0].config.max)
         assertEquals(0.0..0.0, shown(numbers("a", null)).let { it.min..it.max })
     }

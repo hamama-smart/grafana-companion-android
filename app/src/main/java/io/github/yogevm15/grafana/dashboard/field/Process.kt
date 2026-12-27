@@ -47,11 +47,12 @@ fun processFields(frames: List<Frame>, source: FieldConfigSource, env: FieldEnv)
                 rangeOf(field, config)
             } else {
                 val all = shared ?: ValueRange { extent(frames) }.also { shared = it }
-                if (config.min == null && config.max == null) all else ValueRange { (config.min ?: all.min) to (config.max ?: all.max) }
+                if (config.min == null && config.max == null) all else ValueRange { ends(config, all.min, all.max) }
             }
             val title = names.of(field, frame, config)
-            val counts = if (env.panelType in COUNTS_NUMBERS) field.type == FieldType.NUMBER || field.type == FieldType.BOOLEAN else field.type != FieldType.TIME
-            displayField(field, config, FieldOrigin(origin, title, index, range, scope), if (field.type == FieldType.TIME) title else unique(title, taken))
+            val isTime = field.type == FieldType.TIME
+            val counts = if (env.panelType in COUNTS_NUMBERS) field.type == FieldType.NUMBER || field.type == FieldType.BOOLEAN else !isTime
+            displayField(field, config, FieldOrigin(origin, title, index, range, scope), if (isTime) title else unique(title, taken))
                 .also { if (counts) index++ }
         }
         origin.fields = fields
@@ -117,7 +118,8 @@ private fun merged(own: JSONObject, other: JSONObject): JSONObject {
     for (key in other.keys()) {
         val mine = own.opt(key)
         val theirs = other.get(key)
-        if (mine == null || mine == JSONObject.NULL) all.put(key, theirs) else if (mine is JSONObject && theirs is JSONObject) all.put(key, merged(mine, theirs))
+        if (mine == null || mine == JSONObject.NULL) all.put(key, theirs)
+        else if (mine is JSONObject && theirs is JSONObject) all.put(key, merged(mine, theirs))
     }
     return all
 }
@@ -127,7 +129,11 @@ private fun copyOf(json: JSONObject) = JSONObject().also { copy -> for (key in j
 /** What a field has when nothing says otherwise. */
 private fun complete(field: Field, config: FieldConfig, env: FieldEnv): FieldConfig {
     // Grafana's gauge takes percent for what they are, and not from the smallest to the largest.
-    val hundred = if (env.panelType != "gauge" || field.type != FieldType.NUMBER) null else when (config.unit) { "percent" -> 100.0; "percentunit" -> 1.0; else -> null }
+    val hundred = when (config.unit.takeIf { env.panelType == "gauge" && field.type == FieldType.NUMBER }) {
+        "percent" -> 100.0
+        "percentunit" -> 1.0
+        else -> null
+    }
     return config.copy(
         color = config.color ?: FieldColor(defaultColorMode(env.panelType, config.thresholds != null)),
         thresholds = config.thresholds ?: DEFAULT_THRESHOLDS,
@@ -141,8 +147,12 @@ private fun FieldConfig.withOrderedRange() = if (min != null && max != null && m
 /** The range of a field that doesn't share the panel's. */
 internal fun rangeOf(field: Field, config: FieldConfig): ValueRange = if (field.type != FieldType.NUMBER) ValueRange(0.0, 100.0) else ValueRange {
     val (min, max) = if (config.min != null && config.max != null) 0.0 to 0.0 else extent(listOf(Frame(fields = listOf(field))))
-    (config.min ?: min) to (config.max ?: max)
+    ends(config, min, max)
 }
+
+/** What is set, and what isn't from the data, but never the wrong way round. */
+private fun ends(config: FieldConfig, min: Double, max: Double): Pair<Double, Double> =
+    (config.min ?: minOf(min, config.max ?: min)) to (config.max ?: maxOf(max, config.min ?: max))
 
 /** The smallest and the largest number in all [frames], 0 to 0 when there's none. */
 private fun extent(frames: List<Frame>): Pair<Double, Double> {
