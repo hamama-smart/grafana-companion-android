@@ -142,9 +142,9 @@ class RuleList(
                     flat(PROBLEMS, problems.sortedWith(worstFirst)) + others.groupBy { it.rule.source to it.rule.folder }
                         .map { (place, inFolder) ->
                             val (source, folder) = place
-                            val key = "folder:${source.uid}:$folder"
+                            val key = "folder:${source.uid}:${folder.replace(":", "::")}"
                             val groups = inFolder.groupBy { it.rule.group }.map { (name, list) ->
-                                RuleGroup("$key:$name", name, list.sortedWith(worstFirst))
+                                RuleGroup("$key: $name", name, list.sortedWith(worstFirst))
                             }
                             RuleSection(key, folder, source, groups.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }))
                         }
