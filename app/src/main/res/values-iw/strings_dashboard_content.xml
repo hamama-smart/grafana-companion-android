@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Text panels -->
+    <string name="dash_content_picture">תמונה</string>
+    <string name="dash_content_embedded">דף מוטמע</string>
+
+    <!-- Logs -->
+    <string name="dash_content_logs_empty">אין שורות לוג</string>
+    <string name="dash_content_logs_search">חיפוש בשורות הלוג</string>
+    <string name="dash_content_logs_wrap">גלישת שורות</string>
+    <string name="dash_content_logs_labels">תוויות</string>
+    <string name="dash_content_logs_fields">שדות</string>
+    <string name="dash_content_logs_previous">השורה הקודמת</string>
+    <string name="dash_content_logs_next">השורה הבאה</string>
+    <string name="dash_content_level_critical">קריטי</string>
+    <string name="dash_content_level_error">שגיאה</string>
+    <string name="dash_content_level_warning">אזהרה</string>
+    <string name="dash_content_level_info">מידע</string>
+    <string name="dash_content_level_debug">ניפוי באגים</string>
+    <string name="dash_content_level_trace">מעקב</string>
+    <string name="dash_content_level_other">אחר</string>
+
+    <!-- Lists -->
+    <string name="dash_content_forbidden">אין לך הרשאה לראות את זה</string>
+    <string name="dash_content_dashboards_found">דשבורדים</string>
+    <string name="dash_content_dashboards_no_stars">אין דשבורדים מסומנים בכוכב</string>
+    <string name="dash_content_dashboards_recent">הפאנל הזה מציג את מה שנצפה לאחרונה בדפדפן. בטלפון זה נמצא בלשונית \"בית\".</string>
+    <string name="dash_content_alerts_none">אין כללי התראה מתאימים</string>
+    <string name="dash_content_alerts_ungrouped">בלי התוויות האלה</string>
+    <string name="dash_content_state_firing">פעילה</string>
+    <string name="dash_content_state_pending">בהמתנה</string>
+    <string name="dash_content_state_recovering">בהתאוששות</string>
+    <string name="dash_content_state_normal">תקין</string>
+    <string name="dash_content_state_no_data">אין נתונים</string>
+    <string name="dash_content_state_error">שגיאה</string>
+    <plurals name="dash_content_alert_rules">
+        <item quantity="one">כלל התראה</item>
+        <item quantity="two">כללי התראה</item>
+        <item quantity="other">כללי התראה</item>
+    </plurals>
+    <string name="dash_content_annotations_none">אין הערות</string>
+    <string name="dash_content_annotation">הערה</string>
+    <string name="dash_content_news_none">אין חדשות</string>
+    <string name="dash_content_news_failed">טעינת החדשות נכשלה</string>
+</resources>
