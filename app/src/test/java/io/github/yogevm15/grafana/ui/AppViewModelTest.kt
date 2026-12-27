@@ -5,6 +5,8 @@ import android.app.Application
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
 import io.github.yogevm15.grafana.R
+import io.github.yogevm15.grafana.alerts.FakeAlerts
+import io.github.yogevm15.grafana.alerts.RuleId
 import io.github.yogevm15.grafana.assistant.AssistantPageContext
 import io.github.yogevm15.grafana.assistant.AssistantSessions
 import io.github.yogevm15.grafana.dashboard.FakeDashboards
@@ -22,6 +24,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -58,6 +61,8 @@ class AppViewModelTest {
     }
 
     private var connections = 0
+    private val alerts = FakeAlerts()
+    private val alertScopes = mutableListOf<CoroutineScope>()
 
     @Before
     fun setUp() {
@@ -72,7 +77,7 @@ class AppViewModelTest {
 
     private fun create(saved: SavedStateHandle = SavedStateHandle()): AppViewModel {
         val client = OkHttpClient.Builder().readTimeout(3, TimeUnit.SECONDS).build()
-        return AppViewModel(application, saved, GrafanaApiClient(SessionHttp(cookies, client)), { connections++; dashboards }).also { vm ->
+        return AppViewModel(application, saved, GrafanaApiClient(SessionHttp(cookies, client)), { connections++; dashboards }, { _, scope, _, _, _ -> alerts.also { alertScopes += scope } }).also { vm ->
             scope.launch { vm.notices.collect { notices += it } }
             scope.launch { vm.browse.collect {} }
         }
@@ -304,8 +309,8 @@ class AppViewModelTest {
         assertTrue(vm.openLinkFrom(page, server.url("/d/b?var-host=x").toString()))
         assertEquals("d/b?var-host=x", vm.currentPath)
         assertNotNull(vm.dashboard(vm.currentPage))
-        assertTrue(vm.openLinkFrom(page, "alerting/list"))
-        assertEquals("alerting/list", vm.currentPath)
+        assertTrue(vm.openLinkFrom(page, "alerting/silences"))
+        assertEquals("alerting/silences", vm.currentPath)
         assertNull(vm.dashboard(vm.currentPage))
         assertTrue(vm.openLinkFrom(page, "d/a?editPanel=1"))
         assertNull("only Grafana can do that", vm.dashboard(vm.currentPage))
@@ -337,18 +342,18 @@ class AppViewModelTest {
     fun `web pages hand dashboards over to the app`() {
         val vm = signedIn()
         val base = server.url("/").toString()
-        vm.openPage("alerting/list")
+        vm.openPage("alerting/silences")
         assertFalse(vm.takesOver(vm.currentPage, "${base}explore"))
         assertTrue(vm.takesOver(vm.currentPage, "${base}d/b/orders?kiosk=true&theme=dark&from=now-1h"))
         assertEquals("d/b/orders?from=now-1h", vm.currentPath)
         assertNotNull(vm.dashboard(vm.currentPage))
         vm.back()
-        assertEquals("alerting/list", vm.currentPath)
+        assertEquals("alerting/silences", vm.currentPath)
 
         vm.openPage("goto/xyz")
         assertTrue(vm.takesOver(vm.currentPage, "${base}d/b"))
         vm.back()
-        assertEquals("the short link is gone", "alerting/list", vm.currentPath)
+        assertEquals("the short link is gone", "alerting/silences", vm.currentPath)
 
         vm.openPage("dashboard/new")
         assertFalse("still being made", vm.takesOver(vm.currentPage, "${base}d/n/new"))
@@ -357,6 +362,82 @@ class AppViewModelTest {
         vm.onPageMoved(vm.currentPage, "${base}explore?left=x", "Explore")
         assertFalse("back from Explore", vm.takesOver(vm.currentPage, "${base}d/a?editPanel=0&kiosk=true"))
         assertFalse("back from Explore", vm.takesOver(vm.currentPage, "${base}d/a"))
+    }
+
+    @Test
+    fun `alert rules open in the app from everywhere`() {
+        val vm = signedIn()
+        val base = server.url("/").toString()
+        fun current() = vm.backStack.value.current
+        val disk = Destination.AlertRule(RuleId("grafana", "disk"))
+        vm.openSharedText("Look: ${base}alerting/grafana/disk/view?orgId=1")
+        assertEquals(disk, current())
+        vm.openLink("alerting/list?search=state%3Afiring")
+        assertEquals(Destination.AlertRules("state:firing"), current())
+        vm.openPage("d/a")
+        val dashboard = vm.currentPage
+        assertTrue(vm.openLinkFrom(dashboard, "/alerting/grafana/disk/view"))
+        assertEquals(disk, current())
+        assertTrue(vm.openLinkFrom(-1, "${base}d/a"))
+        assertFalse("a runbook elsewhere", vm.openLinkFrom(-1, "https://example.com/runbook"))
+        // The rest of alerting stays Grafana's own, as does what belongs to another organization.
+        listOf("alerting/silences", "alerting/disk/edit", "alerting/new", "alerting/grafana/disk/view?orgId=7").forEach {
+            vm.openPage(it)
+            assertEquals(it, vm.currentPath)
+        }
+    }
+
+    @Test
+    fun `web pages hand alert rules over, unless they are being changed there`() {
+        val vm = signedIn()
+        val base = server.url("/").toString()
+        val disk = Destination.AlertRule(RuleId("grafana", "disk"))
+        vm.openPage("explore")
+        assertTrue(vm.takesOver(vm.currentPage, "${base}alerting/grafana/disk/view?kiosk=true&theme=dark"))
+        assertEquals(disk, vm.backStack.value.current)
+        vm.openAlertWebPage(disk.id)
+        assertEquals("alerting/grafana/disk/view", vm.currentPath)
+        assertFalse(vm.takesOver(vm.currentPage, "${base}alerting/disk/edit"))
+        vm.onPageMoved(vm.currentPage, "${base}alerting/disk/edit", "Edit rule")
+        assertFalse("saved", vm.takesOver(vm.currentPage, "${base}alerting/grafana/disk/view"))
+        assertTrue(vm.takesOver(vm.currentPage, "${base}d/b"))
+        vm.back()
+        vm.back()
+        assertEquals("coming back shows the change", listOf("refresh"), alerts.calls)
+        assertEquals(disk, vm.backStack.value.current)
+    }
+
+    @Test
+    fun `alert rules belong to one user of one organization`() {
+        val vm = signedIn()
+        assertSame(vm.alerts(), vm.alerts())
+        assertEquals(1, alertScopes.size)
+        vm.onSessionExpired()
+        vm.checkLogin(byUser = true)
+        waitFor("signed in again") { vm.state.value.phase == Phase.READY }
+        vm.alerts()
+        assertEquals("the same user goes on", 1, alertScopes.size)
+        assertEquals(listOf("refresh"), alerts.calls)
+        grafana.orgId = 2
+        vm.refresh()
+        waitFor("organization") { vm.state.value.user?.orgId == 2L }
+        vm.alerts()
+        assertEquals(listOf(false, true), alertScopes.map { it.isActive })
+        vm.openAlertRules()
+        vm.signOut {}
+        waitFor("signed out") { vm.state.value.phase == Phase.LOGIN }
+        assertFalse(alertScopes.last().isActive)
+        assertNull(vm.alerts())
+        assertEquals(1, vm.backStack.value.entries.size)
+    }
+
+    @Test
+    fun `a silence shows at home when coming back from the rules`() {
+        val vm = signedIn()
+        vm.openAlertRules()
+        val before = grafana.alertRequests.get()
+        vm.back()
+        waitFor("alerts") { grafana.alertRequests.get() > before }
     }
 
     @Test

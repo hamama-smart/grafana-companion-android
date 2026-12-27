@@ -11,6 +11,7 @@ It talks directly to your Grafana: no Grafana Cloud, no gateway in between, no t
 - **Home:** firing alerts, starred and recent dashboards, and a box to ask the assistant.
 - **Browse:** search dashboards, filter by tag or star, go through folders. What was loaded before also shows offline.
 - **Dashboards:** drawn natively, made for a phone: charts you can touch and zoom, variables, time range, auto refresh, tabs and rows, one panel in full screen. See [below](#dashboards).
+- **Alert rules:** what needs attention first, then all rules by folder, with Grafana's search words, filters and silences. Those of Prometheus, Mimir and Loki too.
 - **Assistant:** ask in your own words, by typing or speaking. It searches your dashboards, queries your data sources, and draws charts you can enlarge and read point by point. An answer goes on when you leave the app, and a notification tells you when it's ready.
 - **Material You:** colors from your wallpaper, light and dark, tablets and landscape, large text.
 
@@ -32,7 +33,7 @@ Old panel types, such as Graph and Singlestat, are shown as what replaced them.
 
 **Data sources:** every one that Grafana's server can query, such as Prometheus, Loki, InfluxDB, Elasticsearch, PostgreSQL, MySQL, CloudWatch and most plugins, also mixed and with expressions. The few that only run inside of Grafana's web page say so on the panel.
 
-**Grafana's own page** opens inside the app for the rest: for panels of other plugins, above all those that run scripts of their own (Business Charts, Plotly, HTML graphics…), for editing, for snapshots, and whenever you choose *Open Grafana's page* in the menu. Explore, alert rules and all other pages are Grafana's own too.
+**Grafana's own page** opens inside the app for the rest: for panels of other plugins, above all those that run scripts of their own (Business Charts, Plotly, HTML graphics…), for editing, for snapshots, and whenever you choose *Open Grafana's page* in the menu. Explore and all other pages, such as contact points, are Grafana's own too.
 
 **Maps** come from where the dashboard says. Grafana's default map, CARTO, only works with a key these days; without one, the app draws a map of its own from OpenStreetMap's data. As on the web, whoever provides the map sees which part of the world is looked at, but nothing about your Grafana.
 

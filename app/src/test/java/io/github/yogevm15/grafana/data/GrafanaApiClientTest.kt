@@ -106,15 +106,16 @@ class GrafanaApiClientTest {
              "annotations":{},"startsAt":"2026-05-01T10:00:00.000Z","status":{"state":"active"}},
             {"labels":{"alertname":"Disk full","__alert_rule_uid__":"r2","severity":"critical"},
              "annotations":{"__dashboardUid__":"disks","__panelId__":"4"},"startsAt":"2026-05-01T11:00:00+02:00","status":{"state":"active"}},
+            {"labels":{"alertname":"No date","severity":"critical"},"annotations":{},"status":{"state":"active"}},
             {"labels":{"alertname":"Quiet"},"annotations":{},"status":{"state":"suppressed"}}
         ]"""
         val alerts = GrafanaApiClient.parseAlerts(body, GrafanaUrls.of("https://grafana.example.com")!!)
-        assertEquals(listOf("Disk full", "High CPU"), alerts.map { it.name })
-        assertEquals("d/disks?viewPanel=4", alerts[0].path)
-        assertEquals("alerting/grafana/r1/view", alerts[1].path)
-        assertEquals(2, alerts[1].count)
-        assertEquals("CPU is high", alerts[1].summary)
-        assertEquals(java.time.Instant.parse("2026-05-01T10:00:00Z").toEpochMilli(), alerts[1].since)
+        assertEquals(listOf("Disk full", "No date", "High CPU"), alerts.map { it.name })
+        assertEquals("alerting/grafana/r2/view", alerts[0].path)
+        assertEquals("alerting/grafana/r1/view", alerts[2].path)
+        assertEquals(2, alerts[2].count)
+        assertEquals("CPU is high", alerts[2].summary)
+        assertEquals(java.time.Instant.parse("2026-05-01T10:00:00Z").toEpochMilli(), alerts[2].since)
     }
 
     @Test

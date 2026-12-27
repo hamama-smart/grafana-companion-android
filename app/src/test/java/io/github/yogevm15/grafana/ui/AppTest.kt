@@ -26,6 +26,7 @@ import androidx.core.view.children
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.core.app.ApplicationProvider
+import io.github.yogevm15.grafana.alerts.FakeAlerts
 import io.github.yogevm15.grafana.assistant.AssistantSessions
 import io.github.yogevm15.grafana.dashboard.FakeDashboards
 import io.github.yogevm15.grafana.dashboard.model.Dashboard
@@ -60,6 +61,7 @@ class AppTest {
 
     private val server = MockWebServer().apply { dispatcher = FakeGrafana() }
     private lateinit var vm: AppViewModel
+    private val alerts = FakeAlerts()
     private val dashboards = FakeDashboards { Dashboard(it, if (it == "a") "Web servers" else "Orders") }
 
     @Before
@@ -68,7 +70,7 @@ class AppTest {
         val application = ApplicationProvider.getApplicationContext<Application>()
         AppPreferences(application).serverUrl = server.url("/").toString().trimEnd('/')
         val api = GrafanaApiClient(SessionHttp(MemoryCookieStore("grafana_session=ok"), OkHttpClient()))
-        vm = AppViewModel(application, SavedStateHandle(), api) { dashboards }
+        vm = AppViewModel(application, SavedStateHandle(), api, { dashboards }, { _, _, _, _, _ -> alerts })
         rule.setContent {
             val state = vm.state.collectAsStateWithLifecycle().value
             GrafanaCompanionApp(vm, state, dark = false)
@@ -140,6 +142,41 @@ class AppTest {
         assertEquals(Tab.ASSISTANT, vm.backStack.value.currentTab)
         pressBack()
         tab("Home").assertIsSelected()
+    }
+
+    @Test
+    fun `home leads to the alert rules and back`() {
+        waitFor { rule.onAllNodesWithText("Disk full").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("See all rules").performClick()
+        waitFor { rule.onAllNodesWithText("Needs attention").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("KubePodCrashLooping").performClick()
+        rule.waitForIdle()
+        assertEquals("KubePodCrashLooping", (vm.backStack.value.current as Destination.AlertRule).id.name)
+        pressBack()
+        rule.onNodeWithText("Needs attention").assertIsDisplayed()
+        // First out of a search, then out of the list.
+        rule.onNode(hasSetTextAction()).performTextInput("nodata")
+        rule.waitForIdle()
+        pressBack()
+        assertEquals(Destination.AlertRules(), vm.backStack.value.current)
+        pressBack()
+        tab("Home").assertIsSelected()
+    }
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
+    fun `on a tablet the list stays next to the rule`() {
+        rule.runOnUiThread { vm.openAlertRules() }
+        waitFor { rule.onAllNodesWithText("Pick a rule").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("KubePodCrashLooping").performClick()
+        waitFor { rule.onAllNodesWithText("Pick a rule").fetchSemanticsNodes().isEmpty() }
+        rule.onNodeWithText("Checkout latency above 500 ms").assertIsDisplayed().performClick()
+        rule.waitForIdle()
+        assertEquals(3, vm.backStack.value.entries.size)
+        assertEquals("latency", (vm.backStack.value.current as Destination.AlertRule).id.uid)
+        rule.onNodeWithText("KubePodCrashLooping").assertIsDisplayed()
+        pressBack()
+        rule.onNodeWithText("Pick a rule").assertIsDisplayed()
     }
 
     @Test

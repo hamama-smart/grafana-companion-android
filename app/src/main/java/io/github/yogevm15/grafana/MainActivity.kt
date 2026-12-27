@@ -66,6 +66,7 @@ class MainActivity : ComponentActivity() {
             Shortcuts.ACTION_DASHBOARD -> intent.getStringExtra(Shortcuts.EXTRA_UID)?.let {
                 viewModel.openLink(GrafanaUrls.dashboardPath(it))
             }
+            Shortcuts.ACTION_ALERTS -> viewModel.openLink("alerting/list")
             Intent.ACTION_SEND -> viewModel.openSharedText(intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty())
         }
     }

@@ -24,13 +24,18 @@ class OpenDashboards(
     /** The dashboard of a page, which starts at [path] when it's new. */
     fun getOrOpen(page: Long, path: String, session: GrafanaSession): LiveDashboard? {
         val uid = DashboardAddress.of(path)?.uid ?: return null
-        // Grafana's own page can switch to another organization, where the same uid is something else.
-        if (user != null && (user?.id != session.user.id || user?.orgId != session.user.orgId)) clear()
-        user = session.user
-        val from = source ?: connect(GrafanaRest(session)).also { source = it }
+        val from = source(session)
         return open.getOrPut(page) {
             LiveDashboard(uid, path, scope, from, isInFront, { newPath, title -> onMoved(page, newPath, title) }, onSessionExpired)
         }
+    }
+
+    /** What the open dashboards get their data from, also for the alert rules, which look at the same data sources. */
+    fun source(session: GrafanaSession): DashboardSource {
+        // Grafana's own page can switch to another organization, where the same uid is something else.
+        if (user != null && (user?.id != session.user.id || user?.orgId != session.user.orgId)) clear()
+        user = session.user
+        return source ?: connect(GrafanaRest(session)).also { source = it }
     }
 
     /** Ends those whose page is gone. */

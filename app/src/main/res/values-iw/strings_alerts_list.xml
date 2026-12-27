@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="alerts_list_title">כללי התראה</string>
+    <string name="alerts_list_see_all">כל הכללים</string>
+    <string name="alerts_list_search">חיפוש כללי התראה</string>
+    <string name="alerts_list_filter">סינון</string>
+    <string name="alerts_list_sort">מיון</string>
+    <string name="alerts_list_sort_worst">החמורים קודם</string>
+    <string name="alerts_list_sort_name">לפי שם</string>
+    <string name="alerts_list_sort_changed">השינוי האחרון</string>
+    <string name="alerts_list_expand_all">הרחבת הכול</string>
+    <string name="alerts_list_collapse_all">כיווץ הכול</string>
+    <string name="alerts_list_expanded">מורחב</string>
+    <string name="alerts_list_collapsed">מכווץ</string>
+    <plurals name="alerts_list_rules">
+        <item quantity="one">כלל אחד</item>
+        <item quantity="two">שני כללים</item>
+        <item quantity="other">%1$d כללים</item>
+    </plurals>
+
+    <!-- States -->
+    <string name="alerts_list_state_silenced">מושתקת</string>
+    <string name="alerts_list_recording">כלל הקלטה</string>
+    <string name="alerts_list_some_firing">%1$d מתוך %2$d פעילות</string>
+    <string name="alerts_list_more_tags">+%1$d</string>
+
+    <!-- Sections and messages -->
+    <string name="alerts_list_problems">דורש תשומת לב</string>
+    <string name="alerts_list_no_folder">ללא תיקייה</string>
+    <string name="alerts_list_quiet_title">הכול שקט</string>
+    <plurals name="alerts_list_quiet_text">
+        <item quantity="one">כלל אחד על המשמר, והכול בסדר.</item>
+        <item quantity="two">שני כללים על המשמר, ואין התראות פעילות.</item>
+        <item quantity="other">%1$d כללים על המשמר, ואין התראות פעילות.</item>
+    </plurals>
+    <plurals name="alerts_list_quiet_silenced">
+        <item quantity="one">התראה אחת מושתקת.</item>
+        <item quantity="two">שתי התראות מושתקות.</item>
+        <item quantity="other">%1$d התראות מושתקות.</item>
+    </plurals>
+    <string name="alerts_list_none_title">אין עדיין כללי התראה</string>
+    <string name="alerts_list_none_text">כללים שיוצרים ב־Grafana יופיעו כאן.</string>
+    <string name="alerts_list_not_allowed_title">אין לך גישה לכללי ההתראה</string>
+    <string name="alerts_list_not_allowed_text">אפשר לבקש גישה ממנהל Grafana.</string>
+    <string name="alerts_list_offline_text">כדאי לבדוק את החיבור. אולי צריך VPN?</string>
+    <string name="alerts_list_failed_title">לא ניתן לטעון את כללי ההתראה</string>
+    <string name="alerts_list_stale_text">כך זה היה בשעה %1$s.</string>
+    <string name="alerts_list_broken_one">הכללים של %1$s חסרים</string>
+    <plurals name="alerts_list_broken_many">
+        <item quantity="one">הכללים של מקור נתונים אחד חסרים</item>
+        <item quantity="two">הכללים של שני מקורות נתונים חסרים</item>
+        <item quantity="other">הכללים של %1$d מקורות נתונים חסרים</item>
+    </plurals>
+    <string name="alerts_list_pick_title">בחירת כלל</string>
+    <string name="alerts_list_pick_text">התרשים, המופעים וההיסטוריה שלו יופיעו כאן.</string>
+
+    <!-- Menu of a rule -->
+    <string name="alerts_list_silence">השתקה</string>
+    <string name="alerts_list_silence_named">השתקת %1$s</string>
+    <string name="alerts_list_dashboard">פתיחת הדשבורד</string>
+    <string name="alerts_list_runbook">פתיחת מדריך הטיפול</string>
+    <string name="alerts_list_ask_why">לשאול למה ההתראה פעילה</string>
+    <string name="alerts_list_about_prompt">על מה שומר כלל ההתראה ”%1$s“, ומה מצבו?</string>
+
+    <!-- Filter sheet -->
+    <string name="alerts_list_folder">תיקייה</string>
+    <string name="alerts_list_source">נבדק על ידי</string>
+    <string name="alerts_list_type">סוג הכלל</string>
+    <string name="alerts_list_type_alerting">כללי התראה</string>
+    <string name="alerts_list_type_recording">כללי הקלטה</string>
+    <string name="alerts_list_severity">חומרה</string>
+    <string name="alerts_list_choice">%1$s, %2$d</string>
+    <string name="alerts_list_more_choices">עוד %1$d</string>
+    <string name="alerts_list_filters_on">סינון, %1$d פעילים</string>
+
+    <!-- Shortcut -->
+    <string name="alerts_list_shortcut">התראות</string>
+</resources>

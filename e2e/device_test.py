@@ -420,6 +420,27 @@ def ask_about_an_alert():
     see("Hi, admin")
 
 
+def alert_rules():
+    tap("See all rules")
+    see("Needs attention", timeout=30)
+    see("Firing", contains=True)
+    see("Less than 5% left", contains=True)
+    shot("alert-rules")
+    write(field(), "folder:Ops state:normal")
+    gone("Disk almost full")
+    hide_keyboard()
+    tap(desc="Clear search")
+    see("Disk almost full").click()
+    gone("Needs attention")
+    see("Disk almost full", contains=True)
+    see("Firing", contains=True)
+    shot("alert-rule")
+    d.press("back")
+    see("Needs attention")
+    d.press("back")
+    see("Hi, admin")
+
+
 def back_leaves_the_app():
     d.press("back")
     time.sleep(2)
@@ -460,7 +481,7 @@ else:
         one_panel_in_full_screen, change_the_time_range, grafanas_own_page, back_from_dashboard, assistant_welcome, keyboard_does_not_cover_the_message_box,
         ask_for_a_chart, steps_of_the_answer, enlarge_the_chart, ask_with_real_data, turn_the_phone, pick_a_model,
         answer_while_in_the_background, stop_an_answer, error_from_the_provider, chats_after_a_restart, hebrew, dark,
-        ask_about_an_alert, back_leaves_the_app, sign_out, no_crash,
+        ask_about_an_alert, alert_rules, back_leaves_the_app, sign_out, no_crash,
     ]
 for s in STEPS:
     step(s)
