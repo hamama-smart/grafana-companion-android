@@ -150,7 +150,7 @@ internal fun TableCell(grid: Grid, index: Int, row: Int, style: TableStyle, rowF
             is CellLook.Picture -> PictureCell(column, look, row, style, linked)
             CellLook.Links -> LinksCell(column, row, style)
             CellLook.Rich -> {
-                val text = remember(column, row, style) { richText(column.field.at(row).full, style.colors) }
+                val text = remember(column, row, style) { richText(column.field.at(row).full.take(MAX_TEXT), style.colors) }
                 CellText(text, column, plain, style, lines)
             }
             else -> {
@@ -161,7 +161,7 @@ internal fun TableCell(grid: Grid, index: Int, row: Int, style: TableStyle, rowF
                     linked != null -> linked.takeOrElse { plain }
                     else -> plain
                 }
-                CellText(AnnotatedString(value?.full?.trim() ?: column.text(row)), column, color, style, lines, isUnderlined = linked == Color.Unspecified, isStrong = behind != null)
+                CellText(AnnotatedString((value?.full?.trim() ?: column.text(row)).take(MAX_TEXT)), column, color, style, lines, isUnderlined = linked == Color.Unspecified, isStrong = behind != null)
             }
         }
     }
@@ -204,6 +204,10 @@ private fun CellText(text: AnnotatedString, column: TableColumn, color: Color, s
 /** More than this is for the sheet with the whole row. */
 private const val MAX_LINES = 8
 
+/** No cell shows more letters. Some hold a whole file, and laying that out for each row would stop the scrolling. */
+private const val MAX_TEXT = 4000
+private const val MAX_PILLS = 200
+
 /** What can't be seen at first doesn't make rows much higher. */
 private const val MAX_LINES_ASIDE = 3
 
@@ -242,7 +246,7 @@ internal fun wrappedHeight(grid: Grid, row: Int, style: TableStyle): Int = grid.
         CellLook.Pills -> {
             var lines = 1
             var used = 0
-            column.pills(row).forEach { pill ->
+            column.pills(row).take(MAX_PILLS).forEach { pill ->
                 val pillWidth = (type.width(pill.text, type.label) + type.px(PILL_PADDING * 2)).coerceAtMost(width)
                 if (used > 0 && used + pillWidth > width) {
                     lines++
@@ -252,9 +256,9 @@ internal fun wrappedHeight(grid: Grid, row: Int, style: TableStyle): Int = grid.
             }
             lines.coerceAtMost(most) * type.px(pillHeight(type))
         }
-        CellLook.Rich -> type.height(richText(column.field.at(row).full, style.colors), type.body, width, most)
+        CellLook.Rich -> type.height(richText(column.field.at(row).full.take(MAX_TEXT), style.colors), type.body, width, most)
         is CellLook.Gauge, is CellLook.Spark, is CellLook.Picture, CellLook.Links -> 0
-        else -> type.height(AnnotatedString(column.text(row)), type.style(column.look), width, most)
+        else -> type.height(AnnotatedString(column.text(row).take(MAX_TEXT)), type.style(column.look), width, most)
     }
 } ?: 0
 
@@ -439,7 +443,7 @@ private fun PillCell(column: TableColumn, row: Int, style: TableStyle, lines: In
     val pills = remember(column, row) { column.pills(row) }
     if (column.wraps) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(PILL_GAP), verticalArrangement = Arrangement.spacedBy(PILL_GAP), maxLines = lines) {
-            pills.forEach { PillView(it, style) }
+            pills.take(MAX_PILLS).forEach { PillView(it, style) }
         }
     } else {
         PillRow(pills, style)
