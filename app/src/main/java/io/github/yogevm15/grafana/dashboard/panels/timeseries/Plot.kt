@@ -124,8 +124,14 @@ private fun SizedPlot(
     val text = remember(measurer, label, scheme.onSurfaceVariant) { ChartText(measurer, label, scheme.onSurfaceVariant, scheme.onSurface) }
     val tooltipOptions = remember(props.panel.options) { TooltipOptions.of(props.panel.options) }
 
-    // The part the user zoomed into, until it becomes the time range or a new one arrives.
-    var view by remember(horizontal) { mutableStateOf<Pair<Double, Double>?>(null) }
+    // The part the user zoomed into, until it becomes the time range. A refresh, which only moves the end, leaves it alone.
+    var view by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+    val before = remember { arrayOf(horizontal) }
+    if (before[0] !== horizontal) {
+        val isRefresh = abs((horizontal.to - horizontal.from) / (before[0].to - before[0].from) - 1) < 0.01
+        if (!props.isExpanded || !isRefresh) view = null
+        before[0] = horizontal
+    }
     val room = remember(chart, horizontal) { barRoom(chart, source.candles, horizontal.from, horizontal.to) }
     val from = view?.first ?: (horizontal.from - room.first)
     val to = view?.second ?: (horizontal.to + room.second)
@@ -179,6 +185,8 @@ private fun SizedPlot(
         }
         pick = to
     }
+    // What was pointed at has left the chart.
+    LaunchedEffect(layout) { if (pick?.x?.let { it < layout.from || it > layout.to } == true) point(null) }
     DisposableEffect(cursor) { onDispose { if (cursor.source == props.id) cursor.point(props.id, null) } }
     // Only one chart has the crosshair.
     LaunchedEffect(cursor) { snapshotFlow { cursor.source }.collect { if (it != null && it != props.id) pick = null } }
@@ -260,12 +268,15 @@ private fun SizedPlot(
             },
         )
         if (drawing != null) {
+            val dotRoom = remember(drawing) { drawing.shapes.maxOfOrNull { if (it.dots.isEmpty()) 0f else it.dotSize / 2 } ?: 0f }
             Box(
                 Modifier.fillMaxSize().drawWithContent {
-                    val room = 4.dp.toPx()
+                    // Points at the edges are shown whole.
+                    val room = maxOf(4.dp.toPx(), dotRoom)
+                    val below = maxOf(3.dp.toPx(), dotRoom)
                     val plot = layout.plot
                     clipRect(
-                        plot.left - room, plot.top - room, plot.left - room + (plot.width + room * 2) * reveal.value, plot.bottom + 3.dp.toPx(),
+                        plot.left - room, plot.top - room, plot.left - room + (plot.width + room * 2) * reveal.value, plot.bottom + below,
                     ) { this@drawWithContent.drawContent() }
                 },
             ) {
@@ -282,7 +293,7 @@ private fun SizedPlot(
                         compositingStrategy = if (isHeavy || drawing.shapes.size > 12) CompositingStrategy.Offscreen else CompositingStrategy.Auto
                     }.drawBehind {
                         drawing.candles?.let { draw(it) }
-                        drawing.shapes.forEach { draw(it) }
+                        drawing.shapes.forEach { draw(it, drawing.layout.plot) }
                     },
                 )
             }
@@ -315,7 +326,7 @@ private fun SizedPlot(
                     val plot = layout.plot
                     clipRect(plot.left, plot.top - 4.dp.toPx(), plot.right + 4.dp.toPx(), plot.bottom + 1.dp.toPx()) {
                         val move: DrawTransform.() -> Unit = { translate(shift.x, shift.y); scale(shift.scaleX, shift.scaleY, Offset.Zero) }
-                        withTransform(move) { draw(shape, isEmphasized = true) }
+                        withTransform(move) { draw(shape, drawing.layout.plot, isEmphasized = true) }
                     }
                 }
                 val space = if (own == null) 0f else maxOf(drawing?.candles?.space ?: 0f, drawing?.shapes?.maxOfOrNull { it.barSpace } ?: 0f)

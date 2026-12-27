@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Density
@@ -41,8 +42,9 @@ internal class Shape(
     val barSpace: Float = 0f,
 )
 
-internal fun DrawScope.draw(shape: Shape, isEmphasized: Boolean = false) {
-    if (shape.area != null && shape.fill != null) drawPath(shape.area, shape.fill)
+/** Lines and dots may reach a little over the edge of [plot], as half of them does at the lowest value, but areas would show there. */
+internal fun DrawScope.draw(shape: Shape, plot: Rect, isEmphasized: Boolean = false) {
+    if (shape.area != null && shape.fill != null) clipRect(0f, plot.top, size.width, plot.bottom) { drawPath(shape.area, shape.fill) }
     if (shape.line != null) drawPath(
         shape.line, shape.ink,
         style = if (isEmphasized) shape.stroke.run { Stroke(width + 1.dp.toPx(), miter, cap, join, pathEffect) } else shape.stroke,

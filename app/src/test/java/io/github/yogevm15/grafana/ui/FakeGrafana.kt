@@ -10,6 +10,7 @@ import okhttp3.mockwebserver.RecordedRequest
 class FakeGrafana : Dispatcher() {
     @Volatile var isSignedIn = true
     @Volatile var userId = 1
+    @Volatile var orgId = 1
     @Volatile var starAnswer = 200
     @Volatile var starredOnServer = false
     @Volatile var searchDelayMs = 0L
@@ -27,7 +28,7 @@ class FakeGrafana : Dispatcher() {
             path == "/api/health" -> json("""{"database":"ok","version":"13.4.0"}""")
             path == "/logout" -> MockResponse().setResponseCode(302).addHeader("Location", "/login")
             !signedIn -> json("""{"message":"Unauthorized"}""").setResponseCode(401)
-            path == "/api/user" -> json("""{"id":$userId,"login":"sam","orgId":1}""").setResponseCode(userAnswer)
+            path == "/api/user" -> json("""{"id":$userId,"login":"sam","orgId":$orgId}""").setResponseCode(userAnswer)
                 .setHeadersDelay(userDelayMs, TimeUnit.MILLISECONDS)
             path == "/api/user/orgs" -> json("""[{"orgId":1,"name":"Main","role":"Viewer"}]""")
             path.startsWith("/api/user/stars") -> json("{}").setResponseCode(starAnswer).setHeadersDelay(starDelayMs, TimeUnit.MILLISECONDS)

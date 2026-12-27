@@ -44,6 +44,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import io.github.yogevm15.grafana.R
+import io.github.yogevm15.grafana.dashboard.field.contrast
 
 class TooltipRow(
     val name: String, val value: String, val color: Color = Color.Unspecified, /** The one under the finger. */ val isEmphasized: Boolean = false,
@@ -102,8 +103,11 @@ fun ChartTooltip(
 /** The short bar in the color of a series that stands before its name. */
 @Composable
 internal fun Swatch(color: Color, modifier: Modifier = Modifier, isHollow: Boolean = false) {
-    val size = modifier.width(4.dp).height(12.dp)
-    if (isHollow) Box(size.border(1.dp, color, CircleShape)) else Box(size.background(color, CircleShape))
+    val scheme = MaterialTheme.colorScheme
+    // A dark blue on a dark card still has to be found.
+    val isFaint = color.alpha < 0.3f || contrast(color, scheme.surfaceContainerLow) < 1.5
+    val shape = modifier.width(4.dp).height(12.dp).then(if (isHollow) Modifier else Modifier.background(color, CircleShape))
+    Box(if (isHollow || isFaint) shape.border(if (isHollow) 1.dp else 0.5.dp, if (isFaint) scheme.outline else color, CircleShape) else shape)
 }
 
 /**

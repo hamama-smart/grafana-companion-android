@@ -85,6 +85,8 @@ internal fun labelStyle(): TextStyle = MaterialTheme.typography.labelLarge.copy(
 )
 
 private val JOINTS = Regex("[-_./:]")
+private val SPACES = Regex("\\s+")
+private val BREAKS = Regex("\\s+|(?<=[-_./:])")
 
 /** Lets a name such as "backend-ops-01" go to the next line where its parts meet, instead of anywhere. */
 internal fun String.breakable(): String = replace(JOINTS) { it.value + "\u200B" }
@@ -99,15 +101,25 @@ internal class TextSizes(val title: Dp? = null, val value: Dp? = null, val perce
     }
 }
 
-/** A name or a small value. In one line its middle is left out when it's too long, for names often differ at the end. */
-internal fun TextMeasurer.label(density: Density, text: String, size: Float, room: Float, style: TextStyle, lines: Int = 1, align: TextAlign = TextAlign.Start) = measure(
-    if (lines > 1) text.breakable() else text,
-    style.copy(fontSize = with(density) { size.toSp() }, textAlign = align),
-    if (lines > 1) TextOverflow.Ellipsis else TextOverflow.MiddleEllipsis,
-    softWrap = lines > 1,
-    maxLines = lines,
-    constraints = Constraints(maxWidth = room.coerceIn(1f, 30_000f).toInt()),
-)
+/**
+ * A name or a small value. More [lines] only break between words. One line gets a little smaller to fit, and if that isn't enough
+ * its middle is left out, for names often differ at the end.
+ */
+internal fun TextMeasurer.label(
+    density: Density, text: String, size: Float, room: Float, style: TextStyle, lines: Int = 1, align: TextAlign = TextAlign.Start,
+): TextLayoutResult {
+    fun shown(size: Float) = style.copy(fontSize = with(density) { size.toSp() }, textAlign = align)
+    fun width(part: String) = measure(part, shown(size), maxLines = 1, softWrap = false).size.width
+    val limits = Constraints(maxWidth = room.coerceIn(1f, 30_000f).toInt())
+    val whole = width(text)
+    if (whole > room && lines > 1 && width(text.split(BREAKS).maxBy { it.length }) <= room) {
+        return measure(text.breakable(), shown(size), TextOverflow.Ellipsis, maxLines = lines, constraints = limits)
+    }
+    val factor = (room * 0.99f / whole.coerceAtLeast(1)).coerceAtMost(1f)
+    // With only a few letters left, the start says more than both ends.
+    val cut = if (room < size * 6) TextOverflow.Ellipsis else TextOverflow.MiddleEllipsis
+    return measure(text, shown(if (factor >= 0.82f) size * factor else size), cut, softWrap = false, maxLines = 1, constraints = limits)
+}
 
 /** Writes a value with its unit smaller than the number, in one block that is measured and drawn at any size. */
 internal class ValueWriter(private val measurer: TextMeasurer, private val style: TextStyle, private val density: Density) {
@@ -155,6 +167,12 @@ internal class ValueWriter(private val measurer: TextMeasurer, private val style
         // The unit doesn't grow evenly with the number, so this takes a few steps.
         repeat(6) { this.width(value, size).let { if (it > width) size *= width * 0.995f / it } }
         return size.coerceAtLeast(1f)
+    }
+
+    /** The biggest font size at which no word of the value has to be broken in lines of [width]. */
+    fun fitWords(value: ReducedValue, width: Float): Float {
+        val word = value.text.split(SPACES).maxBy { it.length }
+        return width / (measurer.measure(word, style.copy(fontSize = with(density) { 100f.toSp() }), maxLines = 1).size.width / 100f).coerceAtLeast(0.1f)
     }
 
     companion object {

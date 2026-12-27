@@ -8,6 +8,7 @@
         <item quantity="one">%d series</item>
         <item quantity="other">%d series</item>
     </plurals>
+    <string name="dash_timeseries_all_values">All values</string>
     <string name="dash_timeseries_name">Name</string>
     <string name="dash_timeseries_sort">Sort</string>
     <string name="dash_timeseries_isolate">Show only this one</string>

@@ -15,6 +15,8 @@ import io.github.yogevm15.grafana.dashboard.model.Option
 import io.github.yogevm15.grafana.dashboard.model.text
 import io.github.yogevm15.grafana.dashboard.net.GrafanaRest
 import io.github.yogevm15.grafana.dashboard.query.DataSourceInfo
+import io.github.yogevm15.grafana.data.UnauthorizedException
+import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -260,7 +262,7 @@ internal class VariableQueries(private val rest: GrafanaRest) {
         val all = params + listOf("from" to "${moment.window.from / 1000}", "until" to "${moment.window.to / 1000}")
         val body = JSONObject()
         all.forEach { (key, value) -> if (key == "expr") body.put(key, (body.optJSONArray(key) ?: JSONArray()).put(value)) else body.put(key, value) }
-        val answer = rest.session.fetch(rest.session.request("api/datasources/uid/${percentEncode(ds.uid)}/resources/$path").post(body.toBody()).build())
+        val answer = fetch(rest.session.request("api/datasources/uid/${percentEncode(ds.uid)}/resources/$path").post(body.toBody()).build())
         if (answer.ok) return answer.body
         return send("api/datasources/proxy/uid/${percentEncode(ds.uid)}/$path", all).orThrow().body
     }
@@ -361,7 +363,15 @@ internal class VariableQueries(private val rest: GrafanaRest) {
 
     private suspend fun send(path: String, params: List<Pair<String, String>>): HttpResult {
         val query = params.joinToString("&") { (key, value) -> "${percentEncode(key)}=${percentEncode(value)}" }
-        return rest.session.fetch(rest.session.request(if (query.isEmpty()) path else "$path?$query").header("Accept", "application/json").get().build())
+        return fetch(rest.session.request(if (query.isEmpty()) path else "$path?$query").header("Accept", "application/json").get().build())
+    }
+
+    /** Grafana passes on what a data source answers. When that is "unauthorized", only the server knows whether the user's own session is over. */
+    private suspend fun fetch(request: Request): HttpResult = try {
+        rest.session.fetch(request)
+    } catch (_: UnauthorizedException) {
+        rest.text("api/user")
+        HttpResult(401, "Authentication to data source failed")
     }
 
     private fun HttpResult.orThrow(): HttpResult = if (ok) this else throw HttpStatusException(

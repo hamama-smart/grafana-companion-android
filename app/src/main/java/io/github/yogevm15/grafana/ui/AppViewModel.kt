@@ -667,15 +667,16 @@ class AppViewModel(
         val path = urls.resolve(pathOrUrl)?.let { urls.pathOf(it.toString()) } ?: return
         if (path.substringBefore('?').trimEnd('/').let { it == "logout" || it == "login" }) return
         val uid = GrafanaUrls.dashboardUidOfPath(path)
-        // Only Grafana's own page can switch to another organization.
-        val otherOrg = queryParameter(path, "orgId")?.toLongOrNull()?.let { it != _state.value.user?.orgId } == true
-        val isWeb = asWebPage || otherOrg || !GrafanaUrls.isNativeDashboard(path)
+        val isWeb = asWebPage || isInOtherOrg(path) || !GrafanaUrls.isNativeDashboard(path)
         _backStack.update { it.openPage(path, title ?: uid?.let(::titleOf), isWeb) }
         if (uid != null) {
             recordRecent(uid, title)
             findUnknown(uid)
         }
     }
+
+    /** Only Grafana's own page can switch to another organization. */
+    private fun isInOtherOrg(path: String) = queryParameter(path, "orgId")?.toLongOrNull()?.let { it != _state.value.user?.orgId } == true
 
     /**
      * A link on the dashboard of [page]. Another view of the same dashboard opens in place, and other pages of the
@@ -691,7 +692,7 @@ class AppViewModel(
             else -> link
         }
         val path = urls.resolve(target)?.let { urls.pathOf(it.toString()) } ?: return false
-        if (dashboard != null && GrafanaUrls.dashboardUidOfPath(path) == dashboard.uid && GrafanaUrls.isNativeDashboard(path)) {
+        if (dashboard != null && GrafanaUrls.dashboardUidOfPath(path) == dashboard.uid && GrafanaUrls.isNativeDashboard(path) && !isInOtherOrg(path)) {
             dashboard.go(path)
         } else {
             openPage(path)
@@ -706,8 +707,11 @@ class AppViewModel(
     fun takesOver(page: Long, url: String): Boolean {
         val urls = _state.value.urls ?: return false
         val path = urls.pathOf(urls.shareUrl(url))?.takeIf(GrafanaUrls::isNativeDashboard) ?: return false
-        val from = _backStack.value.pages[page]?.path ?: return false
-        if (GrafanaUrls.dashboardUidOfPath(from) != null || from.startsWith("dashboard/")) return false
+        val stack = _backStack.value
+        val from = stack.pages[page]?.path ?: return false
+        // Also when it only comes back to it, from Explore for example.
+        val start = stack.entries.firstNotNullOfOrNull { entry -> (entry as? Destination.Page)?.takeIf { it.id == page }?.path }
+        if (listOfNotNull(from, start).any { GrafanaUrls.dashboardUidOfPath(it) != null || it.startsWith("dashboard/") }) return false
         // A short link is no page to go back to.
         if (from.startsWith("goto/")) _backStack.update { it.removePage(page) }
         openPage(path)

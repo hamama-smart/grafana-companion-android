@@ -57,6 +57,8 @@ class AppViewModelTest {
         variableDelayMs = 0
     }
 
+    private var connections = 0
+
     @Before
     fun setUp() {
         server.start()
@@ -70,7 +72,7 @@ class AppViewModelTest {
 
     private fun create(saved: SavedStateHandle = SavedStateHandle()): AppViewModel {
         val client = OkHttpClient.Builder().readTimeout(3, TimeUnit.SECONDS).build()
-        return AppViewModel(application, saved, GrafanaApiClient(SessionHttp(cookies, client)), { dashboards }).also { vm ->
+        return AppViewModel(application, saved, GrafanaApiClient(SessionHttp(cookies, client)), { connections++; dashboards }).also { vm ->
             scope.launch { vm.notices.collect { notices += it } }
             scope.launch { vm.browse.collect {} }
         }
@@ -309,6 +311,26 @@ class AppViewModelTest {
         assertNull("only Grafana can do that", vm.dashboard(vm.currentPage))
         vm.openPage("d/a?orgId=7")
         assertNull("another organization", vm.dashboard(vm.currentPage))
+        assertTrue(vm.openLinkFrom(page, "/d/a?orgId=7&var-host=z"))
+        assertEquals("d/a?orgId=7&var-host=z", vm.currentPath)
+        assertNull("the same uid there is another dashboard", vm.dashboard(vm.currentPage))
+    }
+
+    @Test
+    fun `another organization has its own dashboards and data sources`() {
+        val vm = signedIn()
+        vm.openPage("d/a")
+        val first = vm.dashboard(vm.currentPage)
+        vm.openPage("d/b")
+        vm.dashboard(vm.currentPage)
+        assertEquals(1, connections)
+        // Switched on Grafana's own page.
+        grafana.orgId = 2
+        vm.refresh()
+        waitFor("organization") { vm.state.value.user?.orgId == 2L }
+        vm.back()
+        assertNotSame(first, vm.dashboard(vm.currentPage))
+        assertEquals(2, connections)
     }
 
     @Test
@@ -332,6 +354,9 @@ class AppViewModelTest {
         assertFalse("still being made", vm.takesOver(vm.currentPage, "${base}d/n/new"))
         vm.openPage("d/a", asWebPage = true)
         assertFalse(vm.takesOver(vm.currentPage, "${base}d/b"))
+        vm.onPageMoved(vm.currentPage, "${base}explore?left=x", "Explore")
+        assertFalse("back from Explore", vm.takesOver(vm.currentPage, "${base}d/a?editPanel=0&kiosk=true"))
+        assertFalse("back from Explore", vm.takesOver(vm.currentPage, "${base}d/a"))
     }
 
     @Test

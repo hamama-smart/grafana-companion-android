@@ -426,6 +426,14 @@ class VariablesTest {
     }
 
     @Test
+    fun `a data source that refuses doesn't end the session`() = runBlocking {
+        answer = { if ("/resources/" in it) throw UnauthorizedException() else 200 to "{}" }
+        val vars = variables(query("a", "label_values(a)"))
+        vars.load()
+        assertEquals("Authentication to data source failed", vars["a"].problem)
+    }
+
+    @Test
     fun `picks are tidied up`() = runBlocking {
         val vars = variables(custom("m", "a,Bee : b,c", multi = true, all = true), custom("s", "a,b"), interval("i", auto = true))
         vars.load()

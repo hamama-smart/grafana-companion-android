@@ -42,6 +42,9 @@ internal fun fullAddress(src: String, rest: GrafanaRest?): String? = when {
     else -> rest?.session?.baseUrl?.let { base -> base.resolve(if (src.startsWith(base.encodedPath)) src else "./" + src.trimStart('/', '.'))?.toString() }
 }
 
+/** Some may be only for the user who signs out. */
+internal fun forgetPictures() = pictures.evictAll()
+
 internal fun cachedPicture(address: String): ImageBitmap? = pictures.get(address)?.asImageBitmap()
 
 /** Null when it can't be loaded, or is of a kind Android can't draw. */

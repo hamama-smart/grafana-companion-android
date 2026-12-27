@@ -177,7 +177,10 @@ fun ChartWithLegend(
             height < 120.dp -> chart(Modifier)
             else -> Column {
                 chart(Modifier.weight(1f).fillMaxWidth())
-                val share = if (isExpanded) height * 0.4f else if (options.isTable) height * 0.42f else 60.dp
+                // Two lines of names on a card, whatever the size of the text.
+                val share = if (isExpanded) height * 0.4f else if (options.isTable) height * 0.42f else minOf(
+                    60.dp * LocalDensity.current.fontScale, height * 0.4f,
+                )
                 ChartLegend(items, options, onIsolate, onToggle, Modifier.fillMaxWidth().padding(top = 6.dp), share.coerceAtLeast(30.dp), isExpanded)
             }
         }
@@ -266,9 +269,10 @@ private fun LegendFlow(
         Column {
             rows.forEachIndexed { i, row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    row.forEach { Entry(items[it], onIsolate, onToggle, Modifier.weight(1f, fill = false)) }
+                    // Only one that has the line for itself may be too wide.
+                    row.forEach { Entry(items[it], onIsolate, onToggle, if (row.first == row.last) Modifier.weight(1f, fill = false) else Modifier) }
                     val rest = items.size - row.last() - 1
-                    if (i == rows.lastIndex && rest > 0) More(rest, onMore)
+                    if (i == rows.lastIndex && rest > 0) MoreButton(pluralStringResource(R.plurals.dash_timeseries_more, rest, rest), onMore)
                 }
             }
         }
@@ -293,14 +297,14 @@ internal fun fitIntoLines(count: Int, maxLines: Int, width: Float, gap: Float, m
 }
 
 @Composable
-private fun More(count: Int, onMore: () -> Unit, modifier: Modifier = Modifier) {
+private fun MoreButton(text: String, onMore: () -> Unit, modifier: Modifier = Modifier) {
     Box(
         modifier.clip(MaterialTheme.shapes.small).clickable(onClick = onMore).padding(horizontal = 6.dp, vertical = 4.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
         Text(
-            pluralStringResource(R.plurals.dash_timeseries_more, count, count), style = MaterialTheme.typography.labelMedium.tabular,
-            color = MaterialTheme.colorScheme.primary, maxLines = 1,
+            text, style = MaterialTheme.typography.labelMedium.tabular, color = MaterialTheme.colorScheme.primary, maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -328,7 +332,13 @@ private fun LegendTable(
         val name = (available - widths.take(columns).fold(0.dp) { a, b -> a + b }).coerceAtLeast(nameMin)
         val content = @Composable { count: Int ->
             Row(Modifier.heightIn(min = if (scales) 40.dp else 24.dp * fontScale), verticalAlignment = Alignment.CenterVertically) {
-                if (count < rows.size && !scales) More(rows.size - count, onMore, Modifier.width(name)) else HeaderCell(
+                // Says that there's more, below or to the side.
+                val rest = rows.size - count
+                if (!scales && rest > 0) MoreButton(pluralStringResource(R.plurals.dash_timeseries_more, rest, rest), onMore, Modifier.width(name))
+                else if (!scales && columns < widths.size) MoreButton(
+                    stringResource(R.string.dash_timeseries_all_values), onMore, Modifier.width(name),
+                )
+                else HeaderCell(
                     stringResource(R.string.dash_timeseries_name), if (scales && sortBy == NAME) isDescending else null, Modifier.width(name),
                     TextAlign.Start, scales,
                 ) {
