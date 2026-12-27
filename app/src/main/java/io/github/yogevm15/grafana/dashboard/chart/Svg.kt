@@ -185,8 +185,11 @@ private class Node(val name: String, val attributes: Map<String, String>, val de
     }
 }
 
+/** For files of other sites. A few entities made of each other can stand for more text than fits into memory, so Android mustn't fill them in. */
+internal fun foreignXml(): XmlPullParser = Xml.newPullParser().apply { setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false) }
+
 private fun readTree(text: String): Node? {
-    val xml = Xml.newPullParser()
+    val xml = foreignXml()
     // Files made with drawing programs have entities of their own. They're left alone instead of being an error.
     runCatching { xml.setFeature("http://xmlpull.org/v1/doc/features.html#relaxed", true) }
     xml.setInput(StringReader(text.trimStart('\uFEFF', ' ', '\n', '\r', '\t')))
@@ -459,7 +462,8 @@ private class SvgReader(private val root: Node) {
 
 private val LINK = Regex("url\\(\\s*['\"]?#([^'\")]+)['\"]?\\s*\\)")
 private val COMMENT = Regex("/\\*.*?\\*/", RegexOption.DOT_MATCHES_ALL)
-private val RULE = Regex("([^{}]+)\\{([^{}]*)\\}")
+/** What comes before a rule starts where the last one ended: without that, a long text without rules takes forever. */
+private val RULE = Regex("(?<![^{}])([^{}]+)\\{([^{}]*)\\}")
 private val NUMBER = Regex("[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?")
 private val LENGTH = Regex("^\\s*([-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)\\s*(px|pt|pc|mm|cm|in|em|rem|%)?\\s*$")
 private val TRANSFORM = Regex("(matrix|translate|scale|rotate|skewX|skewY)\\s*\\(([^)]*)\\)")

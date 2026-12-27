@@ -1,6 +1,5 @@
 package io.github.yogevm15.grafana.dashboard.panels.content
 
-import android.util.Xml
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
@@ -22,6 +21,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.alerts.data.epoch
+import io.github.yogevm15.grafana.dashboard.chart.foreignXml
 import io.github.yogevm15.grafana.dashboard.model.text
 import io.github.yogevm15.grafana.dashboard.net.GrafanaRest
 import io.github.yogevm15.grafana.dashboard.panels.PanelProps
@@ -51,7 +51,7 @@ internal class FeedException : Exception()
 /** Reads RSS and Atom. */
 internal fun parseFeed(bytes: ByteArray): List<NewsItem> {
     val out = mutableListOf<NewsItem>()
-    val xml = Xml.newPullParser()
+    val xml = foreignXml()
     xml.setInput(bytes.inputStream(), null)
     var values: MutableMap<String, String>? = null
     var name = ""
