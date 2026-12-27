@@ -22,7 +22,7 @@ class Field(
 
     /** The values as numbers, with NaN where there's none. Booleans are 0 and 1. */
     val numbers: DoubleArray by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        DoubleArray(values.size) { i ->
+        if (values is NumberColumn) values.withNaN() else DoubleArray(values.size) { i ->
             when (val v = values[i]) {
                 is Number -> v.toDouble()
                 is Boolean -> if (v) 1.0 else 0.0
@@ -32,7 +32,9 @@ class Field(
     }
 
     /** The values of a TIME field; 0 where there's none. */
-    val times: LongArray by lazy(LazyThreadSafetyMode.PUBLICATION) { LongArray(values.size) { (values[it] as? Number)?.toLong() ?: 0L } }
+    val times: LongArray by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        if (values is TimeColumn) values.withZeros() else LongArray(values.size) { (values[it] as? Number)?.toLong() ?: 0L }
+    }
 
     fun copy(
         name: String = this.name, type: FieldType = this.type, values: List<Any?> = this.values,
@@ -69,6 +71,8 @@ class FrameMeta(
     /** The kind of data source it came from. */
     val dataSourceType: String? = null,
     val custom: JSONObject = JSONObject(),
+    /** Such as "annotations" when it isn't data to draw as series. */
+    val topic: String? = null,
 )
 
 class QueryNotice(/** info, warning or error. */ val severity: String, val text: String, val link: String? = null)
