@@ -225,6 +225,9 @@ class LiveDashboard(
         }
         .distinctUntilChanged()
 
+    /** Lets go of the data of all panels that nobody looks at. It's loaded again when someone does. */
+    fun release() = panels.values.forEach(LivePanel::release)
+
     /** Ends everything that runs. The last state stays, for the screen on its way out. */
     fun close() = scope.cancel()
 
@@ -633,6 +636,7 @@ class LiveDashboard(
 
         /** The data on show and the one before it, so that going back is instant. */
         private val kept = ArrayDeque<Loaded>()
+        private var isUsed = false
 
         private val job = scope.launch {
             combine(whileUsed(state.subscriptionCount.map { it > 0 }) { if (state.value.isLoading) PASSING_MS else GRACE_MS }, env, width, attempt) { isUsed, env, _, _ -> if (isUsed) ask(env) else null }
@@ -673,8 +677,12 @@ class LiveDashboard(
         }
 
         private suspend fun answer(ask: Ask?) {
+            isUsed = ask != null
             when {
-                ask == null -> setLoading(false)
+                ask == null -> {
+                    kept.retainAll { it === shown }
+                    setLoading(false)
+                }
                 ask.isWaiting -> setLoading(true)
                 else -> (kept.firstOrNull { it.request == ask.request }?.also(::show) ?: load(ask))?.let { follow(it) }
             }
@@ -794,6 +802,13 @@ class LiveDashboard(
 
         private fun loadingDone() {
             if (loadingPanels.remove(id)) updateLoading()
+        }
+
+        fun release() {
+            if (isUsed || state.subscriptionCount.value > 0) return
+            shown = null
+            kept.clear()
+            state.update { PanelState(alertState = it.alertState) }
         }
 
         fun setAlert() = state.update { it.copy(alertState = alertOf(id)) }
