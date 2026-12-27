@@ -151,10 +151,12 @@ class LiveAlertsTest {
         val live = alerts()
         watch(live)
         loaded(live)
-        server.fail("api/prometheus/grafana/api/v1/rules", 500, "database is locked")
+        val seen = java.util.concurrent.CountDownLatch(1)
+        server.answers["api/prometheus/grafana/api/v1/rules"] = { seen.await(); 500 to """{"message":"database is locked"}""" }
         server.fail("api/prometheus/prom/api/v1/rules", 502, "")
         live.refresh()
         until("refreshing") { live.state.value.isRefreshing }
+        seen.countDown()
         until("failed") { live.state.value.problem != null && !live.state.value.isLoading }
         assertEquals(AlertsProblem.Failed("database is locked"), live.state.value.problem)
         assertFalse(live.state.value.isRefreshing)
