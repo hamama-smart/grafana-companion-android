@@ -48,9 +48,12 @@ class RuleActionsTest {
         }
     }
 
-    private fun sheet(alerts: FakeRuleAlerts, instance: RuleInstance? = null, existing: Silence? = null, onDone: ((SilenceDone) -> Unit)? = null) = rule.setContent {
-        CompositionLocalProvider(LocalAlertClock provides { now }) {
-            Themed(Look.LIGHT) { SilenceSheet(alerts, alerts.state.value.rules!!.first(), instance, existing, { went += "closed" }, onDone) }
+    private fun sheet(alerts: FakeRuleAlerts, instance: RuleInstance? = null, existing: Silence? = null, onDone: ((SilenceDone) -> Unit)? = null) {
+        val first = alerts.state.value.rules!!.first()
+        rule.setContent {
+            CompositionLocalProvider(LocalAlertClock provides { now }) {
+                Themed(Look.LIGHT) { SilenceSheet(alerts, first, instance, existing, { went += "closed" }, onDone) }
+            }
         }
     }
 

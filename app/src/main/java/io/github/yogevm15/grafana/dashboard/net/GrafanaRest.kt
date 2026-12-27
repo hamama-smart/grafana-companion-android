@@ -50,6 +50,9 @@ class GrafanaRest(val session: GrafanaSession) {
             parse(body)
         } catch (_: JSONException) {
             throw GrafanaApiException("Unexpected answer from Grafana")
+        } catch (_: StackOverflowError) {
+            // Nested without end, which Android's parser follows as far as it can.
+            throw GrafanaApiException("Unexpected answer from Grafana")
         }
     }
 }
