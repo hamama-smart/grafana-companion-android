@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Why the values of a dashboard variable could not be loaded -->
+    <string name="dash_vars_offline">Can\'t reach Grafana to load the values</string>
+    <string name="dash_vars_not_allowed">You\'re not allowed to load the values</string>
+    <string name="dash_vars_source_missing">The data source %1$s doesn\'t exist</string>
+    <string name="dash_vars_no_source">There\'s no data source for the values</string>
+    <string name="dash_vars_not_supported">Values from %1$s can only be loaded in Grafana\'s web page</string>
+</resources>
