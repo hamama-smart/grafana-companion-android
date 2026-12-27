@@ -3,6 +3,7 @@ package io.github.yogevm15.grafana.dashboard.frame
 import io.github.yogevm15.grafana.assistant.engine.arr
 import io.github.yogevm15.grafana.assistant.engine.obj
 import io.github.yogevm15.grafana.assistant.engine.objects
+import io.github.yogevm15.grafana.dashboard.field.CLASSIC_NAMES
 import io.github.yogevm15.grafana.dashboard.model.MappingResult
 import io.github.yogevm15.grafana.dashboard.model.ValueMapping
 import io.github.yogevm15.grafana.dashboard.model.parseFieldConfig
@@ -179,10 +180,10 @@ private fun field(schema: JSONObject, values: List<Any?>, rows: Int, entities: J
 }
 
 private fun enumColors(enum: JSONObject?, texts: JSONArray?): List<ValueMapping> {
-    val colors = enum?.arr("color") ?: return emptyList()
+    val colors = enum?.arr("color")
     val results = (0 until (texts?.length() ?: 0)).mapNotNull { i ->
         val text = texts!!.opt(i).orNull()?.toString() ?: return@mapNotNull null
-        val color = colors.opt(i).orNull()?.toString()?.ifEmpty { null } ?: return@mapNotNull null
+        val color = colors?.opt(i).orNull()?.toString()?.ifEmpty { null } ?: CLASSIC_NAMES[i % CLASSIC_NAMES.size]
         text to MappingResult(text, color, index = i)
     }
     return if (results.isEmpty()) emptyList() else listOf(ValueMapping.Values(results.toMap()))

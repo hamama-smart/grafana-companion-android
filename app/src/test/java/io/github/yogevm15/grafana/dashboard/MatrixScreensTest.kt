@@ -1,5 +1,8 @@
 package io.github.yogevm15.grafana.dashboard
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -9,6 +12,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
@@ -25,6 +32,7 @@ import io.github.yogevm15.grafana.dashboard.panels.PANEL_TYPES
 import io.github.yogevm15.grafana.dashboard.panels.PanelHost
 import io.github.yogevm15.grafana.dashboard.query.Annotation
 import io.github.yogevm15.grafana.dashboard.state.ChartCursor
+import java.io.File
 import java.util.Random
 import kotlin.math.cos
 import kotlin.math.exp
@@ -255,7 +263,17 @@ class MatrixScreensTest {
         rule.save(name)
         rule.onRoot().performTouchInput { val at = Offset(x * density, y * density); down(at); up() }
         rule.waitForIdle()
-        rule.save(name)
+        saveWithPopups(name)
+    }
+
+    /** The windows of tooltips as well. */
+    private fun saveWithPopups(name: String) {
+        val bitmap = rule.onAllNodes(isRoot())[0].captureToImage().asAndroidBitmap().copy(Bitmap.Config.ARGB_8888, true)
+        val popups = rule.onAllNodes(isPopup())
+        popups.fetchSemanticsNodes().forEachIndexed { i, node ->
+            Canvas(bitmap).drawBitmap(popups[i].captureToImage().asAndroidBitmap(), node.positionOnScreen.x, node.positionOnScreen.y, Paint())
+        }
+        File("build/dashboard-screens/$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     @Test
@@ -264,7 +282,7 @@ class MatrixScreensTest {
         touch("matrix-touch-timeline", sensorPanel, listOf(sensors), 230f, 60f, cursor, annotations = listOf(Annotation(NOW - 5 * HOUR, NOW - 4 * HOUR, "Deploy", "", emptyList(), "purple", "x")))
         assertNotNull(cursor.time)
         assertEquals("panel-1", cursor.source)
-        rule.onRoot().performTouchInput { val at = Offset(230f * density, 60f * density); down(at); up() }
+        rule.onAllNodes(isRoot())[0].performTouchInput { val at = Offset(230f * density, 60f * density); down(at); up() }
         rule.waitForIdle()
         assertNull("A second tap puts it away", cursor.time)
     }

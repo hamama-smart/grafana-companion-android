@@ -174,6 +174,7 @@ internal fun eventsOf(frame: Frame, mappings: JSONObject?, color: String?, sourc
     val tags = part("tags")
     val state = part("newState")
     val panel = part("panelId")
+    val own = byName["color"]?.takeIf { it.type == FieldType.STRING }
     return (0 until frame.rows).mapNotNull { row ->
         val at = (time(row) as? Number)?.toLong() ?: return@mapNotNull null
         Annotation(
@@ -183,7 +184,7 @@ internal fun eventsOf(frame: Frame, mappings: JSONObject?, color: String?, sourc
                 null -> emptyList()
                 else -> t.toString().split(',').map { it.trim() }.filter { it.isNotEmpty() }
             },
-            color, source, state(row)?.toString(), (panel(row) as? Number)?.toInt()?.takeIf { it > 0 },
+            own?.values?.getOrNull(row)?.toString()?.ifEmpty { null } ?: color, source, state(row)?.toString(), (panel(row) as? Number)?.toInt()?.takeIf { it > 0 },
         )
     }
 }

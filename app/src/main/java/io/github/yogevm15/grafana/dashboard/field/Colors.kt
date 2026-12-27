@@ -85,18 +85,20 @@ private fun hsl(hue: Float, saturation: Float, lightness: Float, alpha: Float = 
 /** The color of the series at [index] in Grafana's own order. */
 fun classicColor(index: Int, isDark: Boolean = true): Color = (if (isDark) CLASSIC_DARK else CLASSIC_LIGHT).let { it[Math.floorMod(index, it.size)] }
 
+/** What dashboards call the colors that series get one after another. */
+internal val CLASSIC_NAMES: List<String> = listOf(
+    "green", "semi-dark-yellow", "blue", "orange", "red", "purple", "dark-green", "dark-yellow", "dark-blue", "dark-orange", "dark-red",
+    "dark-purple", "super-light-green", "super-light-yellow", "super-light-blue", "super-light-orange", "super-light-red", "super-light-purple",
+) + (
+    "447EBC C15C17 890F02 0A437C 6D1F62 584477 B7DBAB F4D598 70DBED F9BA8F F29191 82B5D8 E5A8E2 AEA2E0 629E51 E5AC0E 64B0C8 E0752D BF1B00 " +
+        "0A50A1 962D82 614D93 9AC48A F2C96D 65C5DB F9934E EA6460 5195CE D683CE 806EB7 3F6833 967302 2F575E 99440A 58140C 052B51 511749 " +
+        "3F2B5B E0F9D7 FCEACA CFFAFF F9E2D2 FCE2DE BADFF4 F9D9F9 DEDAF7"
+    ).split(' ').map { "#$it" }
+
 private val CLASSIC_DARK = classic(true)
 private val CLASSIC_LIGHT = classic(false)
 
-private fun classic(isDark: Boolean): List<Color> =
-    listOf(
-        "green", "semi-dark-yellow", "blue", "orange", "red", "purple", "dark-green", "dark-yellow", "dark-blue", "dark-orange", "dark-red",
-        "dark-purple", "super-light-green", "super-light-yellow", "super-light-blue", "super-light-orange", "super-light-red", "super-light-purple",
-    ).map { namedColor(it, isDark) } + colors(
-        "447EBC C15C17 890F02 0A437C 6D1F62 584477 B7DBAB F4D598 70DBED F9BA8F F29191 82B5D8 E5A8E2 AEA2E0 629E51 E5AC0E 64B0C8 E0752D BF1B00 " +
-            "0A50A1 962D82 614D93 9AC48A F2C96D 65C5DB F9934E EA6460 5195CE D683CE 806EB7 3F6833 967302 2F575E 99440A 58140C 052B51 511749 " +
-            "3F2B5B E0F9D7 FCEACA CFFAFF F9E2D2 FCE2DE BADFF4 F9D9F9 DEDAF7",
-    )
+private fun classic(isDark: Boolean): List<Color> = CLASSIC_NAMES.map { namedColor(it, isDark) }
 
 private fun colors(hex: String): List<Color> = hex.split(' ').map { Color(0xFF000000 or it.toLong(16)) }
 
