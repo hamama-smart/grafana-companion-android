@@ -147,7 +147,7 @@ class ParseTest {
         assertTrue(p.queries.single().isHidden)
         assertEquals("""{"expr":"up"}""", p.queries.single().model.toString())
         assertEquals(prom, p.dataSource)
-        assertEquals("QueryOptions(maxDataPoints=100, minInterval=10s, timeFrom=1h, timeShift=null, hideTimeOverride=true)", p.queryOptions.toString())
+        assertEquals("QueryOptions(maxDataPoints=100, minInterval=10s, timeFrom=1h, timeShift=null, timeCompare=null, hideTimeOverride=true)", p.queryOptions.toString())
     }
 
     /** A panel of a dashboard in the new format, written as v2 (2), v2beta1 (1) or v2alpha1 (0) do. */

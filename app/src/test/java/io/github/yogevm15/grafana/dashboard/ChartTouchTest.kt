@@ -46,6 +46,7 @@ import io.github.yogevm15.grafana.dashboard.model.Panel
 import io.github.yogevm15.grafana.dashboard.panels.PANEL_TYPES
 import io.github.yogevm15.grafana.dashboard.panels.PanelHost
 import io.github.yogevm15.grafana.dashboard.query.Annotation
+import io.github.yogevm15.grafana.dashboard.query.Exemplar
 import io.github.yogevm15.grafana.dashboard.query.TimeWindow
 import io.github.yogevm15.grafana.dashboard.state.ChartCursor
 import java.io.File
@@ -178,6 +179,38 @@ class ChartTouchTest {
         rule.onNodeWithTag("chart0").performTouchInput { down(Offset(width * 0.42f, height - 56.dp.toPx())); up() }
         save("touch-annotation")
         rule.onNodeWithText("Deployment").assertExists()
+    }
+
+    @Test fun `an exemplar tells about its request`() {
+        val exemplars = List(200) { i ->
+            val at = NOW - 6 * HOUR + i % 25 * 15 * 60_000L
+            Annotation(at, at, null, "", emptyList(), null, "", exemplar = Exemplar(i / 25 * 1.7e9, listOf("traceID" to "4bf92f3577b34da6a3ce929d0e0e473$i", "node" to "node-1"), listOf(ResolvedLink("Tempo", "/explore?trace=$i"))))
+        }
+        rule.setContent { Themed(Look.DARK) { Column { Box(Modifier.height(260.dp).padding(12.dp).testTag("chart0")) { PANEL_TYPES.getValue("timeseries").view(props(memory.first, memory.second, true, exemplars = exemplars, host = host), Modifier.fillMaxSize()) } } } }
+        save("touch-exemplars")
+        // They are everywhere, so any tap finds one.
+        rule.onNodeWithTag("chart0").performTouchInput { down(Offset(width * 0.55f, height * 0.4f)); up() }
+        save("touch-exemplar")
+        rule.onNodeWithText("Tempo").performClick()
+        assertEquals("Tempo", opened.single().single().title)
+    }
+
+    @Test fun `annotations open on state timelines and heatmaps too`() {
+        val annotations = listOf(Annotation(NOW - 3 * HOUR, NOW - 3 * HOUR, "Deployment", "Version 2", emptyList(), "blue", "Deploys"))
+        val states = panel("state-timeline") to listOf(Frame(fields = listOf(times(6), texts("api", "up", "up", "down", "up", "up", "down"))))
+        val buckets = panel("heatmap") to listOf(Frame(fields = listOf(times(20)) + listOf(1, 2, 5).map { b -> Field("$b", FieldType.NUMBER, List(20) { (it * b % 7).toDouble() }) }))
+        var now by mutableStateOf(states)
+        rule.setContent { Themed(Look.LIGHT) { Column { Box(Modifier.height(240.dp).testTag("chart0")) { PANEL_TYPES.getValue(now.first.type).view(props(now.first, now.second, annotations = annotations, host = host), Modifier.fillMaxSize()) } } } }
+        for (one in listOf(states, buckets)) {
+            now = one
+            save("touch-${one.first.type}")
+            for (x in 48..60 step 3) if (runCatching { rule.onNodeWithText("Deployment").assertExists() }.isFailure) {
+                rule.onNodeWithTag("chart0").performTouchInput { down(Offset(width * x / 100f, height - 48.dp.toPx())); up() }
+                rule.waitForIdle()
+            }
+            save("touch-${one.first.type}-mark")
+            rule.onNodeWithText("Deployment").assertExists()
+        }
     }
 
     @Test fun `the legend isolates a series and opens as a whole`() {

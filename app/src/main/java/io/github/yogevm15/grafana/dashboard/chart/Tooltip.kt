@@ -48,6 +48,7 @@ import io.github.yogevm15.grafana.dashboard.field.contrast
 
 class TooltipRow(
     val name: String, val value: String, val color: Color = Color.Unspecified, /** The one under the finger. */ val isEmphasized: Boolean = false,
+    val isDashed: Boolean = false,
 )
 
 /** Digits of the same width, so numbers below each other line up and don't jump when they change. */
@@ -76,10 +77,10 @@ fun ChartTooltip(
             )
             rows.forEach { row ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    if (row.color != Color.Unspecified) Swatch(row.color, Modifier.padding(end = 8.dp))
+                    if (row.color != Color.Unspecified) Swatch(row.color, Modifier.padding(end = 8.dp), isDashed = row.isDashed)
                     Text(
                         row.name, Modifier.weight(1f).padding(end = 16.dp), style = text.copy(textDirection = TextDirection.Content),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
                         color = if (row.isEmphasized) scheme.onSurface else scheme.onSurfaceVariant,
                         fontWeight = if (row.isEmphasized) FontWeight.SemiBold else FontWeight.Normal,
                     )
@@ -102,7 +103,10 @@ fun ChartTooltip(
 
 /** The short bar in the color of a series that stands before its name. */
 @Composable
-internal fun Swatch(color: Color, modifier: Modifier = Modifier, isHollow: Boolean = false) {
+internal fun Swatch(color: Color, modifier: Modifier = Modifier, isHollow: Boolean = false, isDashed: Boolean = false) {
+    if (isDashed && !isHollow) return Column(modifier.height(12.dp), Arrangement.SpaceBetween) {
+        repeat(2) { Box(Modifier.width(4.dp).height(5.dp).background(color, CircleShape)) }
+    }
     val scheme = MaterialTheme.colorScheme
     // A dark blue on a dark card still has to be found.
     val isFaint = color.alpha < 0.3f || contrast(color, scheme.surfaceContainerLow) < 1.5

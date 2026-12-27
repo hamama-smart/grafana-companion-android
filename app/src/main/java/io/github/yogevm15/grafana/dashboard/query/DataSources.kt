@@ -14,7 +14,11 @@ class DataSourceInfo(
 )
 
 /** The data sources of the server, from `api/frontend/settings`. */
-class DataSources(val all: List<DataSourceInfo>) {
+class DataSources(
+    val all: List<DataSourceInfo>,
+    /** What channels of Grafana Live start with on servers since 12.4; null when it's the organization's id. */
+    val liveNamespace: String? = null,
+) {
     val default: DataSourceInfo? get() = all.firstOrNull { it.isDefault }
 
     /** The data source a panel names by UID, name, type or variable; null when there's none. */
@@ -52,6 +56,7 @@ class DataSources(val all: List<DataSourceInfo>) {
                         settings = d.obj("jsonData") ?: JSONObject(),
                     )
                 }.toList(),
+                settings.text("namespace")?.takeIf { settings.optBoolean("liveNamespaced") },
             )
         }
     }

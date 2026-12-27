@@ -285,10 +285,10 @@ class DashboardScreenTest {
     @Test fun `other panels open on Grafana's page`() {
         val pages = ArrayList<String?>()
         show(actions = DashboardActions(onOpenWebPage = { pages += it?.panel?.type }))
-        val map = FakeDashboard.rows.rows[1].let { (it.content as Placed.Grid).panels }.first { it.panel.type == "geomap" }
+        val map = FakeDashboard.rows.rows[1].let { (it.content as Placed.Grid).panels }.first { it.panel.type == "acme-floor-plan-panel" }
         list().performScrollToKey("panels:${map.id}")
         rule.onNodeWithText("Open in Grafana").performClick()
-        assertEquals(listOf<String?>("geomap"), pages)
+        assertEquals(listOf<String?>("acme-floor-plan-panel"), pages)
     }
 
     @Test fun `the same data is prepared once`() {

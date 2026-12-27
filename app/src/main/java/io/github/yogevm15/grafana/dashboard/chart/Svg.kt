@@ -53,7 +53,7 @@ class SvgPicture internal constructor(
     val width: Float,
     val height: Float,
     private val box: Rect,
-    private val marks: List<Mark>,
+    private val marks: List<SvgMark>,
 ) {
     internal val weight: Int get() = 1 + marks.size
 
@@ -117,13 +117,13 @@ private fun Ink.color(tint: Color?): Color = when (this) {
 
 private fun Ink.brush(tint: Color?): Brush = if (this is Ink.Shaded) brush else SolidColor(color(tint))
 
-internal sealed interface Mark {
+internal sealed interface SvgMark {
     fun draw(scope: DrawScope, tint: Color?, alpha: Float)
 }
 
 private class ShapeMark(
     val path: Path, val place: Matrix, val fill: Ink?, val stroke: Ink?, val line: Stroke, val clip: Path?,
-) : Mark {
+) : SvgMark {
     override fun draw(scope: DrawScope, tint: Color?, alpha: Float) = scope.withTransform({
         clip?.let { clipPath(it) }
         transform(place)
@@ -135,7 +135,7 @@ private class ShapeMark(
 
 private class TextMark(
     val text: String, val at: Offset, val place: Matrix, val ink: Ink, size: Float, isBold: Boolean, anchor: String?,
-) : Mark {
+) : SvgMark {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
         textSize = size
         typeface = if (isBold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
@@ -229,7 +229,7 @@ private const val NO_COLOR = "\u0000"
 private class SvgReader(private val root: Node) {
     private val ids = HashMap<String, Node>().also { ids -> root.all().forEach { n -> n.attributes["id"]?.let { ids.putIfAbsent(it, n) } } }
     private val rules = root.all().filter { it.name == "style" }.flatMap { cssRules(it.text.toString()) }.toList()
-    private val marks = ArrayList<Mark>()
+    private val marks = ArrayList<SvgMark>()
     /** Counts what is visited, for `use` can multiply it without end. */
     private var steps = 0
 

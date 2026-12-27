@@ -1,6 +1,12 @@
 package io.github.yogevm15.grafana.dashboard
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -10,7 +16,11 @@ import io.github.yogevm15.grafana.dashboard.Metrics.wave
 import io.github.yogevm15.grafana.dashboard.frame.Field
 import io.github.yogevm15.grafana.dashboard.frame.FieldType
 import io.github.yogevm15.grafana.dashboard.frame.Frame
+import io.github.yogevm15.grafana.dashboard.frame.earlier
 import io.github.yogevm15.grafana.dashboard.model.Panel
+import io.github.yogevm15.grafana.dashboard.model.QueryOptions
+import io.github.yogevm15.grafana.dashboard.panels.timeseries.TimeSeriesPanel
+import io.github.yogevm15.grafana.dashboard.query.Annotation
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
@@ -193,6 +203,29 @@ class TimeSeriesScreensTest {
         Triple(panel("timeseries", "{}", "{}", "Infinite"), lines("a" to listOf(1.0, Double.POSITIVE_INFINITY, 1e300, Double.NaN, -1e300, 5.0)), 100.dp),
         Triple(panel("timeseries", "{}", "{}", "All null"), lines("a" to List(50) { null }), 100.dp),
     )
+
+    @Test fun details() {
+        val events = listOf("Deploys" to "blue", "Alerts" to "red", "Work" to "orange").flatMapIndexed { lane, (source, color) ->
+            List(3) { i -> (NOW - (5 - i * 2) * HOUR + lane * 900_000).let { Annotation(it, if (lane == 2) it + HOUR else it, source, "", emptyList(), color, source) } }
+        }
+        val both = lines("requests" to Metrics.walk(1, 100)).map { it.copy(refId = "A") }
+        val panels = listOf(
+            panel("timeseries", """{"legend":{"calcs":["mean"]},"annotations":{"multiLane":true}}""", custom(""""fillOpacity":20,"axisBorderShow":true"""), "Lanes and a day before") to
+                both + both.map { f -> f.copy(fields = listOf(times(100, NOW - 30 * HOUR, NOW - 24 * HOUR), f.fields[1].copy(values = Metrics.walk(2, 100)))).earlier(24 * HOUR) },
+            panel("timeseries", """{"timezone":["utc","America/New_York","Asia/Tokyo"]}""", custom(""""lineStyle":{"fill":"dash","dash":[10,10]}"""), "Three time zones") to lines("a" to Metrics.walk(3, 50)),
+        )
+        rule.setContent {
+            Themed(Look.DARK) {
+                Column(Modifier.padding(8.dp)) {
+                    panels.forEach { (panel, frames) ->
+                        val own = Panel("p", 1, panel.type, panel.title, options = panel.options, fieldConfig = panel.fieldConfig, queryOptions = QueryOptions(timeCompare = "1d"))
+                        Box(Modifier.height(260.dp).padding(12.dp)) { TimeSeriesPanel(props(own, frames, true, annotations = events.takeIf { "Lanes" in panel.title }.orEmpty()), Modifier.fillMaxSize()) }
+                    }
+                }
+            }
+        }
+        rule.save("timeseries-details")
+    }
 
     /** So much that it's prepared in the background. */
     @Test fun many() {

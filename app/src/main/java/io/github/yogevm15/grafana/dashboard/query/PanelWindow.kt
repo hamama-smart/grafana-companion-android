@@ -4,6 +4,7 @@ import io.github.yogevm15.grafana.assistant.engine.parseTime
 import io.github.yogevm15.grafana.dashboard.model.QueryOptions
 import io.github.yogevm15.grafana.dashboard.vars.Interpolator
 import io.github.yogevm15.grafana.dashboard.vars.Moment
+import io.github.yogevm15.grafana.dashboard.vars.intervalMs
 import io.github.yogevm15.grafana.util.TimeRange
 import java.time.Instant
 import java.time.ZoneId
@@ -30,4 +31,13 @@ internal fun panelWindow(options: QueryOptions, range: TimeRange, now: Instant, 
     val start = parseTime("now-$shift", Instant.ofEpochMilli(window.from), zone, roundUp = false) ?: return window
     val end = parseTime("now-$shift", Instant.ofEpochMilli(window.to), zone, roundUp = true) ?: return window
     return TimeWindow(start, end)
+}
+
+/** The [QueryOptions.timeCompare] that means as long as the panel's window is. */
+internal const val PREVIOUS_PERIOD = "__previousPeriod"
+
+/** How much earlier the data to compare with is, in ms; 0 for none. */
+internal fun earlierBy(options: QueryOptions, window: TimeWindow, interpolator: Interpolator): Long {
+    val text = options.timeCompare?.let { interpolator.replace(it).trim() } ?: return 0
+    return if (text == PREVIOUS_PERIOD) window.span else intervalMs(text)?.coerceAtLeast(0) ?: 0
 }

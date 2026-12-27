@@ -70,18 +70,25 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.R
-import io.github.yogevm15.grafana.assistant.engine.obj
 import io.github.yogevm15.grafana.dashboard.chart.ChartPopup
 import io.github.yogevm15.grafana.dashboard.chart.ChartTooltip
 import io.github.yogevm15.grafana.dashboard.chart.ChartTouch
 import io.github.yogevm15.grafana.dashboard.chart.TooltipRow
+import io.github.yogevm15.grafana.dashboard.chart.Diamond
+import io.github.yogevm15.grafana.dashboard.chart.MarkOptions
+import io.github.yogevm15.grafana.dashboard.chart.OpenMarks
 import io.github.yogevm15.grafana.dashboard.chart.ScaleKind
 import io.github.yogevm15.grafana.dashboard.chart.ValueScale
 import io.github.yogevm15.grafana.dashboard.chart.chartTouch
+import io.github.yogevm15.grafana.dashboard.chart.drawDiamonds
+import io.github.yogevm15.grafana.dashboard.chart.drawMarks
+import io.github.yogevm15.grafana.dashboard.chart.drawRegions
+import io.github.yogevm15.grafana.dashboard.chart.lanesOf
+import io.github.yogevm15.grafana.dashboard.chart.marksOf
 import io.github.yogevm15.grafana.dashboard.field.ResolvedLink
 import io.github.yogevm15.grafana.dashboard.model.CursorSync
-import io.github.yogevm15.grafana.dashboard.model.asDouble
 import io.github.yogevm15.grafana.dashboard.panels.PanelProps
+import io.github.yogevm15.grafana.dashboard.query.Annotation
 import kotlin.math.abs
 
 /** What is on the screen: shapes are only right together with the layout they were made for. */
@@ -136,18 +143,25 @@ private fun SizedPlot(
     val from = view?.first ?: (horizontal.from - room.first)
     val to = view?.second ?: (horizontal.to + room.second)
     val annotations = if (horizontal.isTime) props.annotations else emptyList()
-    val layout = remember(chart, horizontal, size, from, to, text, density, annotations.isEmpty()) {
-        layOut(chart, source.candles, horizontal, from, to, size, text, density, annotations.isNotEmpty())
+    val markOptions = remember(props.panel.options) { MarkOptions.of(props.panel.options) }
+    val lanes = if (annotations.isEmpty()) 0 else maxOf(1, lanesOf(annotations, markOptions.hasLanes).size)
+    val layout = remember(chart, horizontal, size, from, to, text, density, lanes) {
+        layOut(chart, source.candles, horizontal, from, to, size, text, density, lanes)
     }
     // While heavy shapes are made, the old ones are moved to where they belong now.
     val drawing = rememberPrepared(isHeavy, chart, layout, props.isDark) {
         Drawing(layout, shapesOf(chart, layout, density, props.isDark), source.candles?.let { candleShapes(it, layout, density) })
     }
-    val marks = remember(annotations, layout, props.isDark) { marksOf(annotations, layout, props.isDark) }
+    val marks = remember(annotations, layout, props.isDark) { marksOf(annotations, layout.from, layout.to, props.isDark, markOptions.hasLanes) }
+    val exemplars = remember(props.exemplars, source, chart, layout) {
+        if (horizontal.isTime) diamondsOf(props.exemplars + source.exemplars, chart, layout) else emptyList()
+    }
     val limits = remember(chart, layout, props.isDark) { limitsOf(chart, layout, props.isDark) }
 
     val shown = remember { arrayOfNulls<ChartLayout>(1) }
-    val motion = remember(chart, horizontal) { Motion.between(shown[0]?.takeIf { view == null && it.size == layout.size }, layout) }
+    val motion = remember(chart, horizontal) {
+        Motion.between(shown[0]?.takeIf { view == null && !props.isStreaming && it.size == layout.size }, layout)
+    }
     SideEffect { shown[0] = if (view == null) layout else null }
     LaunchedEffect(motion) { motion.progress.animateTo(1f, tween(450, easing = FastOutSlowInEasing)) }
     // The lines appear from left to right once, not each time the user scrolls back to them.
@@ -161,7 +175,7 @@ private fun SizedPlot(
 
     val cursor = props.cursor
     var pick by remember { mutableStateOf<Pick?>(null) }
-    var openMarks by remember { mutableStateOf<Pair<Float, List<Mark>>?>(null) }
+    val openMarks = remember { OpenMarks() }
     val currentLayout by rememberUpdatedState(layout)
     val currentChart by rememberUpdatedState(chart)
     // Another chart of the dashboard is being touched.
@@ -195,7 +209,7 @@ private fun SizedPlot(
     val touch = object : ChartTouch {
         fun pickAt(at: Offset) = snap(chart, layout, layout.at(at.x))?.let { Pick(it, at.y) }
         override fun onScrub(at: Offset, isStart: Boolean) {
-            openMarks = null
+            openMarks.close()
             pickAt(at)?.let(::point)
         }
 
@@ -205,14 +219,7 @@ private fun SizedPlot(
         override fun onTap(at: Offset) {
             // The same tap already closed what was open.
             val wasOpen = SystemClock.uptimeMillis() - dismissed.at < 600
-            val found = marksAt(at, marks, layout, with(density) { 24.dp.toPx() })
-            if (found.isNotEmpty()) {
-                point(null)
-                openMarks = if (wasOpen) null
-                else layout.x(found.first().annotation.time.toDouble()).coerceIn(layout.plot.left, layout.plot.right) to found
-                return
-            }
-            openMarks = null
+            if (openMarks.tap(at, marks, layout.plot, with(density) { 24.dp.toPx() }, exemplars, layout::x)) return point(null)
             // Next to it, a tap moves the tooltip instead.
             val before = pick ?: dismissed.pick.takeIf { wasOpen }
             val isSame = before != null && abs(layout.x(before.x) - at.x) < with(density) { 32.dp.toPx() }
@@ -244,7 +251,6 @@ private fun SizedPlot(
 
     val gridColor = scheme.outlineVariant.copy(alpha = 0.55f)
     val zeroColor = scheme.outlineVariant
-    val regionOpacity = remember(props.panel.options) { regionOpacity(props) }
     val valueLabels = remember(drawing) { drawing?.let { valueLabels(it.shapes, it.layout, text, density) }.orEmpty() }
     // Lines that aren't meant step back, when there are many.
     val canFocus = (!tooltipOptions.hasAll && chart.size > 2 || chart.size > 8) && source.candles == null
@@ -262,7 +268,7 @@ private fun SizedPlot(
         Spacer(
             Modifier.fillMaxSize().drawBehind {
                 val shift = motion.shift
-                drawRegions(marks, layout, shift, regionOpacity)
+                drawRegions(marks, layout.plot, markOptions.regionOpacity) { shift.x(layout.x(it)) }
                 limits.forEach { it.drawArea(this, layout, shift) }
                 if (span != null && !isOutside) drawGrid(layout, shift, gridColor, zeroColor)
             },
@@ -302,7 +308,8 @@ private fun SizedPlot(
             Modifier.fillMaxSize().drawBehind {
                 val shift = motion.shift
                 limits.forEach { it.drawLines(this, layout, shift) }
-                drawMarks(marks, layout, shift)
+                drawMarks(marks, layout.plot, markOptions.hasLines) { shift.x(layout.x(it)) }
+                if (reveal.value == 1f && motion.progress.value == 1f) drawDiamonds(exemplars, scheme.surfaceContainerLow)
                 if (reveal.value == 1f && motion.progress.value == 1f && view == null) valueLabels.forEach { (value, at) -> drawText(value, topLeft = at) }
             },
         )
@@ -314,9 +321,9 @@ private fun SizedPlot(
                 val time = if (at == null || own != null && tooltipOptions.isShown) null
                 else measurer.measure(horizontal.describe(at, stepOf(hits)), text.label.copy(color = scheme.inverseOnSurface), maxLines = 1)
                 val pill = time?.let { pillAt(layout, layout.x(at!!), it) }
-                for ((label, place) in layout.timeLabels(12.dp.toPx()) { motion.shift.x(layout.x(it)) }) {
+                for (row in layout.rows.indices) for ((label, place) in layout.timeLabels(row, 12.dp.toPx()) { motion.shift.x(layout.x(it)) }) {
                     val gap = 4.dp.toPx()
-                    if (pill == null || place.x > pill.right + gap || place.x + label.size.width < pill.left - gap) drawText(label, topLeft = place)
+                    if (pill == null || row > 0 || place.x > pill.right + gap || place.x + label.size.width < pill.left - gap) drawText(label, topLeft = place)
                 }
                 layout.name?.let { drawText(it, topLeft = Offset(layout.plot.center.x - it.size.width / 2f, size.height - it.size.height)) }
                 if (at == null) return@drawBehind
@@ -342,11 +349,7 @@ private fun SizedPlot(
                 props, source, layout, horizontal, tooltipOptions, { pick }, { synced }, { hits }, direction,
             ) { dismissed.now(pick); point(null) }
         }
-        openMarks?.let { (x, list) ->
-            ChartPopup(x, layout.plot.top, layout.plot.bottom, { dismissed.now(null); openMarks = null }, direction) {
-                MarkCard(list, props.zone) { props.host.openUrl(it) }
-            }
-        }
+        openMarks.Card(props.zone, props.host, direction) { chart.firstOrNull()?.series?.field?.display(it)?.full.orEmpty() }
         if (view != null && props.isExpanded) {
             Row(
                 Modifier.align(Alignment.BottomCenter).padding(bottom = 32.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -420,9 +423,18 @@ private fun LinkButton(title: String, links: List<ResolvedLink>, props: PanelPro
     }
 }
 
-private fun regionOpacity(props: PanelProps): Float {
-    val opacity = props.panel.options.obj("annotations")?.obj("regions")?.opt("opacity").asDouble() ?: 0.1
-    return opacity.toFloat().coerceIn(0f, 1f)
+/** Where the exemplars go: on the first axis, in the color of the series whose labels they have. */
+private fun diamondsOf(exemplars: List<Annotation>, chart: List<PlacedSeries>, layout: ChartLayout): List<Diamond> {
+    val first = chart.firstOrNull() ?: return emptyList()
+    return exemplars.filter { it.time >= layout.from && it.time <= layout.to }.map { e ->
+        val labels = e.exemplar!!.labels.toMap()
+        val series = chart.firstOrNull { s ->
+            s.series.field.field.labels.let { it.isNotEmpty() && it.all { (name, value) -> name == "__name__" || labels[name] == value } }
+        } ?: first
+        // Those beyond the axis stay at its end, where they can still be tapped.
+        val y = layout.y(series.series.axis, e.exemplar.value).coerceIn(layout.plot.top, layout.plot.bottom)
+        Diamond(e, Offset(layout.x(e.time.toDouble()), y), series.color)
+    }
 }
 
 private fun DrawScope.drawGrid(layout: ChartLayout, shift: Shift, grid: Color, zero: Color) {
@@ -438,6 +450,10 @@ private fun DrawScope.drawGrid(layout: ChartLayout, shift: Shift, grid: Color, z
         val label = axis.labels[i]
         if (label.size.width == 0) return@forEachIndexed
         drawText(label, topLeft = Offset(if (axis.isLeft) axis.x - label.size.width else axis.x, y - label.size.height / 2f))
+    }
+    for (axis in layout.axes) if (axis.hasLine) {
+        val x = if (axis.isLeft) axis.x + 6.dp.toPx() else axis.x - 6.dp.toPx()
+        drawLine(axis.color.copy(alpha = 0.6f), Offset(x, plot.top), Offset(x, plot.bottom), 1.dp.toPx())
     }
     for (axis in layout.axes) axis.title?.let { title ->
         drawText(

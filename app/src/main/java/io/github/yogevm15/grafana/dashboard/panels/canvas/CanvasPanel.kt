@@ -88,7 +88,7 @@ fun CanvasPanel(props: PanelProps, modifier: Modifier = Modifier) {
         sceneOf(plan, Values(props.frames, props.interpolator, props.isDark, noData), scheme.surfaceContainerLow, scheme.onSurface)
     }
     val pictures = rememberPictures(scene, props.host.rest)
-    val motion = rememberChange(scene)
+    val motion = rememberChange(scene, props.isStreaming)
     var isSeen by remember { mutableStateOf(true) }
     val clock = rememberClock(scene, isSeen)
     val reveal = rememberReveal()
@@ -296,9 +296,9 @@ private class Change(val before: Scene?) {
 }
 
 @Composable
-private fun rememberChange(scene: Scene): Change {
+private fun rememberChange(scene: Scene, isStreaming: Boolean): Change {
     val last = remember { arrayOfNulls<Scene>(1) }
-    val change = remember(scene) { Change(last[0]?.takeIf { it.plan === scene.plan }) }
+    val change = remember(scene) { Change(last[0]?.takeIf { it.plan === scene.plan && !isStreaming }) }
     SideEffect { last[0] = scene }
     LaunchedEffect(change) { change.run() }
     return change

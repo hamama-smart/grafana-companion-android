@@ -129,6 +129,7 @@ internal class TransformRun(val env: TransformEnv) {
         "seriesToRows" -> seriesToRows(data)
         "calculateField" -> calculateField(data, options)
         "regression" -> regression(data, options)
+        "smoothing" -> smoothing(data, options)
         "reduce" -> reduceFrames(data, options)
         "groupBy" -> groupBy(data, options)
         "groupToNestedTable" -> groupToNestedTable(data, options)
