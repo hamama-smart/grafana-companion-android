@@ -1,6 +1,6 @@
 package io.github.yogevm15.grafana.dashboard
 
-import io.github.yogevm15.grafana.dashboard.load.weekStartOf
+import io.github.yogevm15.grafana.dashboard.load.weekStart
 import io.github.yogevm15.grafana.dashboard.model.AdHocFilter
 import io.github.yogevm15.grafana.dashboard.model.DataSourceRef
 import io.github.yogevm15.grafana.dashboard.model.QueryOptions
@@ -43,8 +43,8 @@ class QueryPartsTest {
 
     @Test
     fun `weeks start on Sunday, unless the dashboard says so`() {
-        fun start(from: String, weekStart: String? = null, own: String? = null) =
-            Instant.ofEpochMilli(panelWindow(QueryOptions(timeFrom = own), TimeRange(from, "now"), now, zone, Interpolator.None, weekStartOf(weekStart)).from).toString()
+        fun start(from: String, first: String? = null, own: String? = null) =
+            Instant.ofEpochMilli(panelWindow(QueryOptions(timeFrom = own), TimeRange(from, "now"), now, zone, Interpolator.None, weekStart(first)).from).toString()
         assertEquals("2024-05-11T22:00:00Z", start("now/w"))
         assertEquals("2024-05-04T22:00:00Z", start("now-1w/w"))
         assertEquals("2024-05-12T22:00:00Z", start("now/w", "monday"))
