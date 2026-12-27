@@ -21,6 +21,21 @@ class AddressesTest {
         )
         assertEquals(listOf("https://nas.local:3000/", "http://nas.local:3000/"), candidates("nas.local:3000"))
         assertEquals(listOf("http://[fd00::1]:3000/"), candidates("http://[fd00::1]:3000"))
+        assertEquals("without the brackets", "https://[fd00::1]/", candidates("fd00::1").first())
+    }
+
+    @Test
+    fun `finds a server below a word that Grafana uses as well`() {
+        assertEquals(listOf("https://example.com/", "https://example.com/monitoring/"), candidates("https://example.com/monitoring"))
+        assertEquals(listOf("https://example.com/", "https://example.com/monitoring/"), candidates("https://example.com/monitoring/d/abc/title"))
+        assertEquals(listOf("https://example.com/", "https://example.com/admin/grafana/"), candidates("example.com/admin/grafana/login"))
+    }
+
+    @Test
+    fun `takes an address that was pasted twice for one`() {
+        assertEquals(listOf("https://example.com/grafana/", "https://example.com/"), candidates("https://example.com/grafanahttps://example.com/grafana"))
+        assertEquals(listOf("https://example.com/"), candidates("https://https://example.com"))
+        assertEquals("https://example.com/", candidates("https://example.com/login?redirectTo=https://example.org/").first())
     }
 
     @Test
