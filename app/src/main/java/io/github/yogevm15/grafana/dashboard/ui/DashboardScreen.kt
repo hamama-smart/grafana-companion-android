@@ -7,6 +7,8 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +44,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -59,6 +62,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -73,6 +77,7 @@ import io.github.yogevm15.grafana.dashboard.load.resolve
 import io.github.yogevm15.grafana.dashboard.model.CursorSync
 import io.github.yogevm15.grafana.dashboard.model.DashboardLink
 import io.github.yogevm15.grafana.dashboard.net.GrafanaRest
+import io.github.yogevm15.grafana.dashboard.chart.LocalAllowsPopups
 import io.github.yogevm15.grafana.dashboard.panels.PanelHost
 import io.github.yogevm15.grafana.dashboard.state.ChartCursor
 import io.github.yogevm15.grafana.dashboard.state.DashboardController
@@ -153,22 +158,29 @@ fun DashboardScreen(
         lastOpen = open
         place.wanted = open.id
     }
+    // Not in a row that is closed, which only a link leads to.
+    val hasCard = lastOpen?.let { panel -> state.layout?.openPanels(state.collapsed, state.selectedTabs)?.any { it.id == panel.id } } == true
 
     CompositionLocalProvider(LocalContentActions provides content) {
         ProvidePulse {
             SharedTransitionLayout(modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-                rememberBackTransition(open != null) { controller.openPanel(null) }.AnimatedContent(
+                val way = rememberBackTransition(open != null) { controller.openPanel(null) }
+                way.AnimatedContent(
                     // The list stays where it is, below the panel that grows out of it.
-                    transitionSpec = { EnterTransition.None togetherWith ExitTransition.KeepUntilTransitionsFinished },
+                    transitionSpec = {
+                        (if (targetState || hasCard) EnterTransition.None else fadeIn(tween(MORPH * 2 / 3))) togetherWith ExitTransition.KeepUntilTransitionsFinished
+                    },
                 ) { isOpen ->
                     val morph = remember(this@SharedTransitionLayout, this) { Morph(this@SharedTransitionLayout, this) }
                     val panel = lastOpen
-                    if (isOpen && panel != null && env != null) {
-                        PanelViewer(panel, state, env, morph)
-                    } else {
-                        // Charts remember that they were seen, and don't draw themselves in again when the list is back.
-                        saved.SaveableStateProvider("list") {
-                            Overview(state, title, folder, isStarred, env, controller, actions, place, morph) { sheet = it }
+                    CompositionLocalProvider(LocalAllowsPopups provides (way.currentState == way.targetState)) {
+                        if (isOpen && panel != null && env != null) {
+                            PanelViewer(panel, state, env, morph)
+                        } else {
+                            // Charts remember that they were seen, and don't draw themselves in again when the list is back.
+                            saved.SaveableStateProvider("list") {
+                                Overview(state, title, folder, isStarred, env, controller, actions, place, morph) { sheet = it }
+                            }
                         }
                     }
                 }
@@ -178,7 +190,8 @@ fun DashboardScreen(
             if (shown == Sheet.Time) {
                 TimeRangeSheet(state.range, state.refresh, controller::setRange, controller::setRefresh) { sheet = null }
             } else if (env != null) {
-                Sheets(shown, state, env, rest) { if (sheet == shown) sheet = null }
+                // One that leads to another is replaced at once, and the new one has to slide in by itself.
+                key(shown) { Sheets(shown, state, env, rest) { if (sheet == shown) sheet = null } }
             }
         }
     }
@@ -193,12 +206,16 @@ private class ListPlace {
     var wanted: String? = null
 
     /** Scrolls to the panel that was shown last, unless it's already there. */
-    fun bringBack(blocks: List<Block>, list: LazyListState, itemsBefore: Int, room: Int) {
+    fun bringBack(blocks: List<Block>, list: LazyListState, itemsBefore: Int, room: Int, density: Density) {
         val panel = wanted ?: return
         wanted = null
         val index = blocks.indexOfFirst { b -> b is Block.Panels && b.cells.any { it.placed.id == panel } }
-        if (index < 0 || list.layoutInfo.visibleItemsInfo.any { it.key == blocks[index].key && it.offset >= 0 }) return
-        list.requestScrollToItem(index + itemsBefore, -room)
+        val cell = (blocks.getOrNull(index) as? Block.Panels)?.cells?.first { it.placed.id == panel } ?: return
+        // On a wide screen, a block can be much higher than the screen.
+        val inside = with(density) { cell.y.roundToPx() }
+        val info = list.layoutInfo
+        if (info.visibleItemsInfo.any { it.key == blocks[index].key && it.offset + inside in 0..info.viewportEndOffset - room }) return
+        list.requestScrollToItem(index + itemsBefore, inside - room)
     }
 
     companion object {
@@ -324,10 +341,11 @@ private fun Overview(
                             listOfNotNull(tab?.takeIf { it.variables.isNotEmpty() }?.let { Block.SectionVariables(it) }) +
                                 arrangeBlocks(content, room, state.collapsed, state.selectedTabs, hidden)
                         }
-                        val headline = with(LocalDensity.current) { 56.dp.roundToPx() }
+                        val density = LocalDensity.current
+                        val headline = with(density) { 56.dp.roundToPx() }
                         // Before the list is measured, so that a panel shrinks to where its card will be.
                         DisposableEffect(blocks, list) {
-                            place.bringBack(blocks, list, if (problem == null) 0 else 1, headline)
+                            place.bringBack(blocks, list, if (problem == null) 0 else 1, headline, density)
                             onDispose {}
                         }
                         PanelList(

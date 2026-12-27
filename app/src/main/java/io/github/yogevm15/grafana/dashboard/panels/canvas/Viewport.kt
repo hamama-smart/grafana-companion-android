@@ -23,6 +23,7 @@ import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.util.lerp
+import io.github.yogevm15.grafana.dashboard.chart.ScreenEdges
 import kotlin.math.floor
 import kotlin.math.log2
 import kotlin.math.pow
@@ -107,7 +108,7 @@ internal class Viewport(zoom: Float = 1f, center: Offset = Offset.Unspecified) {
 }
 
 /** For the full screen, where nothing else wants the finger: one moves, two zoom. */
-internal suspend fun PointerInputScope.moveAround(onMove: (at: Offset, pan: Offset, zoom: Float) -> Unit, onTap: (Offset) -> Unit, onDoubleTap: (Offset) -> Unit) = awaitEachGesture {
+internal suspend fun PointerInputScope.moveAround(edges: ScreenEdges, onMove: (at: Offset, pan: Offset, zoom: Float) -> Unit, onTap: (Offset) -> Unit, onDoubleTap: (Offset) -> Unit) = awaitEachGesture {
     val down = awaitFirstDown()
     var isMoving = false
     var way = Offset.Zero
@@ -119,6 +120,7 @@ internal suspend fun PointerInputScope.moveAround(onMove: (at: Offset, pan: Offs
         val pan = event.calculatePan()
         way += pan
         if (!isMoving && fingers == 1 && way.getDistance() < viewConfiguration.touchSlop) continue
+        if (!isMoving && fingers == 1 && edges.isLeaving(down.position, way)) return@awaitEachGesture
         isMoving = true
         val at = event.calculateCentroid(useCurrent = false)
         if (at != Offset.Unspecified) onMove(at, pan, event.calculateZoom())

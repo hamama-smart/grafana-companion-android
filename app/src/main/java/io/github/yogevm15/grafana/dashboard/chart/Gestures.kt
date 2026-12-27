@@ -5,8 +5,11 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -16,6 +19,13 @@ import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationExceptio
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import kotlin.math.abs
 
 /** What a chart does when it's touched. Offsets are in pixels from its top left corner. */
@@ -33,15 +43,42 @@ interface ChartTouch {
     fun onZoomEnd() = Unit
 }
 
+/**
+ * The sides of the screen, where the system waits for its back gesture. A chart sees the start of it as well, and has to leave what goes
+ * sideways from there alone. [place] goes to the chart itself.
+ */
+internal class ScreenEdges(private val insets: WindowInsets, private val density: Density, private val direction: LayoutDirection) {
+    private var chart: LayoutCoordinates? = null
+    val place = Modifier.onPlaced { chart = it }
+
+    operator fun contains(at: Offset): Boolean {
+        val here = chart?.takeIf { it.isAttached } ?: return false
+        val x = here.localToRoot(at).x
+        return x < insets.getLeft(density, direction) || x > here.findRootCoordinates().size.width - insets.getRight(density, direction)
+    }
+
+    /** Whether a finger that went down [from] there has moved like someone who goes back. */
+    fun isLeaving(from: Offset, moved: Offset): Boolean = abs(moved.x) > abs(moved.y) && from in this
+}
+
+@Composable
+internal fun rememberScreenEdges(): ScreenEdges {
+    val insets = WindowInsets.systemGestures
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    return remember(insets, density, direction) { ScreenEdges(insets, density, direction) }
+}
+
 /** Reports touches to [touch], but leaves everything that may be scrolling up and down to the page. */
 @Composable
 fun Modifier.chartTouch(touch: ChartTouch): Modifier {
     val current by rememberUpdatedState(touch)
-    return pointerInput(Unit) {
+    val edges = rememberScreenEdges()
+    return then(edges.place).pointerInput(edges) {
         awaitEachGesture {
             // One that stops a moving page is already consumed.
             val down = awaitFirstDown()
-            when (val start = awaitStart(down)) {
+            when (val start = awaitStart(down, canMoveSideways = down.position !in edges)) {
                 Start.Lifted -> {
                     val double = current.onDoubleTap
                     val second = double?.let { withTimeoutOrNull(viewConfiguration.doubleTapTimeoutMillis) { awaitFirstDown() } }
@@ -81,7 +118,7 @@ private sealed interface Start {
 }
 
 /** Waits until it's clear what a gesture is. */
-private suspend fun AwaitPointerEventScope.awaitStart(down: PointerInputChange): Start {
+private suspend fun AwaitPointerEventScope.awaitStart(down: PointerInputChange, canMoveSideways: Boolean): Start {
     var last = down.position
     return try {
         withTimeout(viewConfiguration.longPressTimeoutMillis) {
@@ -99,7 +136,7 @@ private suspend fun AwaitPointerEventScope.awaitStart(down: PointerInputChange):
                         when {
                             moved.getDistance() <= viewConfiguration.touchSlop -> null
                             // Clearly sideways. Anything else is the page's.
-                            abs(moved.x) > abs(moved.y) * 1.5f -> { change.consume(); Start.Scrub(last) }
+                            canMoveSideways && abs(moved.x) > abs(moved.y) * 1.5f -> { change.consume(); Start.Scrub(last) }
                             else -> Start.NotOurs
                         }
                     }

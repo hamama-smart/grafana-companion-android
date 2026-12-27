@@ -62,6 +62,7 @@ import io.github.yogevm15.grafana.assistant.engine.obj
 import io.github.yogevm15.grafana.dashboard.chart.ChartTouch
 import io.github.yogevm15.grafana.dashboard.chart.TooltipRow
 import io.github.yogevm15.grafana.dashboard.chart.chartTouch
+import io.github.yogevm15.grafana.dashboard.chart.rememberScreenEdges
 import io.github.yogevm15.grafana.dashboard.chart.tabular
 import io.github.yogevm15.grafana.dashboard.model.text
 import io.github.yogevm15.grafana.dashboard.net.GrafanaRest
@@ -241,8 +242,9 @@ private fun Modifier.canvasTouch(viewport: Viewport, isExpanded: Boolean, find: 
     val haptics = LocalHapticFeedback.current
     val findNow by rememberUpdatedState(find)
     val pick by rememberUpdatedState(onPick)
-    if (isExpanded) return pointerInput(viewport) {
-        moveAround(viewport::change, { pick(findNow(it), true) }) { at -> scope.launch { viewport.toggle(at) } }
+    val edges = rememberScreenEdges()
+    if (isExpanded) return then(edges.place).pointerInput(viewport, edges) {
+        moveAround(edges, viewport::change, { pick(findNow(it), true) }) { at -> scope.launch { viewport.toggle(at) } }
     }
     val touch = remember(viewport) {
         object : ChartTouch {

@@ -165,8 +165,8 @@ internal fun rememberBackTransition(isOpen: Boolean, onBack: () -> Unit): Transi
         }
     }
     if (isGoingBack) {
-        // Shrinks only a little until the finger lets go.
-        LaunchedEffect(progress) { state.seekTo(progress * 0.4f, false) }
+        // Shrinks only a little until the finger lets go, and nothing fades yet.
+        LaunchedEffect(progress) { state.seekTo(progress * 0.2f, false) }
     } else {
         LaunchedEffect(isOpen) {
             if (state.currentState != isOpen) {
