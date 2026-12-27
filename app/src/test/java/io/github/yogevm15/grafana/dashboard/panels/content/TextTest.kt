@@ -64,6 +64,11 @@ class TextTest {
         assertEquals("80px", (parseHtml("<img src=a.png width=80px/>").children.single() as Element).attributes["width"])
     }
 
+    @Test fun aLineOfCodeInThreeMarksDoesNotSwallowTheRest() {
+        val html = markdownToHtml("Run:\n\n```kubectl get pods```\n\nThen <b>look</b>\n\n<div>box</div>")
+        assertTrue(html, "<code>kubectl get pods</code>" in html && "<b>look</b>" in html && "<div>box</div>" in html)
+    }
+
     @Test fun cellsOverSeveralRowsKeepTheirPlace() {
         val table = all(page("<table><tr><th rowspan=2>Host</th><th colspan=2>CPU</th></tr><tr><th>user</th><th>sys</th></tr><tr><td>web</td><td>1</td><td>2</td></tr></table>")).filterIsInstance<HtmlTable>().single()
         assertEquals(listOf("0:0", "0:1", "1:1", "1:2", "2:0", "2:1", "2:2"), table.places().map { "${it.row}:${it.column}" })

@@ -17,7 +17,8 @@ private val MARKS = Regex("[\uE100-\uE4FF][\uE500-\uE8FF]")
 private val TAG = Regex("</?[a-zA-Z][a-zA-Z0-9-]*(?:\\s+(?:\"[^\"]*\"|'[^']*'|[^'\">]++)*)?/?>|<!--[\\s\\S]*?-->")
 private val IMAGE = Regex("!\\[([^\\]\\n]*)]\\(\\s*<?([^\\s)>]+)>?(?:\\s+[\"'][^\"'\\n]*[\"'])?\\s*(?:=(\\d*)x(\\d*))?\\s*\\)")
 private val BLOCK_START = Regex("^ {0,3}</?([a-zA-Z][a-zA-Z0-9]*)(?:[\\s/>]|$)")
-private val FENCE = Regex("^\\s*(`{3,}|~{3,})")
+/** What starts and ends in the same line is only a word of code. */
+private val FENCE = Regex("^\\s*(`{3,}(?=[^`]*$)|~{3,})")
 private val UNDERLINE = Regex("^ {0,3}(=+|-{2,})\\s*$")
 private val NOT_A_TITLE = Regex("^\\s*([#>|`~]|[-*+]\\s|\\d+[.)]\\s)")
 
