@@ -25,7 +25,7 @@ private val JSON_TYPE = "application/json".toMediaType()
 fun JSONObject.toBody(type: String? = null): RequestBody =
     toString().encodeToByteArray().toRequestBody(type?.toMediaType() ?: JSON_TYPE)
 
-class HttpResult(val code: Int, val body: String) {
+class HttpResult(val code: Int, val body: String, /** By the clock of the server. */ val sentAt: Long? = null) {
     val ok: Boolean get() = code in 200..299
     val message: String? get() = parseObject(body)?.str("message")
 }
@@ -35,7 +35,7 @@ class HttpStatusException(val code: Int, message: String) : Exception(message)
 
 /** Runs a request and reads the whole answer, off the caller's thread. */
 suspend fun GrafanaSession.fetch(request: Request): HttpResult = withContext(Dispatchers.IO) {
-    open(request).use { HttpResult(it.code, it.body.string()) }
+    open(request).use { HttpResult(it.code, it.body.string(), it.headers.getInstant("Date")?.toEpochMilli()) }
 }
 
 suspend fun GrafanaSession.get(path: String): HttpResult = fetch(request(path).get().build())

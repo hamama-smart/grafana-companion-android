@@ -484,7 +484,7 @@ class LiveAlerts internal constructor(
         val end = now + durationMs
         val start = (startsAt ?: old?.second?.startsAt)?.takeIf { it < end } ?: now
         val login = rest.session.user.login
-        val id = api.silence(manager, silenceJson(all, start, end, login, comment, old?.second?.id))
+        val id = api.silence(manager, silenceJson(all, start + api.ahead, end + api.ahead, login, comment, old?.second?.id))
         val made = Silence(id, all, start, end, login, comment, isActive = start <= now, isPending = start > now, ruleUid = ruleOf(all))
         if (old != null && old.second.id != id) changedSilences[old.second.id] = Edit<Pair<String, Silence>?>(null).also { it.done = ++step }
         changedSilences[id] = Edit<Pair<String, Silence>?>(manager to made).also { it.done = ++step }

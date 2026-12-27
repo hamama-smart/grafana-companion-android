@@ -295,6 +295,33 @@ class LiveAlertsTest {
         assertEquals("2026-12-27T20:00:00Z", java.time.Instant.parse(sent!!.getString("endsAt")).truncatedTo(java.time.temporal.ChronoUnit.MINUTES).toString())
     }
 
+    @Test fun `a silence works also when the phone's clock is wrong`() = runTest {
+        for (error in listOf(5 * HOUR, -5 * HOUR)) {
+            val start = currentTime
+            server.time = { NOW + currentTime }
+            var sent: JSONObject? = null
+            server.answers["api/alertmanager/grafana/api/v2/silences"] = { r ->
+                if (r.method != "GET") { sent = r.json(); 202 to """{"silenceID":"new"}""" }
+                else 200 to (sent?.let { """[{"id":"new","status":{"state":"active"},"startsAt":"${it.getString("startsAt")}","endsAt":"${it.getString("endsAt")}","matchers":${it.getJSONArray("matchers")}}]""" } ?: "[]")
+            }
+            val live = alerts { error }
+            val job = watch(live)
+            loaded(live)
+            backgroundScope.launch { live.silence(listOf(LabelMatcher("pod", "a")), HOUR, "Deploy", RuleId("grafana", "b")) }
+            until("sent") { sent != null }
+            assertEquals(NOW + start, java.time.Instant.parse(sent!!.getString("startsAt")).toEpochMilli(), 60_000)
+            assertEquals(NOW + start + HOUR, java.time.Instant.parse(sent!!.getString("endsAt")).toEpochMilli(), 60_000)
+            // It shows after the next load as well, with an end by the clock that the user looks at.
+            pass(31_000)
+            until("loaded again") { !live.state.value.isLoading && live.state.value.silences.isNotEmpty() }
+            val shown = live.state.value.silences.single { it.id == "new" }
+            assertEquals(NOW + start + error + HOUR, shown.endsAt, 60_000)
+            assertEquals(listOf("new"), live.state.value.rules!![0].instances[0].silencedBy)
+            job.cancel()
+            live.close()
+        }
+    }
+
     private fun assertEquals(expected: Long, actual: Long, tolerance: Long) = assertTrue("$expected, not $actual", kotlin.math.abs(expected - actual) <= tolerance)
 
     @Test fun `pausing changes nothing else`() = runTest {
