@@ -91,7 +91,12 @@ sealed interface Variable {
     enum class Sort { NONE, ALPHA_ASC, ALPHA_DESC, NUM_ASC, NUM_DESC, ALPHA_IGNORE_CASE_ASC, ALPHA_IGNORE_CASE_DESC, NATURAL_ASC, NATURAL_DESC }
 }
 
-data class Option(val text: String, val value: String)
+data class Option(
+    val text: String,
+    val value: String,
+    /** What else is known of it, for `${name.key}`: texts, numbers, maps and lists. */
+    val properties: Map<String, Any?> = emptyMap(),
+)
 
 data class AdHocFilter(val key: String, val operator: String, val value: String, val values: List<String> = listOf(value))
 
