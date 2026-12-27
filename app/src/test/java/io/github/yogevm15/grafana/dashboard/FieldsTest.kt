@@ -22,6 +22,8 @@ import io.github.yogevm15.grafana.dashboard.model.Choice
 import io.github.yogevm15.grafana.dashboard.model.Dashboard
 import io.github.yogevm15.grafana.dashboard.model.Matcher
 import io.github.yogevm15.grafana.dashboard.model.Option
+import io.github.yogevm15.grafana.dashboard.model.ThresholdStep
+import io.github.yogevm15.grafana.dashboard.model.Thresholds
 import io.github.yogevm15.grafana.dashboard.model.Variable
 import io.github.yogevm15.grafana.dashboard.model.parseFieldConfig
 import io.github.yogevm15.grafana.dashboard.model.parseFieldConfigSource
@@ -241,6 +243,13 @@ class FieldsTest {
     }
 
     private fun colors(config: String, vararg values: Number?, env: FieldEnv = env()): List<Color> = shown(numbers("a", *values), config, env).let { f -> values.indices.map { f.at(it).color } }
+
+    @Test
+    fun `starts thresholds of the data with green`() {
+        val limit = numbers("a", 1, 3).let { it.copy(config = it.config.copy(thresholds = Thresholds(false, listOf(ThresholdStep(2.0, "red"))))) }
+        val field = shown(limit, "{}")
+        assertEquals(listOf(Color(0xFF73BF69), Color(0xFFF2495C)), listOf(field.at(0).color, field.at(1).color))
+    }
 
     @Test
     fun `colors by thresholds`() {
