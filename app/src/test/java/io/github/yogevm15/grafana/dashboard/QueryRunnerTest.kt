@@ -305,6 +305,17 @@ class QueryRunnerTest {
     }
 
     @Test
+    fun `keeps the buckets of several histograms apart`() {
+        answer = {
+            results("A" to listOf(series("A", """{"le":"1","job":"x"}""", "1,2"), series("A", """{"le":"1","job":"y"}""", "10,20"), series("A", """{"le":"+Inf","job":"x"}""", "5,5"), series("A", """{"le":"+Inf","job":"y"}""", "11,30")))
+        }
+        val frames = run(query("A", "prom", """{"expr":"a","format":"heatmap"}""")).frames
+        assertEquals(
+            listOf(listOf(listOf(1.0, 2.0), listOf(4.0, 3.0)), listOf(listOf(10.0, 20.0), listOf(1.0, 10.0))), frames.map { f -> f.fields.drop(1).map { it.values } },
+        )
+    }
+
+    @Test
     fun `turns cumulative buckets into single ones`() {
         answer = {
             results("A" to listOf(series("A", """{"le":"+Inf"}""", "10,20"), series("A", """{"le":"5"}""", "4,20"), series("A", """{"le":"10"}""", "7", "2000"), series("A", """{"le":"0.5"}""", "1,null")))

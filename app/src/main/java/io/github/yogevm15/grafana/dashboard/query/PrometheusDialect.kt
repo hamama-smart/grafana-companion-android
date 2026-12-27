@@ -42,7 +42,7 @@ internal object PrometheusDialect : Dialect() {
         val heatmaps = named.filter { formatOf(it) == "heatmap" && it.meta.type != "heatmap-cells" && !it.isExemplars }
         val done = tables.toHashSet<Frame>().also { it += heatmaps; it += exemplars }
         return named.filter { it !in done }.map { it.copy(meta = it.meta.with(preferred = "graph")) } +
-            exemplars + tablesOf(tables) + heatmaps.groupBy { it.refId }.values.mapNotNull(::bucketsOf)
+            exemplars + tablesOf(tables) + heatmaps.groupBy { it.refId to otherLabels(it) }.values.mapNotNull(::bucketsOf)
     }
 
     /** A query for both a stretch of time and its last moment gives two sets of series. The second one has a name of its own, as in Grafana. */
