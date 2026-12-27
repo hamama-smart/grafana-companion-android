@@ -590,7 +590,7 @@ class AppViewModel(
     }
 
     private suspend fun refreshAlerts() {
-        val base = _state.value.urls?.base ?: return
+        val base = _state.value.urls?.base?.takeIf { _state.value.phase == Phase.READY } ?: return
         val started = epoch
         try {
             val alerts = api.firingAlerts(base)
