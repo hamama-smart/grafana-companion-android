@@ -77,6 +77,7 @@ class QueryRunnerTest {
                 listOf("prom" to "prometheus", "prom2" to "prometheus", "loki" to "loki", "sql" to "mysql", "es" to "elasticsearch", "graphite" to "graphite", "cw" to "cloudwatch", "influx" to "influxdb", "test" to "grafana-testdata-datasource", "tempo" to "tempo").forEach { (uid, type) ->
                     all.put(uid, JSONObject().put("uid", uid).put("name", if (uid == "prom") "Prom" else uid).put("type", type).put("meta", JSONObject().put("backend", true)))
                 }
+                all.getJSONObject("tempo").put("jsonData", JSONObject("""{"serviceMap":{"datasourceUid":"prom2"}}"""))
                 all.put("web", JSONObject().put("uid", "web").put("name", "Web").put("type", "web").put("meta", JSONObject()))
                 all.put("g", JSONObject().put("uid", "grafana").put("name", "-- Grafana --").put("type", "datasource").put("meta", JSONObject().put("backend", true)))
                 all.put("d", JSONObject().put("name", "-- Dashboard --").put("type", "datasource").put("meta", JSONObject()))
@@ -368,5 +369,49 @@ class QueryRunnerTest {
             assertEquals(emptyMap<Int, String>(), alertStates(rest, "dash"))
         }
         assertFalse(asked.isEmpty())
+    }
+
+    @Test
+    fun `makes graphs like TestData`() {
+        val result = run(query("A", "test", """{"scenarioId":"node_graph","nodes":{"type":"random","count":30,"seed":5}}"""))
+        assertNull(result.error)
+        val (nodes, edges) = result.frames
+        assertEquals(30, nodes.rows)
+        assertEquals("nodeGraph", nodes.meta.preferredVisualization)
+        val ids = nodes.fields.first { it.name == "id" }.values
+        for (end in listOf("source", "target")) assertTrue(ids.containsAll(edges.fields.first { it.name == end }.values))
+        val same = run(query("A", "test", """{"scenarioId":"node_graph","nodes":{"type":"random","count":30,"seed":5}}""")).frames
+        assertEquals(edges.fields.map { it.values }, same[1].fields.map { it.values })
+        assertEquals(1, run(query("A", "test", """{"scenarioId":"node_graph","nodes":{"type":"random edges"}}""")).frames.size)
+        assertEquals(4, run(query("A", "test", """{"scenarioId":"node_graph","nodes":{"type":"feature_showcase"}}""")).frames[0].rows)
+    }
+
+    @Test
+    fun `asks Prometheus for Tempo's map of services`() {
+        fun series(client: String, server: String, value: Double, more: String = "") =
+            """{"schema":{"fields":[{"name":"Time","type":"time"},{"name":"Value","type":"number","labels":{"client":"$client","server":"$server"$more}}]},"data":{"values":[[1],[$value]]}}"""
+        answer = {
+            ok(
+                """{"results":{
+                "traces_service_graph_request_total":{"frames":[${series("web", "shop", 4.0)},${series("shop", "db", 2.0)},${series("job", "db", 2.0)}]},
+                "traces_service_graph_request_server_seconds_sum":{"frames":[${series("web", "shop", 2.0)},${series("shop", "db", 0.1)},${series("job", "db", 0.3)}]},
+                "traces_service_graph_request_failed_total":{"frames":[${series("web", "shop", 1.0)}]},
+                "traces_service_graph_request_total_labels":{"frames":[${series("web", "shop", 1.0, ""","connection_type":""""")},${series("shop", "db", 1.0, ""","connection_type":"database"""")}]}}}""",
+            )
+        }
+        val result = run(query("A", "tempo", """{"queryType":"serviceMap","serviceMapQuery":"{cluster=\"a\"}"}"""))
+        assertNull(result.error)
+        val sent = JSONObject(asked.single().body!!.utf8()).getJSONArray("queries")
+        assertEquals("prom2", sent.getJSONObject(0).getJSONObject("datasource").getString("uid"))
+        assertEquals("sum by (client, server) (rate(traces_service_graph_request_total{cluster=\"a\"}[3600s]))", sent.getJSONObject(0).getString("expr"))
+        assertTrue(sent.getJSONObject(0).getBoolean("instant"))
+        val (nodes, edges) = result.frames
+        fun values(frame: Frame, name: String) = frame.fields.first { it.name == name }.values
+        assertEquals(listOf("web", "shop", "db", "job"), values(nodes, "id"))
+        assertEquals(listOf(Double.NaN, 500.0, 100.0, Double.NaN), values(nodes, "mainstat"))
+        assertEquals(listOf(0.0, 0.25, 0.0, 0.0), values(nodes, "arc__failed"))
+        assertEquals(listOf(true, true, false, true), values(nodes, "isinstrumented"))
+        assertEquals(listOf("web_shop", "shop_db", "job_db"), values(edges, "id"))
+        assertEquals(listOf(4.0, 2.0, 2.0), values(edges, "secondarystat"))
     }
 }

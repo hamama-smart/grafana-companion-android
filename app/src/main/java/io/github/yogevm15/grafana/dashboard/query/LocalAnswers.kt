@@ -8,6 +8,7 @@ import io.github.yogevm15.grafana.dashboard.frame.Field
 import io.github.yogevm15.grafana.dashboard.frame.FieldType
 import io.github.yogevm15.grafana.dashboard.frame.Frame
 import io.github.yogevm15.grafana.dashboard.frame.FrameMeta
+import io.github.yogevm15.grafana.dashboard.frame.QueryAnswers
 import io.github.yogevm15.grafana.dashboard.frame.frameOfObjects
 import io.github.yogevm15.grafana.dashboard.frame.parseFrameList
 import io.github.yogevm15.grafana.dashboard.model.AdHocFilter
@@ -28,7 +29,13 @@ import org.json.JSONObject
 internal class LocalAnswer(val frames: List<Frame> = emptyList(), val problem: QueryProblem? = null)
 
 /** What the queries here depend on. */
-internal class LocalEnv(val rest: GrafanaRest, val window: TimeWindow, val now: Long, val intervalMs: Long, val points: Int)
+internal class LocalEnv(
+    val rest: GrafanaRest, val window: TimeWindow, val now: Long, val intervalMs: Long, val points: Int,
+    /** Another data source, by its UID. */
+    val find: suspend (String) -> DataSourceInfo? = { null },
+    /** Asks another data source. */
+    val ask: suspend (DataSourceInfo, List<JSONObject>) -> QueryAnswers = { _, _ -> QueryAnswers(emptyMap()) },
+)
 
 /** Answers a query if the server can't; null when it has to be sent. */
 internal suspend fun answerLocally(query: SourceQuery, env: QueryEnv, local: LocalEnv): LocalAnswer? = when {
@@ -166,7 +173,8 @@ private suspend fun testData(query: SourceQuery, env: QueryEnv, local: LocalEnv)
                 ),
             )
         }
-        "node_graph", "flame_graph", "trace" -> LocalAnswer(problem = QueryProblem.NeedsBrowser(env.source.name))
+        "node_graph" -> LocalAnswer(testGraph(query.refId, model.obj("nodes")))
+        "flame_graph", "trace" -> LocalAnswer(problem = QueryProblem.NeedsBrowser(env.source.name))
         "server_error_500" -> when {
             input.isNotEmpty() || model.text("errorType") == "server_panic" -> null
             else -> LocalAnswer(problem = QueryProblem.Failed("Scenario returned an error because the input was empty.", query.refId))
@@ -220,9 +228,10 @@ private fun logLines(refId: String, alias: String?, stream: JSONObject, local: L
 private val TEMPO_METRICS = Regex("""\|\s*(rate|\w+_over_time|compare|topk|bottomk)\s*\(""")
 private val TRACE_ID = Regex("[0-9a-fA-F]{16,32}")
 
-/** Tempo's search only goes through the page. Metrics and single traces have a server part. */
+/** Tempo's search and its map of services only go through the page. Metrics and single traces have a server part. */
 private suspend fun tempo(query: SourceQuery, env: QueryEnv, local: LocalEnv): LocalAnswer? {
     val model = query.model
+    if (model.text("queryType") == "serviceMap") return serviceMap(query, env, local)
     val search = when (model.text("queryType")) {
         "traceql" -> env.fill(model.text("query") ?: "{}", "pipe").takeUnless { TEMPO_METRICS.containsMatchIn(it) || TRACE_ID.matches(it.trim()) }
         "traceqlSearch", "nativeSearch" -> traceQuery(model.arr("filters")?.objects().orEmpty(), env)

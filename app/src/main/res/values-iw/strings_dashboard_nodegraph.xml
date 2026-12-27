@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="dash_nodegraph_nodes">
+        <item quantity="one">צומת אחד</item>
+        <item quantity="two">שני צמתים</item>
+        <item quantity="other">%1$d צמתים</item>
+    </plurals>
+    <plurals name="dash_nodegraph_connections">
+        <item quantity="one">חיבור אחד</item>
+        <item quantity="two">שני חיבורים</item>
+        <item quantity="other">%1$d חיבורים</item>
+    </plurals>
+    <string name="dash_nodegraph_description">תרשים צמתים, %1$s, %2$s. המחוברים ביותר: %3$s</string>
+    <plurals name="dash_nodegraph_more">
+        <item quantity="one">עוד צומת אחד</item>
+        <item quantity="two">עוד שני צמתים</item>
+        <item quantity="other">עוד %1$d צמתים</item>
+    </plurals>
+    <plurals name="dash_nodegraph_neighbours">
+        <item quantity="one">הצגת שכן אחד</item>
+        <item quantity="two">הצגת שני שכנים</item>
+        <item quantity="other">הצגת %1$d שכנים</item>
+    </plurals>
+    <string name="dash_nodegraph_fit">הצגת כל התרשים</string>
+    <string name="dash_nodegraph_layout">סידור</string>
+    <string name="dash_nodegraph_layered">שכבות</string>
+    <string name="dash_nodegraph_force">חופשי</string>
+    <string name="dash_nodegraph_grid">רשת</string>
+    <string name="dash_nodegraph_uninstrumented">לא שולח נתונים בעצמו</string>
+    <string name="dash_nodegraph_nothing">אין צמתים בנתונים האלה. תרשים צמתים צריך טבלה עם מזהה (id) לכל צומת, או טבלה עם מקור (source) ויעד (target) לכל חיבור.</string>
+    <string name="dash_nodegraph_close">סגירה</string>
+</resources>
