@@ -418,6 +418,20 @@ class RulesTest {
     }
 }
 
+class FramesTest {
+    @Test(timeout = 4_000)
+    fun `a long table doesn't stop the app`() {
+        val n = 60_000
+        val names = List(n) { "host-$it" }
+        val fields = listOf(
+            Field("host", FieldKind.Text, emptyMap(), null, null, names),
+            Field("count", FieldKind.Number, emptyMap(), null, null, List(n) { it.toDouble() }),
+        )
+        val series = ChartData(listOf(Frame(null, "A", fields))).series
+        assertEquals("host-59999" to 59_999.0, series.last().let { it.name to it.last })
+    }
+}
+
 class ToolFilterTest {
     private fun tool(name: String, hint: Boolean? = null) = McpTool(name, "", JSONObject(), hint)
 
