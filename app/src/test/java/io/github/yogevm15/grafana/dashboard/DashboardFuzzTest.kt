@@ -273,6 +273,8 @@ class DashboardFuzzTest {
             round++
         }
         rest()
+        // Robolectric keeps every dialog there was, and with it the whole screen below.
+        ShadowDialog.reset()
         steps.forEach(::run)
         check()
     } catch (e: Throwable) {
