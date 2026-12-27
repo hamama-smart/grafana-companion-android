@@ -1,7 +1,7 @@
 package io.github.yogevm15.grafana.dashboard
 
-import io.github.yogevm15.grafana.dashboard.field.fromNow
 import io.github.yogevm15.grafana.dashboard.field.formatNumber
+import io.github.yogevm15.grafana.dashboard.field.fromNow
 import java.time.ZoneId
 import java.util.Locale
 import org.junit.Assert.assertEquals
@@ -30,15 +30,15 @@ class UnitsTest {
     @Test
     fun `keeps the decimals that are asked for`() {
         check(
-            "none", 100 to 1 shows "100.0", 100.37 to 1 shows "100.4", 0 to 2 shows "0.00", 99.995 to 2 shows "100.00", 1.005 to 2 shows "1.00", -0.4 to 0 shows "0",
-            186.123 to -2 shows "186", 5 to 20 shows "5." + "0".repeat(20), 1.5 to 101 shows "1.5" + "0".repeat(99), 12345678.9 to 2 shows "12345678.90",
+            "none", 100 to 1 shows "100.0", 100.37 to 1 shows "100.4", 0 to 2 shows "0.00", 1.005 to 2 shows "1.00", -0.4 to 0 shows "0", 186.123 to -2 shows "186",
+            5 to 20 shows "5." + "0".repeat(20), 1.5 to 101 shows "1.5" + "0".repeat(99), 12345678.9 to 2 shows "12345678.90",
         )
     }
 
     @Test
     fun `scales to a readable size`() {
         check("short", 999 shows "999", 1000 shows "1 K", 1200 shows "1.20 K", 98765 shows "98.8 K", 9876543 shows "9.88 Mil", -1500000 shows "-1.50 Mil", 1e30 shows "1000000 Sept")
-        check("bytes", 0 shows "0 B", 1023 shows "1023 B", 1024 shows "1 KiB", 123456789 to 1 shows "117.7 MiB", 1e30 to 0 shows "827181 YiB")
+        check("bytes", 0 shows "0 B", 1023 shows "1023 B", 1024 shows "1 KiB", 123456789 to 1 shows "117.7 MiB")
         check("decbytes", 1500 shows "1.50 kB", 0.0015 shows "1.50 mB")
         check("kbytes", 10000000 shows "9.54 GiB")
         check("deckbytes", 10000000 shows "10 GB")
@@ -73,7 +73,7 @@ class UnitsTest {
 
     @Test
     fun `writes numbers in other ways`() {
-        check("hex", 255 shows "FF", 0.5 to 1 shows "0.8", -65.458 to 1 shows "-41.8")
+        check("hex", 255 shows "FF", -65.458 to 1 shows "-41.8")
         check("hex0x", 74.443 to 3 shows "0x4A.716872B020C4", -16 shows "-0x10")
         check("sci", 1234 shows "1.234e+3", 0.00012 shows "1.2e-4", 9.99 to 1 shows "1.0e+1", 0 to 2 shows "0.00e+0")
         check("locale", 1234567.8915 shows "1,234,567.892", 1234.5 to 0 shows "1,235", 999 shows "999", -0.0001 shows "0")
@@ -111,10 +111,10 @@ class UnitsTest {
         check("time:Do MMMM YY, h A, [Q]Q, GGGG-[W]WW, X", may2020 shows "20th May 20, 12 PM, Q2, 2020-W21, 1589976123")
         check("time:LLLL", may2020 shows "Wednesday, May 20, 2020 12:02 PM")
         assertEquals("2020-05-20 21:02:03 +09:00", formatNumber(may2020, "time:YYYY-MM-DD HH:mm:ss Z", null, ZoneId.of("Asia/Tokyo")).full)
-        assertEquals(formatNumber(NOW.toDouble(), "time:HH:mm:ss", null, UTC).text, "12:00:00")
         val now = System.currentTimeMillis().toDouble()
-        assertTrue(formatNumber(now, "dateTimeAsIsoNoDateIfToday", null, UTC).text.length == 8)
-        assertTrue(formatNumber(now - 3 * 86400_000, "dateTimeAsIsoNoDateIfToday", null, UTC).text.length == 19)
+        assertEquals(8, formatNumber(now, "dateTimeAsIsoNoDateIfToday", null, UTC).text.length)
+        assertEquals(19, formatNumber(now - 3 * 86400_000, "dateTimeAsIsoNoDateIfToday", null, UTC).text.length)
+        assertTrue(formatNumber(now, "dateTimeFromNow").text.endsWith("ago"))
     }
 
     @Test

@@ -100,7 +100,7 @@ internal class DatePattern(pattern: String, private val locale: Locale = Locale.
         /** The user's own way to write a time, with all numbers in full. */
         fun local(withDate: Boolean, locale: Locale = Locale.getDefault()): DatePattern {
             fun pattern(date: FormatStyle?, time: FormatStyle?) = LETTERS.replace(
-                DateTimeFormatterBuilder.getLocalizedDateTimePattern(date, time, IsoChronology.INSTANCE, locale),
+                DateTimeFormatterBuilder.getLocalizedDateTimePattern(date, time, IsoChronology.INSTANCE, locale).replace('\u202F', ' '),
             ) { m ->
                 when (m.value[0]) {
                     'y', 'u' -> "YYYY"

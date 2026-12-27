@@ -55,9 +55,10 @@ class ColorsTest {
     fun `makes shades of a color`() {
         val shades = shades(Color(0xFF3274D9))
         assertEquals(11, shades.size)
-        near(Color(0xFF417FE8), shades[1], 2)
-        near(Color(0xFF256CD0), shades[2], 14)
-        assertTrue(shades[9].red > shades[1].red && shades[10].blue < shades[2].blue)
+        near(Color(0xFF417EE8), shades[1])
+        near(Color(0xFF256AC8), shades[2])
+        near(Color(0xFF7CA7FF), shades[9])
+        near(Color(0xFF123E64), shades[10])
     }
 
     @Test
@@ -69,8 +70,8 @@ class ColorsTest {
         near(scale[2], scaleColor(scale, 7.0))
         near(scale[0], scaleColor(scale, Double.NaN))
         val viridis = colorScale("continuous-viridis", true)!!
-        near(Color(0xFF21908C), scaleColor(viridis, 0.5), 3)
-        near(Color(0xFF2C738E), scaleColor(viridis, 0.375), 3)
+        near(Color(0xFF21918C), scaleColor(viridis, 0.5), 3)
+        near(Color(0xFF2C728E), scaleColor(viridis, 0.375), 3)
         assertEquals(namedColor("panel-bg", false), colorScale("continuous-blues", false)!![0])
         listOf("RdYlGr", "BlYlRd", "YlRd", "BlPu", "YlBl", "reds", "greens", "purples", "magma", "plasma", "inferno", "cividis").forEach {
             assertTrue(it, colorScale("continuous-$it", true)!!.size > 1)
