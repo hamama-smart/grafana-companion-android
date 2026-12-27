@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dash_geomap_zoom_in">Zoom in</string>
+    <string name="dash_geomap_zoom_out">Zoom out</string>
+    <!-- Brings the map back to where the dashboard wants it. -->
+    <string name="dash_geomap_home">Back to the start</string>
+    <!-- Shown shortly when one finger is dragged over a map that's inside a page. -->
+    <string name="dash_geomap_two_fingers">Move the map with two fingers</string>
+    <string name="dash_geomap_offline">The map can\'t be loaded</string>
+    <!-- Title of a list with links to who made the map. -->
+    <string name="dash_geomap_credits">About this map</string>
+    <string name="dash_geomap_previous">Previous</string>
+    <string name="dash_geomap_next">Next</string>
+    <!-- The second of five things at the same place. -->
+    <string name="dash_geomap_position">%1$d of %2$d</string>
+    <!-- Read aloud by screen readers. The names of the layers follow. -->
+    <plurals name="dash_geomap_description">
+        <item quantity="one">Map with %1$d place: %2$s</item>
+        <item quantity="other">Map with %1$d places: %2$s</item>
+    </plurals>
+</resources>

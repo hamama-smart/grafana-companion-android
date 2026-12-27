@@ -24,6 +24,7 @@ import io.github.yogevm15.grafana.dashboard.query.QueryResult
 import io.github.yogevm15.grafana.dashboard.query.TimeWindow
 import io.github.yogevm15.grafana.dashboard.transform.TransformEnv
 import io.github.yogevm15.grafana.dashboard.transform.applyTransformationsSafely
+import io.github.yogevm15.grafana.dashboard.transform.gazetteersFor
 import io.github.yogevm15.grafana.dashboard.vars.Interpolator
 import io.github.yogevm15.grafana.dashboard.vars.ScopedVar
 import io.github.yogevm15.grafana.dashboard.vars.VariableState
@@ -726,7 +727,10 @@ class LiveDashboard(
             }
             suspend fun prepare(result: QueryResult): Loaded = withContext(background) {
                 val wanted = panel.transformations.filter { !it.isDisabled && it.topic == null }
-                val (frames, missing) = transform(result.frames, wanted, TransformEnv(interpolator, env.zone, result.window.from, result.window.to))
+                val gazetteers = gazetteersFor(wanted).mapNotNull { path -> source.gazetteer(path)?.let { path to it } }.toMap()
+                val (frames, missing) = transform(
+                    result.frames, wanted, TransformEnv(interpolator, env.zone, result.window.from, result.window.to, gazetteers),
+                )
                 Loaded(
                     ask.request, result.frames, frames, result.window, result.error ?: reused?.second?.problem, clock(),
                     missing, result.notices, result.annotations, updates,

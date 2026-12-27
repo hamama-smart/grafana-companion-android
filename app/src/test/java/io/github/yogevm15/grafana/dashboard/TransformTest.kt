@@ -66,13 +66,13 @@ class TransformTest {
         val steps = listOf(
             Transformation("limit", JSONObject("""{"limitField":1}"""), isDisabled = true),
             Transformation("limit", JSONObject("""{"limitField":1}"""), topic = "annotations"),
-            Transformation("spatial", JSONObject()),
+            Transformation("fromTheFuture", JSONObject()),
             Transformation("limit", JSONObject("""{"limitField":2}""")),
             Transformation("filterByValue", JSONObject("""{"filters":[{"fieldName":"cpu","config":{"id":"nope"}}]}""")),
         )
         val (result, skipped) = applyTransformationsSafely(data, steps, TransformEnv(zone = UTC))
         assertEquals(2, result.single().rows)
-        assertEquals(listOf("spatial", "filterByValue"), skipped)
+        assertEquals(listOf("fromTheFuture", "filterByValue"), skipped)
         assertThrows(UnsupportedTransformation::class.java) { applyTransformations(data, steps, TransformEnv()) }
         assertSame(data, applyTransformations(data, steps.take(2), TransformEnv()))
     }
