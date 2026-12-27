@@ -14,6 +14,9 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okio.Buffer
+import okio.GzipSink
+import okio.buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -69,6 +72,15 @@ class ServerProbeTest {
         answer { MockResponse().setBody(healthy) }
         val result = runBlocking { ServerProbe(SessionHttp(MemoryCookieStore(), client)).find(address) } as ProbeResult.Failed
         assertEquals(ConnectProblem.Unencrypted(server.url("/"), ConnectProblem.UntrustedCertificate(server.hostName)), result.problem)
+    }
+
+    @Test
+    fun `an answer without an end isn't Grafana's`() {
+        val blank = Buffer().also { zipped ->
+            GzipSink(zipped).buffer().use { out -> repeat((MOST_MEMORY / 2 shr 20).toInt() + 2) { out.write(ByteArray(1 shl 20) { ' '.code.toByte() }) } }
+        }
+        answer { MockResponse().addHeader("Content-Encoding", "gzip").setBody(blank.clone()) }
+        assertEquals(ConnectProblem.NotGrafana(server.hostName), problem("http://$address"))
     }
 
     @Test
