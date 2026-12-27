@@ -23,27 +23,23 @@ private val COUNTS_NUMBERS = setOf("timeseries", "trend", "candlestick", "barcha
  */
 fun processFields(frames: List<Frame>, source: FieldConfigSource, env: FieldEnv): List<DisplayFrame> {
     val names = FieldNames(frames)
-    // The settings of the field that rules are being applied to, for a rule can go by the name an earlier one gave.
-    var current: FieldConfig? = null
-    val rules = source.overrides.map { rule ->
-        fieldMatcher(rule.matcher) { field, frame, _ -> names.of(field, frame, current ?: field.config) } to rule.properties
-    }
+    // Settings as they are by now: a rule can go by the name that an earlier one gave.
+    var configs: Map<Field, FieldConfig> = emptyMap()
+    fun nameNow(field: Field, frame: Frame) = names.of(field, frame, configs[field] ?: field.config)
+    val rules = source.overrides.map { rule -> fieldMatcher(rule.matcher) { field, frame, _ -> nameNow(field, frame) } to rule.properties }
     var shared: ValueRange? = null
     var index = 0
     val taken = HashMap<String, Int>()
     return frames.mapIndexed { frameIndex, frame ->
         val origin = FrameOrigin(frame, frameIndex, source, env)
+        configs = origin.configs
         val fields = frame.fields.map { field ->
-            var config = field.config
-            val scope = DataScope(env, frame, frameIndex, field, name = { names.of(field, frame, config) }, shown = { origin.fields })
-            config = withDefaults(field, source.defaults, scope)
-            val settings = Settings(config, scope)
-            for ((matches, properties) in rules) {
-                current = settings.config
-                if (matches(field, frame, frames)) properties.forEach { (id, value) -> settings.set(id, value) }
-            }
-            current = null
-            config = complete(settings.config, env)
+            val scope = DataScope(origin, field, name = { names.of(field, frame, origin.configs[field] ?: field.config) })
+            origin.configs[field] = withDefaults(field, source.defaults, scope).withOrderedRange()
+            val settings = Settings(origin.configs, field, scope)
+            for ((matches, properties) in rules) if (matches(field, frame, frames)) properties.forEach { (id, value) -> settings.set(id, value) }
+            val config = complete(field, origin.configs.getValue(field), env)
+            origin.configs[field] = config
 
             val range = if (config.min != null && config.max != null) {
                 ValueRange(config.min, config.max).also { if (shared == null) shared = it }
@@ -51,11 +47,12 @@ fun processFields(frames: List<Frame>, source: FieldConfigSource, env: FieldEnv)
                 rangeOf(field, config)
             } else {
                 val all = shared ?: ValueRange { extent(frames) }.also { shared = it }
-                if (config.min == null && config.max == null) all else ValueRange { (config.min ?: all.min) to (config.max ?: all.max) }
+                if (config.min == null && config.max == null) all else ValueRange { ends(config, all.min, all.max) }
             }
             val title = names.of(field, frame, config)
-            val counts = if (env.panelType in COUNTS_NUMBERS) field.type == FieldType.NUMBER || field.type == FieldType.BOOLEAN else field.type != FieldType.TIME
-            displayField(field, config, FieldOrigin(origin, title, index, range, scope), if (field.type == FieldType.TIME) title else unique(title, taken))
+            val isTime = field.type == FieldType.TIME
+            val counts = if (env.panelType in COUNTS_NUMBERS) field.type == FieldType.NUMBER || field.type == FieldType.BOOLEAN else !isTime
+            displayField(field, config, FieldOrigin(origin, title, index, range, scope), if (isTime) title else unique(title, taken))
                 .also { if (counts) index++ }
         }
         origin.fields = fields
@@ -121,7 +118,8 @@ private fun merged(own: JSONObject, other: JSONObject): JSONObject {
     for (key in other.keys()) {
         val mine = own.opt(key)
         val theirs = other.get(key)
-        if (mine == null || mine == JSONObject.NULL) all.put(key, theirs) else if (mine is JSONObject && theirs is JSONObject) all.put(key, merged(mine, theirs))
+        if (mine == null || mine == JSONObject.NULL) all.put(key, theirs)
+        else if (mine is JSONObject && theirs is JSONObject) all.put(key, merged(mine, theirs))
     }
     return all
 }
@@ -129,21 +127,32 @@ private fun merged(own: JSONObject, other: JSONObject): JSONObject {
 private fun copyOf(json: JSONObject) = JSONObject().also { copy -> for (key in json.keys()) copy.put(key, json.get(key)) }
 
 /** What a field has when nothing says otherwise. */
-private fun complete(config: FieldConfig, env: FieldEnv): FieldConfig {
-    val isTurned = config.min != null && config.max != null && config.min > config.max
+private fun complete(field: Field, config: FieldConfig, env: FieldEnv): FieldConfig {
+    // Grafana's gauge takes percent for what they are, and not from the smallest to the largest.
+    val hundred = when (config.unit.takeIf { env.panelType == "gauge" && field.type == FieldType.NUMBER }) {
+        "percent" -> 100.0
+        "percentunit" -> 1.0
+        else -> null
+    }
     return config.copy(
         color = config.color ?: FieldColor(defaultColorMode(env.panelType, config.thresholds != null)),
         thresholds = config.thresholds ?: DEFAULT_THRESHOLDS,
-        min = if (isTurned) config.max else config.min,
-        max = if (isTurned) config.min else config.max,
-    )
+        min = config.min ?: hundred?.let { 0.0 },
+        max = config.max ?: hundred,
+    ).withOrderedRange()
 }
+
+private fun FieldConfig.withOrderedRange() = if (min != null && max != null && min > max) copy(min = max, max = min) else this
 
 /** The range of a field that doesn't share the panel's. */
 internal fun rangeOf(field: Field, config: FieldConfig): ValueRange = if (field.type != FieldType.NUMBER) ValueRange(0.0, 100.0) else ValueRange {
     val (min, max) = if (config.min != null && config.max != null) 0.0 to 0.0 else extent(listOf(Frame(fields = listOf(field))))
-    (config.min ?: min) to (config.max ?: max)
+    ends(config, min, max)
 }
+
+/** What is set, and what isn't from the data, but never the wrong way round. */
+private fun ends(config: FieldConfig, min: Double, max: Double): Pair<Double, Double> =
+    (config.min ?: minOf(min, config.max ?: min)) to (config.max ?: maxOf(max, config.min ?: max))
 
 /** The smallest and the largest number in all [frames], 0 to 0 when there's none. */
 private fun extent(frames: List<Frame>): Pair<Double, Double> {
@@ -165,14 +174,15 @@ private fun extent(frames: List<Frame>): Pair<Double, Double> {
 }
 
 /** Changes settings one property after another, as overrides do. */
-private class Settings(var config: FieldConfig, private val scope: DataScope) {
+private class Settings(private val configs: MutableMap<Field, FieldConfig>, private val field: Field, private val scope: DataScope) {
     /** The properties of type list that an override has set, for later ones add to it. */
     private val lists = HashSet<String>()
 
     fun set(id: String, value: Any?) {
         val text = value?.toString()
         val number = numberOf(value).takeIf { !it.isNaN() }
-        config = when (id) {
+        val config = configs.getValue(field)
+        configs[field] = when (id) {
             "displayName" -> config.copy(displayName = text?.let(scope::fill))
             "description" -> config.copy(description = text)
             "unit" -> config.copy(unit = text)

@@ -9,6 +9,7 @@ import io.github.yogevm15.grafana.dashboard.frame.Frame
 import io.github.yogevm15.grafana.dashboard.model.Matcher
 import io.github.yogevm15.grafana.dashboard.model.parseMatcher
 import io.github.yogevm15.grafana.dashboard.model.text
+import io.github.yogevm15.grafana.dashboard.vars.JsRegex
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -52,7 +53,10 @@ internal fun fieldMatcher(matcher: Matcher, nameOf: (Field, Frame, List<Frame>) 
         "byValue" -> byValue(options as? JSONObject)
         "anyMatch" -> all(options, nameOf).let { inner -> { field, frame, all -> inner.any { it(field, frame, all) } } }
         "allMatch" -> all(options, nameOf).let { inner -> { field, frame, all -> inner.all { it(field, frame, all) } } }
-        "invertMatch" -> parseMatcher(options as? JSONObject)?.let { fieldMatcher(it, nameOf) }.let { inner -> { f, frame, all -> inner == null || !inner(f, frame, all) } }
+        "invertMatch" -> {
+            val inner = parseMatcher(options as? JSONObject)?.let { fieldMatcher(it, nameOf) };
+            { field, frame, all -> inner == null || !inner(field, frame, all) }
+        }
         "alwaysMatch" -> { _, _, _ -> true }
         else -> { _, _, _ -> false }
     }
@@ -100,7 +104,7 @@ private fun byNames(names: Set<String>, nameOf: (Field, Frame, List<Frame>) -> S
 }
 
 private fun byPattern(pattern: String?, nameOf: (Field, Frame, List<Frame>) -> String): FieldMatcher {
-    val regex = pattern?.takeIf { it.isNotEmpty() }?.let(::jsRegex) ?: return { _, _, _ -> false }
+    val regex = pattern?.takeIf { it.isNotEmpty() }?.let(JsRegex::parseOrNull) ?: return { _, _, _ -> false }
     return { field, frame, all -> regex.matches(nameOf(field, frame, all)) }
 }
 
@@ -110,7 +114,7 @@ private fun byValue(options: JSONObject?): FieldMatcher {
     val right = options.opt("value").takeIf { it != JSONObject.NULL }
     return { field, _, _ ->
         val left = reduce(field, calc)
-        if (left is Boolean) left else compare(left, op, right)
+        if (calc == "allIsZero" || calc == "allIsNull") left == true else compare(left, op, right)
     }
 }
 
@@ -123,8 +127,8 @@ private fun compare(left: Any?, op: String, right: Any?): Boolean {
         op == "neq" -> l != r
         left is String && right is String -> ordered(left.compareTo(right), op)
         else -> {
-            val a = numberOf(left)
-            val b = numberOf(right)
+            val a = if (left == null) Double.NaN else looseNumber(left)
+            val b = if (right == null) Double.NaN else looseNumber(right)
             !a.isNaN() && !b.isNaN() && ordered(a.compareTo(b), op)
         }
     }
@@ -142,9 +146,9 @@ private fun ordered(sign: Int, op: String) = when (op) {
 fun frameMatcher(matcher: Matcher): (Frame) -> Boolean {
     val pattern = matcher.options?.let(::textOf).orEmpty()
     return when (matcher.id) {
-        "byName" -> jsRegex(pattern).let { regex -> { frame -> regex != null && regex.matches(frame.name.orEmpty()) } }
+        "byName" -> JsRegex.parseOrNull(pattern).let { regex -> { frame -> regex != null && regex.matches(frame.name.orEmpty()) } }
         "byRefId" -> {
-            val regex = if (pattern.startsWith("/")) jsRegex(pattern) else null
+            val regex = if (pattern.startsWith("/")) JsRegex.parseOrNull(pattern) else null
             val names = if (pattern.startsWith("/")) setOf(pattern) else pattern.split('|').toSet();
             { frame -> regex?.matches(frame.refId.orEmpty()) ?: (frame.refId.orEmpty() in names) }
         }
@@ -171,7 +175,7 @@ fun valueMatcher(id: String, options: Any?): (Any?) -> Boolean {
         "notEqual" -> { v -> !looselyEqual(v, wanted) }
         "substring" -> textOf(wanted).let { part -> { v -> part.isEmpty() || v is String && v.contains(part, ignoreCase = true) } }
         "notSubstring" -> textOf(wanted).let { part -> { v -> part.isNotEmpty() && v is String && v.isNotEmpty() && !v.contains(part, ignoreCase = true) } }
-        "regex" -> runCatching { Regex(portable(textOf(wanted))) }.getOrNull().let { regex -> { v -> v != null && regex != null && regex.containsMatchIn(textOf(v)) } }
+        "regex" -> JsRegex.parseOrNull("/${textOf(wanted)}/").let { regex -> { v -> v != null && regex != null && regex.matches(textOf(v)) } }
         "between" -> between(o)
         "inSet" -> texts(o?.arr("values")).toSet().let { set -> { v -> if (v == null) o?.opt("includeMissing") == true else textOf(v) in set } }
         else -> { _ -> false }

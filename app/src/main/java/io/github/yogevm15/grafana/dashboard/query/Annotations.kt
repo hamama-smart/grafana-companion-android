@@ -34,9 +34,18 @@ internal suspend fun grafanaAnnotations(
         Annotation(
             time, a.opt("timeEnd").asDouble()?.toLong()?.takeIf { it > time } ?: time,
             title = a.text("title") ?: a.text("alertName"), text = a.text("text").orEmpty(), tags = a.arr("tags")?.strings().orEmpty(),
-            color = color, source = name, newState = a.text("newState"), panelId = a.opt("panelId").asDouble()?.toInt()?.takeIf { it > 0 },
+            color = stateColor(a.text("newState")) ?: color, source = name, newState = a.text("newState"), panelId = a.opt("panelId").asDouble()?.toInt()?.takeIf { it > 0 },
         )
     }
+}
+
+/** Alert changes wear the color of their new state, whatever the query says. */
+private fun stateColor(state: String?): String? = when (state?.lowercase()?.substringBefore(' ')) {
+    "alerting", "error" -> "red"
+    "pending", "recovering" -> "yellow"
+    "normal", "ok" -> "green"
+    "nodata", "paused" -> "#808080"
+    else -> null
 }
 
 /** The query as it's sent. Older ones keep it next to the annotation's own settings. */
