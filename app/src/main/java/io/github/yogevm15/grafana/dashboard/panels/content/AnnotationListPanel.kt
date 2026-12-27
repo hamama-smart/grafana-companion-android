@@ -84,9 +84,7 @@ internal fun durationMs(text: String?): Long {
 @Composable
 fun AnnotationListPanel(props: PanelProps, modifier: Modifier = Modifier) {
     val options = props.panel.options
-    val loader = rememberLoader(
-        props, options, props.interpolator,
-    ) { loadAnnotations(props.host.rest ?: awaitCancellation(), options, props) }
+    val loader = rememberLoader(props, props.moment()) { loadAnnotations(props.host.rest ?: awaitCancellation(), options, props) }
     ListPanel(loader, Icons.Outlined.Bookmarks, stringResource(R.string.dash_content_annotations_none), modifier) { items ->
         itemsIndexed(items) { i, item -> AnnotationRow(item, options, i, items.size) { show(item, props) } }
     }

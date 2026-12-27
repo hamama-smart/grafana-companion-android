@@ -78,8 +78,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 @Immutable
-internal class LogOptions(json: JSONObject) {
-    val showTime = json.optBoolean("showTime")
+internal class LogOptions(json: JSONObject, isTable: Boolean) {
+    val showTime = json.optBoolean("showTime", isTable)
     val showLabels = json.optBoolean("showLabels")
     val showCommonLabels = json.optBoolean("showCommonLabels")
     val wraps = json.optBoolean("wrapLogMessage")
@@ -103,7 +103,7 @@ private fun <T> prepare(isQuick: Boolean, vararg keys: Any?, block: () -> T): T?
 
 @Composable
 fun LogsPanel(props: PanelProps, modifier: Modifier = Modifier) {
-    val options = remember(props.panel.options) { LogOptions(props.panel.options) }
+    val options = remember(props.panel.options) { LogOptions(props.panel.options, isTable = props.panel.type == "logstable") }
     val isQuick = props.frames.sumOf { it.rows } <= QUICK
     val list = prepare(isQuick, props.frames, options) {
         // Asked for here because it may take a while.

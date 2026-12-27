@@ -209,6 +209,16 @@ class TextTest {
         assertEquals("<pre data-language=\"\">&lt;div&gt;\n![a](b)</pre>", md("```\n<div>\n![a](b)\n```"))
     }
 
+    @Test fun themeMacros() {
+        val scheme = androidx.compose.material3.darkColorScheme()
+        fun filled(text: String) = fillTheme(text, scheme, isDark = true)
+        assertEquals("color: #6ccf8e; Dark 14px", filled("color: \${__theme.colors.success.text}; \${__theme.name} \${__theme.typography.fontSize}px"))
+        assertEquals("red light-red #ff7383", filled("\${__theme.visualization.hues.0.name} \${__theme.visualization.hues.0.shades.1.name} \${__theme.visualization.hues.0.shades.1.color}"))
+        // What isn't a plain value stays as written, so that a mistake is easy to see.
+        listOf("\${__theme.colors}", "\${__theme.spacing}", "\${__theme.colors.nope}", "\${__theme.colors.error}", "\${__theme.visualization.hues.9.name}").forEach { assertEquals(it, filled(it)) }
+        assertEquals(Color(0xFF3D71D9).copy(alpha = 0.15f), cssColor(filled("\${__theme.colors.info.transparent}")))
+    }
+
     @Test fun wordsOfHtml() {
         assertEquals("Deployed v2\nby me & you", plainText("<b>Deployed</b> v2<br>by me &amp; you"))
         assertEquals("a\nb", plainText("<p>a</p><p>b</p>"))

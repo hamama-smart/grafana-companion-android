@@ -53,9 +53,7 @@ private class DashboardGroup(val isStarred: Boolean, val dashboards: List<Dashbo
 @Composable
 fun DashboardListPanel(props: PanelProps, modifier: Modifier = Modifier) {
     val options = props.panel.options
-    val loader = rememberLoader(
-        props, options, props.interpolator,
-    ) { loadDashboards(props.host.rest ?: awaitCancellation(), options, props) }
+    val loader = rememberLoader(props, props.moment()) { loadDashboards(props.host.rest ?: awaitCancellation(), options, props) }
     val stars = remember { mutableStateMapOf<String, Boolean>() }
     val scope = rememberCoroutineScope()
     val hasHeadings = options.optBoolean("showHeadings", true)

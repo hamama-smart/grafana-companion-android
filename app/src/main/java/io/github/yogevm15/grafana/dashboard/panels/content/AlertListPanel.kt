@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -59,7 +60,7 @@ fun AlertListPanel(props: PanelProps, modifier: Modifier = Modifier) {
     val options = remember(
         props.panel.options, props.interpolator,
     ) { AlertListOptions(props.panel.options) { props.interpolator.replace(it) } }
-    val loader = rememberLoader(props, options.dataSource) { listOf(loadRules(props.host.rest ?: awaitCancellation(), options)) }
+    val loader = rememberLoader(props, props.moment()) { listOf(loadRules(props.host.rest ?: awaitCancellation(), options)) }
     val state by loader.state
     val rules = remember(state.value, options) { state.value?.let { filterRules(it.single(), options, props.dashboardUid()) } }
     if (options.isStat && rules != null) {
@@ -156,7 +157,7 @@ private fun RuleRow(rule: AlertRule, showInstances: Boolean, index: Int, count: 
                             R.plurals.alert_instances, instances.size, instances.size,
                         ) else null, rule.folder,
                     ),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    maxLines = if (LocalDensity.current.fontScale >= 1.3f) 2 else 1, overflow = TextOverflow.Ellipsis,
                 )
                 if (listsInstances) {
                     instances.take(MAX_INSTANCES).forEach { InstanceLine(it, rule) }
@@ -166,13 +167,14 @@ private fun RuleRow(rule: AlertRule, showInstances: Boolean, index: Int, count: 
                 }
             }
         },
-        trailingContent = rule.severity?.let { { Severity(it) } },
+        trailingContent = rule.severity?.let { { Severity(it, state) } },
     ) { Text(rule.name, maxLines = 2, overflow = TextOverflow.Ellipsis) }
 }
 
 @Composable
-private fun Severity(severity: String) {
-    val look = when (severity.lowercase()) {
+private fun Severity(severity: String, state: AlertState) {
+    // Nothing is critical about a rule that is fine.
+    val look = when (if (state == AlertState.NORMAL) "" else severity.lowercase()) {
         "critical", "page", "emergency", "p1" -> look(AlertState.FIRING)
         "warning", "high", "major", "error", "p2" -> look(AlertState.PENDING)
         else -> look(AlertState.NO_DATA)
@@ -219,7 +221,7 @@ private fun InstanceRow(rule: AlertRule, instance: AlertInstance, groupBy: List<
                 )
             }
         },
-        trailingContent = instance.labels["severity"]?.takeIf { "severity" !in groupBy }?.let { { Severity(it) } },
+        trailingContent = instance.labels["severity"]?.takeIf { "severity" !in groupBy }?.let { { Severity(it, instance.state) } },
     ) { Text(rule.name, maxLines = 2, overflow = TextOverflow.Ellipsis) }
 }
 
@@ -245,8 +247,9 @@ private fun AlertCount(count: Int, props: PanelProps, modifier: Modifier) {
     val plain = MaterialTheme.colorScheme.onSurface
     val content = if (isFilled) textOn(ground, plain) else if (color == Color.Unspecified) plain else readable(color, ground, plain)
     Column(
-        modifier.finiteHeight().fillMaxSize().then(if (isFilled) Modifier.background(ground) else Modifier)
-            .clickable(role = Role.Button) { props.host.openUrl("/alerting/list") }.padding(12.dp),
+        modifier.fillMaxWidth().then(if (isFilled) Modifier.background(ground) else Modifier)
+            .clickable(role = Role.Button) { props.host.openUrl("/alerting/list") }
+            .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp),
         Arrangement.Center, Alignment.CenterHorizontally,
     ) {
         Text(

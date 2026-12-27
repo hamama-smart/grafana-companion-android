@@ -13,6 +13,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertCountEquals
@@ -337,8 +340,8 @@ class ContentScreensTest {
         val rules = Regex("2026-12-2\\dT[\\d:]+Z").replace(RULES) { m -> Instant.ofEpochMilli(now - (NOW - Instant.parse(m.value).toEpochMilli())).toString() }
         val host = FakeHost("api/prometheus/grafana/api/v1/rules" to rules)
         show(
-            Look.LIGHT, host, Card("alertlist", """{"sortOrder":3,"showInstances":true}""", 470.dp),
-            Card("alertlist", """{"viewMode":"stat"}""", 120.dp),
+            Look.LIGHT, host, Card("alertlist", """{"sortOrder":3,"showInstances":true}""", null),
+            Card("alertlist", """{"viewMode":"stat"}""", null),
             Card("alertlist", """{"alertName":"nothing like it"}""", 140.dp),
         )
         waitFor("High error rate")
@@ -362,10 +365,30 @@ class ContentScreensTest {
         rule.save("lists-rtl")
     }
 
+    @Test fun aListIsKeptUntilTheNextRefresh() {
+        val host = FakeHost("api/search" to DASHBOARDS)
+        val base = props(panel("dashlist", "{}"), emptyList(), host = host)
+        fun refreshed() = PanelProps(base.id, base.panel, base.frames, base.window, base.zone, false, object : Interpolator by Filled {}, host = host)
+        var props by mutableStateOf(refreshed())
+        var isShown by mutableStateOf(true)
+        rule.setContent { Themed(Look.LIGHT) { if (isShown) DashboardListPanel(props) } }
+        waitFor("API latency")
+        assertEquals(1, host.asked.size)
+        isShown = false
+        rule.waitForIdle()
+        isShown = true
+        // There at once, without grey rows, and nobody asked again.
+        rule.onNodeWithText("API latency").assertIsDisplayed()
+        assertEquals(1, host.asked.size)
+        // The time of a dashboard may stay the same when it's refreshed.
+        props = refreshed()
+        rule.waitUntil(10_000) { rule.waitForIdle(); host.asked.size == 2 }
+    }
+
     @Test fun listsWithoutAnything() {
         val host = FakeHost("api/search" to "[]", "api/annotations" to "[]")
         show(
-            Look.LIGHT, host, Card("dashlist", "{}", 170.dp), Card("dashlist", """{"showStarred":false,"showRecentlyViewed":true}""", 170.dp),
+            Look.LIGHT, host, Card("dashlist", "{}", null), Card("dashlist", """{"showStarred":false,"showRecentlyViewed":true}""", 170.dp),
             Card("annolist", "{}", 140.dp), Card("alertlist", "{}", 180.dp),
         )
         waitFor("No starred dashboards")
