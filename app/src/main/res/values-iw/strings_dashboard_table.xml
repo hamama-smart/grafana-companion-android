@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dash_table_sort">מיון</string>
+    <string name="dash_table_not_sorted">לא ממוין</string>
+    <string name="dash_table_sorted_up">ממוין, מהנמוך לגבוה</string>
+    <string name="dash_table_sorted_down">ממוין, מהגבוה לנמוך</string>
+    <string name="dash_table_filter">סינון לפי %1$s</string>
+    <string name="dash_table_filter_search">חיפוש, או השוואה כמו &gt; 80</string>
+    <string name="dash_table_select_found">בחירת כל מה שנמצא</string>
+    <string name="dash_table_empty_value">ריק</string>
+    <string name="dash_table_details">הצגת השורה המלאה</string>
+    <string name="dash_table_row">שורה %1$s מתוך %2$s</string>
+    <string name="dash_table_previous">השורה הקודמת</string>
+    <string name="dash_table_next">השורה הבאה</string>
+    <string name="dash_table_copy">העתקת %1$s</string>
+    <string name="dash_table_open_link">פתיחת הקישור</string>
+    <string name="dash_table_open_row">הצגת הטבלה שבשורה</string>
+    <string name="dash_table_close_row">הסתרת הטבלה שבשורה</string>
+    <string name="dash_table_no_rows">אין שורות</string>
+    <string name="dash_table_no_match">אין שורות שמתאימות לסינון</string>
+    <string name="dash_table_count">כמות</string>
+    <string name="dash_table_frame">טבלה</string>
+    <string name="dash_table_pick_frame">בחירת טבלה</string>
+    <plurals name="dash_table_rows">
+        <item quantity="one">שורה אחת</item>
+        <item quantity="two">%1$s שורות</item>
+        <item quantity="other">%1$s שורות</item>
+    </plurals>
+    <plurals name="dash_table_rows_of">
+        <item quantity="one">%1$s מתוך שורה אחת</item>
+        <item quantity="two">%1$s מתוך %2$s שורות</item>
+        <item quantity="other">%1$s מתוך %2$s שורות</item>
+    </plurals>
+</resources>

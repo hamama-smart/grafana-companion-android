@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Text panels -->
+    <string name="dash_content_picture">Picture</string>
+    <string name="dash_content_embedded">Embedded page</string>
+
+    <!-- Logs -->
+    <string name="dash_content_logs_empty">No log lines</string>
+    <string name="dash_content_logs_search">Search log lines</string>
+    <string name="dash_content_logs_wrap">Wrap lines</string>
+    <string name="dash_content_logs_labels">Labels</string>
+    <string name="dash_content_logs_fields">Fields</string>
+    <string name="dash_content_logs_previous">Previous line</string>
+    <string name="dash_content_logs_next">Next line</string>
+    <string name="dash_content_level_critical">Critical</string>
+    <string name="dash_content_level_error">Error</string>
+    <string name="dash_content_level_warning">Warning</string>
+    <string name="dash_content_level_info">Info</string>
+    <string name="dash_content_level_debug">Debug</string>
+    <string name="dash_content_level_trace">Trace</string>
+    <string name="dash_content_level_other">Other</string>
+
+    <!-- Lists -->
+    <string name="dash_content_forbidden">You don\'t have permission to see this</string>
+    <string name="dash_content_dashboards_found">Dashboards</string>
+    <string name="dash_content_dashboards_no_stars">No starred dashboards</string>
+    <string name="dash_content_dashboards_recent">This panel lists what you viewed last in the browser. On the phone, that\'s on Home.</string>
+    <string name="dash_content_alerts_none">No matching alert rules</string>
+    <string name="dash_content_alerts_ungrouped">Without these labels</string>
+    <string name="dash_content_state_firing">Firing</string>
+    <string name="dash_content_state_pending">Pending</string>
+    <string name="dash_content_state_recovering">Recovering</string>
+    <string name="dash_content_state_normal">Normal</string>
+    <string name="dash_content_state_no_data">No data</string>
+    <string name="dash_content_state_error">Error</string>
+    <plurals name="dash_content_alert_rules">
+        <item quantity="one">alert rule</item>
+        <item quantity="other">alert rules</item>
+    </plurals>
+    <string name="dash_content_annotations_none">No annotations</string>
+    <string name="dash_content_annotation">Annotation</string>
+    <string name="dash_content_news_none">No news</string>
+    <string name="dash_content_news_failed">Couldn\'t load the news</string>
+</resources>

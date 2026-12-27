@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Names of calculations, as in Grafana. "*" says that empty values are skipped. -->
+    <string name="dash_field_calc_last_not_null">Last *</string>
+    <string name="dash_field_calc_last">Last</string>
+    <string name="dash_field_calc_first_not_null">First *</string>
+    <string name="dash_field_calc_first">First</string>
+    <string name="dash_field_calc_min">Min</string>
+    <string name="dash_field_calc_max">Max</string>
+    <string name="dash_field_calc_mean">Mean</string>
+    <string name="dash_field_calc_median">Median</string>
+    <string name="dash_field_calc_variance">Variance</string>
+    <string name="dash_field_calc_std_dev">StdDev</string>
+    <string name="dash_field_calc_sum">Total</string>
+    <string name="dash_field_calc_count">Count</string>
+    <string name="dash_field_calc_count_all">Count all</string>
+    <string name="dash_field_calc_range">Range</string>
+    <string name="dash_field_calc_delta">Delta</string>
+    <string name="dash_field_calc_step">Step</string>
+    <string name="dash_field_calc_diff">Difference</string>
+    <string name="dash_field_calc_diff_percent">Difference percent</string>
+    <string name="dash_field_calc_min_above_zero">Min (above zero)</string>
+    <string name="dash_field_calc_all_zeros">All zeros</string>
+    <string name="dash_field_calc_all_nulls">All nulls</string>
+    <string name="dash_field_calc_change_count">Change count</string>
+    <string name="dash_field_calc_distinct_count">Distinct count</string>
+    <string name="dash_field_calc_all_values">All values</string>
+    <string name="dash_field_calc_unique_values">All unique values</string>
+</resources>
