@@ -174,9 +174,9 @@ private fun unitOf(density: Density): Float = density.density * sqrt(density.fon
 private fun textStyles(): TextStyles {
     val type = MaterialTheme.typography
     return remember(type) {
-        val title = type.labelMedium.copy(textAlign = TextAlign.Center, textDirection = TextDirection.Content, fontWeight = FontWeight.Medium)
+        val title = type.labelMedium.copy(textAlign = TextAlign.Center, textDirection = TextDirection.ContentOrLtr, fontWeight = FontWeight.Medium)
         TextStyles(
-            title, type.labelSmall.copy(textAlign = TextAlign.Center, textDirection = TextDirection.Content, fontWeight = FontWeight.Normal),
+            title, type.labelSmall.copy(textAlign = TextAlign.Center, textDirection = TextDirection.ContentOrLtr, fontWeight = FontWeight.Normal),
             type.labelMedium.tabular.copy(textDirection = TextDirection.Ltr, fontWeight = FontWeight.SemiBold),
             type.labelSmall.tabular.copy(textDirection = TextDirection.Ltr, fontWeight = FontWeight.Normal),
         )

@@ -181,7 +181,7 @@ internal fun layOut(
         val top = (if (chart.any { it.style.showValues }) height + 4.dp.toPx() else height / 2f) + if (hasTitles) height + 6.dp.toPx() else 0f
         val name = horizontal.field?.let { f ->
             measurer.measure(
-                SeriesStyle.of(f.config.custom).axisLabel ?: f.title, text.label.copy(textDirection = TextDirection.Content), TextOverflow.Ellipsis,
+                SeriesStyle.of(f.config.custom).axisLabel ?: f.title, text.label.copy(textDirection = TextDirection.ContentOrLtr), TextOverflow.Ellipsis,
                 maxLines = 1, constraints = Constraints(maxWidth = size.width.toInt()),
             )
         }
@@ -221,7 +221,7 @@ internal fun layOut(
             val width = ((labels.maxOfOrNull { it.size.width } ?: 0) + gap).coerceAtLeast(minOf(least, size.width * 0.3f))
             val title = first.style.axisLabel?.let {
                 measurer.measure(
-                    it, style.copy(textDirection = TextDirection.Content), TextOverflow.Ellipsis, maxLines = 1,
+                    it, style.copy(textDirection = TextDirection.ContentOrLtr), TextOverflow.Ellipsis, maxLines = 1,
                     constraints = Constraints(maxWidth = (size.width / maxOf(1, sides.size) - gap).toInt().coerceAtLeast(0)),
                 )
             }

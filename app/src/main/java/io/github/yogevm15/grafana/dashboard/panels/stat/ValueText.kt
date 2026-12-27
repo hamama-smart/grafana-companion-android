@@ -80,7 +80,7 @@ internal fun numberStyle(weight: FontWeight = FontWeight.Medium): TextStyle = Ma
 /** How names and small values are written. */
 @Composable
 internal fun labelStyle(): TextStyle = MaterialTheme.typography.labelLarge.copy(
-    fontFeatureSettings = "tnum", lineHeight = 1.25.em, textDirection = TextDirection.Content,
+    fontFeatureSettings = "tnum", lineHeight = 1.25.em, textDirection = TextDirection.ContentOrLtr,
     lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
 )
 

@@ -228,8 +228,8 @@ private fun rememberTableType(): TableType {
             // Without a cache it may be used on any thread.
             TextMeasurer(resolver, density, direction, cacheSize = 0), density, body,
             mono = body.copy(fontFamily = FontFamily.Monospace, fontSize = typography.bodySmall.fontSize, letterSpacing = 0.sp),
-            header = typography.labelMedium.copy(fontWeight = FontWeight.Medium, textDirection = TextDirection.Content),
-            label = typography.labelMedium.copy(fontFeatureSettings = "tnum", textDirection = TextDirection.Content),
+            header = typography.labelMedium.copy(fontWeight = FontWeight.Medium, textDirection = TextDirection.ContentOrLtr),
+            label = typography.labelMedium.copy(fontFeatureSettings = "tnum", textDirection = TextDirection.ContentOrLtr),
         )
     }
 }

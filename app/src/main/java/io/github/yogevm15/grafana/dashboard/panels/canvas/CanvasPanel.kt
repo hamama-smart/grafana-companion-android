@@ -119,7 +119,7 @@ fun CanvasPanel(props: PanelProps, modifier: Modifier = Modifier) {
         viewport.measure(view, size, density.density, scene.image != null)
         val scale by remember { derivedStateOf { viewport.steadyScale } }
         val measurer = rememberTextMeasurer(0)
-        val style = MaterialTheme.typography.bodyMedium.tabular.copy(textDirection = TextDirection.Content, letterSpacing = TextUnit.Unspecified, textMotion = TextMotion.Animated, lineHeight = 1.2.em)
+        val style = MaterialTheme.typography.bodyMedium.tabular.copy(textDirection = TextDirection.ContentOrLtr, letterSpacing = TextUnit.Unspecified, textMotion = TextMotion.Animated, lineHeight = 1.2.em)
         val writes = remember(scene) { plan.spots.map { style.copy(fontWeight = if (it.node.type == "metric-value" || it.node.type == "button") FontWeight.Medium else null) } }
         // Boxes drawn by hand on a page are some hundreds at most. For more, looking at all pairs would take long.
         val others = remember(plan) { if (plan.spots.size > 800) emptyList() else plan.spots.filter { !it.node.isBare }.map { it.bounds } }

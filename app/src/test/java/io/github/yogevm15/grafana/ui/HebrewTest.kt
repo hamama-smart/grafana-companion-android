@@ -3,16 +3,23 @@ package io.github.yogevm15.grafana.ui
 import android.text.format.DateUtils
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.LeaveNothingBehind
 import io.github.yogevm15.grafana.alerts.ui.spanLabel
 import io.github.yogevm15.grafana.data.BrowseFilter
 import io.github.yogevm15.grafana.data.BrowseIndex
+import io.github.yogevm15.grafana.dashboard.panels.PANEL_TYPES
+import io.github.yogevm15.grafana.dashboard.panel
+import io.github.yogevm15.grafana.dashboard.props
+import io.github.yogevm15.grafana.dashboard.series
 import io.github.yogevm15.grafana.ui.screens.BrowseActions
 import io.github.yogevm15.grafana.ui.screens.BrowseScreen
 import io.github.yogevm15.grafana.ui.screens.HomeActions
@@ -62,6 +69,13 @@ class HebrewTest {
         val filter = BrowseFilter(starredOnly = true)
         show { BrowseScreen(state, BrowseState(filter, index, index.browse(filter, emptyList())), TextFieldState(), BrowseActions(), PaddingValues()) }
         names.forEach(::assertReadsWell)
+    }
+
+    @Test fun `a minus stays in front in a legend`() {
+        val panel = panel("timeseries", """{"legend":{"showLegend":true,"displayMode":"list","placement":"bottom"}}""")
+        show { PANEL_TYPES.getValue("timeseries").view(props(panel, series("-25" to listOf(1.0, 2.0), "+50" to listOf(2.0, 1.0))), Modifier.size(300.dp, 200.dp)) }
+        assertReadsWell("-25")
+        assertReadsWell("+50")
     }
 
     @Test fun `days are counted as people say them`() {
