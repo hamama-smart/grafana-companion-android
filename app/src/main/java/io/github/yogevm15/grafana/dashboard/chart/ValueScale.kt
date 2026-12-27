@@ -112,6 +112,8 @@ private fun linearScale(low: Double, high: Double, o: ScaleOptions, target: Int)
     }
     if (hardMin != null && (o.softMin == null || lo <= hardMin || o.isCentered)) { lo = hardMin; keepsLow = true }
     if (hardMax != null && (o.softMax == null || hi >= hardMax || o.isCentered)) { hi = hardMax; keepsHigh = true }
+    // Everything, a soft limit too, is on one side of what the axis may show.
+    if (hi <= lo && hardMin != null && hardMax != null && hardMin < hardMax) { lo = hardMin; hi = hardMax; keepsLow = true; keepsHigh = true }
     if (hi <= lo) if (hardMin == null && hardMax != null) lo = hi - maxOf(abs(hi), 1.0) else hi = lo + maxOf(abs(lo), 1.0)
     val range = hi - lo
     if (!range.isFinite()) return ValueScale(-Double.MAX_VALUE / 4, Double.MAX_VALUE / 4, listOf(0.0))
