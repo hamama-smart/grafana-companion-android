@@ -4,14 +4,13 @@ import io.github.yogevm15.grafana.assistant.engine.ValueFormat
 import io.github.yogevm15.grafana.assistant.engine.obj
 import io.github.yogevm15.grafana.dashboard.field.DisplayField
 import io.github.yogevm15.grafana.dashboard.field.DisplayFrame
+import io.github.yogevm15.grafana.dashboard.frame.Field
 import io.github.yogevm15.grafana.dashboard.frame.FieldType
+import io.github.yogevm15.grafana.dashboard.model.FieldConfig
 import io.github.yogevm15.grafana.dashboard.model.asDouble
 import io.github.yogevm15.grafana.dashboard.model.text
-import kotlin.math.floor
-import kotlin.math.log10
-import kotlin.math.ln
-import kotlin.math.pow
-import kotlin.math.roundToInt
+import io.github.yogevm15.grafana.dashboard.query.TimeWindow
+import io.github.yogevm15.grafana.dashboard.transform.calculateHeatmap
 import kotlin.math.sqrt
 import org.json.JSONObject
 
@@ -39,8 +38,8 @@ internal class HeatGrid(
     /** Where the numbers come from: a field for each row, and the row in it for each column. */
     val fields: List<DisplayField> = emptyList(),
     val sourceRows: IntArray = IntArray(0),
-    /** The field with the values, for how to show them. */
-    val valueField: DisplayField? = null,
+    /** How to show the values. */
+    val valueConfig: FieldConfig = FieldConfig(),
 ) {
     val columns: Int get() = lefts.size
     val rows: Int get() = lows.size
@@ -50,11 +49,16 @@ internal class HeatGrid(
 private const val MAX_CELLS = 4_000_000
 
 /** Finds the cells in whatever a data source gave, or counts them when the panel asks for it. Null when there are none. */
-internal fun heatGrid(frames: List<DisplayFrame>, options: JSONObject): HeatGrid? {
+internal fun heatGrid(frames: List<DisplayFrame>, options: JSONObject, window: TimeWindow? = null): HeatGrid? {
     val filled = frames.filter { it.rows > 0 && it.fields.size > 1 }
     if (filled.isEmpty()) return null
-    if (options.optBoolean("calculate")) return calculated(filled, options.obj("calculation"))
-    filled.firstOrNull { it.frame.meta.type == "heatmap-cells" }?.let { return cells(it, options) }
+    if (options.optBoolean("calculate")) {
+        val counted = runCatching {
+            calculateHeatmap(filled.map { it.frame }, options.obj("calculation") ?: JSONObject(), window?.from, window?.to)
+        }.getOrNull() ?: return null
+        return cells(counted.fields.map { it to it.config }, options)
+    }
+    filled.firstOrNull { it.frame.meta.type == "heatmap-cells" }?.let { frame -> return cells(frame.fields.map { it.field to it.config }, options) }
     val rows = filled.firstOrNull { it.frame.meta.type == "heatmap-rows" }
     return rows(if (rows != null) listOf(rows) else filled, options)
 }
@@ -122,7 +126,7 @@ private fun rows(frames: List<DisplayFrame>, options: JSONObject): HeatGrid? {
     if (areNumbers && (scale == "linear" || scale == "log" || scale == "symlog") && sorted.map { it.number }.distinct().size == n) {
         val log = if (scale == "linear") 0 else if (rowsFrame.obj("yBucketScale")?.opt("log").asDouble() == 10.0) 10 else 2
         val (lows, highs) = bounds(DoubleArray(n) { sorted[it].number!! }, bound, log)
-        return HeatGrid(lefts, rights, lows, highs, values, isTime, bound, log = log, fields = sorted.map { it.field }, sourceRows = sourceRows, valueField = sorted.first().field)
+        return HeatGrid(lefts, rights, lows, highs, values, isTime, bound, log = log, fields = sorted.map { it.field }, sourceRows = sourceRows, valueConfig = sorted.first().field.config)
     }
     val axis = options.obj("yAxis")
     val unit = axis?.text("unit")
@@ -132,7 +136,7 @@ private fun rows(frames: List<DisplayFrame>, options: JSONObject): HeatGrid? {
         lefts, rights, DoubleArray(n) { it.toDouble() }, DoubleArray(n) { it + 1.0 }, values, isTime, bound,
         names = sorted.map { s -> if (format != null && s.number?.isFinite() == true) format.format(s.number) else s.name },
         lowest = if (bound == Bound.UPPER) (if (sorted.first().number?.let { it < 0 } == true) "" else format?.format(0.0) ?: "0") else null,
-        fields = sorted.map { it.field }, sourceRows = sourceRows, valueField = sorted.first().field,
+        fields = sorted.map { it.field }, sourceRows = sourceRows, valueConfig = sorted.first().field.config,
     )
 }
 
@@ -163,16 +167,16 @@ private fun bounds(at: DoubleArray, bound: Bound, log: Int): Pair<DoubleArray, D
 }
 
 /** A row in the frame for each cell. */
-private fun cells(frame: DisplayFrame, options: JSONObject): HeatGrid? {
-    fun field(vararg names: String) = names.firstNotNullOfOrNull { name -> frame.fields.firstOrNull { it.field.name == name } }
-    val xField = field("x", "xMax", "xMin") ?: frame.fields.first()
-    val yField = field("y", "yMin", "yMax") ?: frame.fields.getOrNull(1) ?: return null
-    val yMax = field("yMax").takeIf { yField.field.name == "yMin" }
-    val valueField = field("count") ?: frame.fields.firstOrNull { it.type == FieldType.NUMBER && it !== xField && it !== yField && it !== yMax } ?: return null
-    val xs = if (xField.type == FieldType.TIME) DoubleArray(xField.field.size) { xField.field.times[it].toDouble() } else xField.field.numbers
-    val ys = yField.field.numbers
-    val tops = yMax?.field?.numbers
-    val counts = valueField.field.numbers
+private fun cells(fields: List<Pair<Field, FieldConfig>>, options: JSONObject): HeatGrid? {
+    fun field(vararg names: String) = names.firstNotNullOfOrNull { name -> fields.firstOrNull { it.first.name == name } }
+    val (xField, xConfig) = field("x", "xMax", "xMin") ?: fields.first()
+    val (yField, yConfig) = field("y", "yMin", "yMax") ?: fields.getOrNull(1) ?: return null
+    val yMax = field("yMax")?.first.takeIf { yField.name == "yMin" }
+    val (valueField, valueConfig) = field("count") ?: fields.firstOrNull { (f) -> f.type == FieldType.NUMBER && f !== xField && f !== yField && f !== yMax } ?: return null
+    val xs = if (xField.type == FieldType.TIME) DoubleArray(xField.size) { xField.times[it].toDouble() } else xField.numbers
+    val ys = yField.numbers
+    val tops = yMax?.numbers
+    val counts = valueField.numbers
     val size = minOf(xs.size, ys.size, counts.size)
 
     val x = xs.filter(Double::isFinite).toSortedSet().toDoubleArray()
@@ -190,11 +194,11 @@ private fun cells(frame: DisplayFrame, options: JSONObject): HeatGrid? {
     }
 
     val isTime = xField.type == FieldType.TIME
-    val step = xField.config.interval ?: xField.field.config.interval ?: usualStep(x) ?: if (isTime) 60_000.0 else 1.0
-    val offset = when (xField.field.name) { "xMax" -> -step; "xMin" -> 0.0; else -> if (isTime) 0.0 else -step / 2 }
+    val step = xConfig.interval?.takeIf { xField.name == "xMax" } ?: usualStep(x) ?: if (isTime) 60_000.0 else 1.0
+    val offset = when (xField.name) { "xMax" -> -step; "xMin" -> 0.0; else -> if (isTime) 0.0 else -step / 2 }
     val lefts = DoubleArray(x.size) { x[it] + offset }
     val rights = DoubleArray(x.size) { lefts[it] + step }
-    val scale = yField.config.custom.obj("scaleDistribution") ?: yField.field.config.custom.obj("scaleDistribution")
+    val scale = yConfig.custom.obj("scaleDistribution")
     val ofRows = options.obj("rowsFrame")?.obj("yBucketScale")
     val type = (ofRows ?: scale)?.text("type")
     val log = when {
@@ -202,94 +206,9 @@ private fun cells(frame: DisplayFrame, options: JSONObject): HeatGrid? {
         else -> 0
     }
     val (lows, highs) = if (tops != null) DoubleArray(pairs.size) { pairs[it].first } to DoubleArray(pairs.size) { pairs[it].second }
-    else bounds(DoubleArray(pairs.size) { pairs[it].first }, when (yField.field.name) { "yMax" -> Bound.UPPER; "yMin" -> Bound.LOWER; else -> Bound.MIDDLE }, log)
-    val bound = if (tops == null && yField.field.name !in setOf("yMin", "yMax")) Bound.MIDDLE else Bound.LOWER
-    return HeatGrid(lefts, rights, lows, highs, values, isTime, bound, log = log, valueField = valueField)
-}
-
-private val TIME_SIZES = longArrayOf(
-    1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10_000, 15_000, 30_000, 60_000, 120_000, 300_000, 600_000, 900_000, 1_800_000,
-    3_600_000, 7_200_000, 10_800_000, 14_400_000, 21_600_000, 28_800_000, 43_200_000, 86_400_000, 172_800_000, 259_200_000, 345_600_000, 432_000_000,
-    518_400_000, 604_800_000, 1_209_600_000, 2_592_000_000, 7_776_000_000, 15_552_000_000, 31_536_000_000,
-)
-
-/** The first round number above [v]. */
-internal fun roundAbove(v: Double): Double {
-    if (v <= 0 || !v.isFinite()) return 1.0
-    val magnitude = 10.0.pow(floor(log10(v)))
-    return listOf(1.0, 2.0, 2.5, 5.0).map { it * magnitude }.firstOrNull { it > v } ?: (10 * magnitude)
-}
-
-private val DURATION = Regex("""(\d+(?:\.\d+)?)\s*(ms|[smhdwMy])""")
-
-/** "1h30m" or "90000" in ms. */
-internal fun durationMs(text: String?): Double? {
-    text ?: return null
-    text.trim().toDoubleOrNull()?.let { return it }
-    return DURATION.findAll(text).map { m ->
-        m.groupValues[1].toDouble() * when (m.groupValues[2]) {
-            "ms" -> 1.0; "s" -> 1e3; "m" -> 6e4; "h" -> 3.6e6; "d" -> 8.64e7; "w" -> 6.048e8; "M" -> 2.592e9; else -> 3.1536e10
-        }
-    }.toList().ifEmpty { return null }.sum()
-}
-
-/** Counts how many values of all series fall into each bucket. */
-private fun calculated(frames: List<DisplayFrame>, options: JSONObject?): HeatGrid? {
-    val points = frames.flatMap { frame ->
-        val x = frame.time ?: frame.fields.first { it.type == FieldType.NUMBER || frame.fields.last() === it }
-        frame.fields.filter { it.type == FieldType.NUMBER && it !== x }.map { x to it }
-    }
-    if (points.isEmpty()) return null
-    val isTime = points.first().first.type == FieldType.TIME
-    val xOptions = options?.obj("xBuckets")
-    val yOptions = options?.obj("yBuckets")
-    val scale = yOptions?.obj("scale")
-    val log = if (scale?.text("type") == "log") (if (scale.opt("log").asDouble() == 10.0) 10 else 2) else 0
-    fun forEach(action: (Double, Double) -> Unit) = points.forEach { (xField, yField) ->
-        val ys = yField.field.numbers
-        val times = if (isTime) xField.field.times else null
-        val numbers = if (isTime) null else xField.field.numbers
-        for (i in 0 until minOf(ys.size, xField.field.size)) {
-            val x = times?.get(i)?.toDouble() ?: numbers!![i]
-            if (ys[i].isFinite() && x.isFinite() && (log == 0 || ys[i] > 0)) action(x, ys[i])
-        }
-    }
-    var minX = Double.POSITIVE_INFINITY; var maxX = Double.NEGATIVE_INFINITY
-    var minY = Double.POSITIVE_INFINITY; var maxY = Double.NEGATIVE_INFINITY
-    forEach { x, y -> minX = minOf(minX, x); maxX = maxOf(maxX, x); minY = minOf(minY, y); maxY = maxOf(maxY, y) }
-    if (minX > maxX) return null
-
-    fun size(o: JSONObject?, min: Double, max: Double, isTime: Boolean, count: Double): Double {
-        val value = if (isTime && o?.text("mode") != "count") durationMs(o?.text("value")) else o?.text("value")?.toDoubleOrNull()
-        val isValid = value != null && value > 0 && value.isFinite()
-        if (isValid && o?.text("mode") != "count") return value!!
-        // One moment only: some width to see it.
-        if (max <= min) return if (isTime) 60_000.0 else 1.0
-        val about = (max - min) / ((if (isValid) value!! else count) - 1).coerceAtLeast(1.0)
-        return if (isTime) TIME_SIZES.firstOrNull { it > about }?.toDouble() ?: about else roundAbove(about)
-    }
-    // A size that would need more buckets than there are pixels is a mistake.
-    fun limit(size: Double, span: Double, most: Int) = if (span / size > most) roundAbove(span / most) else size
-    val xSize = limit(size(xOptions, minX, maxX, isTime, 20.0), maxX - minX, 4000)
-    // On a logarithmic scale the value says into how many parts each power is split.
-    val ySize = if (log > 0) 1 / (yOptions?.text("value")?.toDoubleOrNull()?.takeIf { it > 0 } ?: 1.0).coerceAtMost(100.0)
-    else limit(size(yOptions, minY, maxY, false, 10.0), maxY - minY, 1000)
-    val base = ln(log.coerceAtLeast(2).toDouble())
-    fun yOf(v: Double) = if (log > 0) ln(v) / base else v
-    // A tiny bit more, so 3 / 0.1 isn't just below 30.
-    fun bin(v: Double, size: Double) = floor(v / size + 1e-9)
-    val firstX = bin(minX, xSize)
-    val firstY = bin(yOf(minY), ySize)
-    val columns = (bin(maxX, xSize) - firstX).roundToInt() + 1
-    val rows = (bin(yOf(maxY), ySize) - firstY).roundToInt() + 1
-    if (columns.toLong() * rows > MAX_CELLS) return null
-    val counts = DoubleArray(columns * rows)
-    forEach { x, y -> counts[(bin(x, xSize) - firstX).toInt().coerceIn(0, columns - 1) * rows + (bin(yOf(y), ySize) - firstY).toInt().coerceIn(0, rows - 1)]++ }
-    fun edge(i: Int) = ((firstY + i) * ySize).let { if (log > 0) log.toDouble().pow(it) else it }
-    return HeatGrid(
-        DoubleArray(columns) { (firstX + it) * xSize }, DoubleArray(columns) { (firstX + it + 1) * xSize },
-        DoubleArray(rows, ::edge), DoubleArray(rows) { edge(it + 1) }, counts, isTime, Bound.LOWER, log = log,
-    )
+    else bounds(DoubleArray(pairs.size) { pairs[it].first }, when (yField.name) { "yMax" -> Bound.UPPER; "yMin" -> Bound.LOWER; else -> Bound.MIDDLE }, log)
+    val bound = if (tops == null && yField.name !in setOf("yMin", "yMax")) Bound.MIDDLE else Bound.LOWER
+    return HeatGrid(lefts, rights, lows, highs, values, isTime, bound, log = log, valueConfig = valueConfig)
 }
 
 /** From where to where the colors go, by the panel's options or the values that are shown. */

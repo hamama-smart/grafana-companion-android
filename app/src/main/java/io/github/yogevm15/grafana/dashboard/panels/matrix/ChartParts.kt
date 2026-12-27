@@ -1,12 +1,9 @@
 package io.github.yogevm15.grafana.dashboard.panels.matrix
 
+import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
-import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -29,10 +26,11 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,12 +46,10 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.pluralStringResource
@@ -63,18 +59,27 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.assistant.ui.chart.timeLabel
 import io.github.yogevm15.grafana.assistant.ui.chart.timeTicks
 import io.github.yogevm15.grafana.dashboard.chart.ChartTooltip
+import io.github.yogevm15.grafana.dashboard.chart.ChartTouch
 import io.github.yogevm15.grafana.dashboard.chart.TooltipRow
+import io.github.yogevm15.grafana.dashboard.chart.chartTouch
 import io.github.yogevm15.grafana.dashboard.field.ResolvedLink
 import io.github.yogevm15.grafana.dashboard.field.namedColor
 import io.github.yogevm15.grafana.dashboard.panels.PanelProps
+import io.github.yogevm15.grafana.dashboard.state.ChartCursor
 import java.time.ZoneId
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -99,8 +104,10 @@ internal fun PanelWithLegend(modifier: Modifier, content: @Composable ColumnScop
 /** Goes from 0 to 1 when the chart is first seen. Read it only while drawing. */
 @Composable
 internal fun rememberReveal(): () -> Float {
-    val reveal = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { reveal.animateTo(1f, tween(600, easing = FastOutSlowInEasing)) }
+    // Not again for a chart that comes back from the full screen or scrolls into view.
+    var wasSeen by rememberSaveable { mutableStateOf(false) }
+    val reveal = remember { Animatable(if (wasSeen) 1f else 0f) }
+    LaunchedEffect(Unit) { wasSeen = true; reveal.animateTo(1f, tween(600, easing = FastOutSlowInEasing)) }
     return remember { { reveal.value } }
 }
 
@@ -111,94 +118,75 @@ internal fun axisStyle(): TextStyle = MaterialTheme.typography.labelSmall.copy(
 )
 
 /**
- * Points at a place by a tap, by holding and then moving anywhere, or by dragging sideways. Moving up and down scrolls the
- * page. [onPoint] returns whether it's a new place, for a little tick under the finger.
+ * What was picked in a chart. A tap somewhere else first closes the window of the tooltip and then arrives at the chart, which has to
+ * know what was open.
  */
-@Composable
-internal fun Modifier.pointing(onTap: (Offset) -> Unit, onPoint: (Offset) -> Boolean): Modifier {
-    val haptics = LocalHapticFeedback.current
-    val tap by rememberUpdatedState(onTap)
-    val point by rememberUpdatedState(onPoint)
-    return pointerInput(Unit) {
-        fun move(at: Offset) { if (point(at)) haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick) }
-        awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false)
-            var isHeld = false
-            val drag = try {
-                withTimeout(viewConfiguration.longPressTimeoutMillis) { awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } }
-            } catch (_: PointerEventTimeoutCancellationException) {
-                val now = currentEvent.changes.firstOrNull { it.id == down.id }
-                isHeld = now != null && now.pressed && !now.isConsumed && (now.position - down.position).getDistance() < viewConfiguration.touchSlop
-                if (!isHeld) return@awaitEachGesture
-                null
-            }
-            when {
-                drag != null -> {
-                    move(drag.position)
-                    horizontalDrag(drag.id) { it.consume(); move(it.position) }
-                }
-                isHeld -> {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    point(down.position)
-                    // Taken before anything that scrolls sees it.
-                    while (true) {
-                        val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
-                        change.consume()
-                        if (!change.pressed) break
-                        move(change.position)
-                    }
-                }
-                else -> {
-                    val up = currentEvent.changes.firstOrNull { it.id == down.id }
-                    if (up != null && !up.pressed && !up.isConsumed && (up.position - down.position).getDistance() < viewConfiguration.touchSlop) {
-                        up.consume()
-                        tap(up.position)
-                    }
-                }
-            }
-        }
-    }
+@Stable
+internal class Picked<T : Any> {
+    private var last: T? = null
+    private var closedAt = -10_000L
+    var now: T? by mutableStateOf(null)
+        private set
+
+    fun pick(to: T?) { now = to; last = null }
+    fun close() { last = now; closedAt = SystemClock.uptimeMillis(); now = null }
+    /** What is, or a moment ago was, picked. */
+    fun recent(): T? = now ?: last?.takeIf { SystemClock.uptimeMillis() - closedAt < 600 }
 }
 
-/** Puts [content] near the finger without covering what it points at, and inside the panel. */
+/** Takes back the moment [panel] pointed at, unless another one does now. */
+internal fun ChartCursor.leave(panel: String) { if (source == panel) point(panel, null) }
+
+/** Hands touches of a chart on: [onPoint] is for a finger that moves over it and returns whether it's a new place, for a little tick. */
 @Composable
-internal fun NearFinger(at: () -> Offset, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Layout(content, modifier) { measurables, constraints ->
-            val placeables = measurables.map { it.measure(Constraints(maxWidth = constraints.maxWidth, maxHeight = constraints.maxHeight)) }
-            layout(constraints.maxWidth, constraints.maxHeight) {
-                val finger = at()
-                val gap = 20.dp.toPx()
-                for (p in placeables) {
-                    val roomX = (constraints.maxWidth - p.width).toFloat().coerceAtLeast(0f)
-                    val roomY = (constraints.maxHeight - p.height).toFloat().coerceAtLeast(0f)
-                    val isAbove = finger.y - gap >= p.height
-                    val x = when {
-                        isAbove -> finger.x - p.width / 2f
-                        finger.x + gap + p.width <= constraints.maxWidth -> finger.x + gap
-                        finger.x - gap - p.width >= 0 -> finger.x - gap - p.width
-                        else -> finger.x - p.width / 2f
-                    }
-                    val besideFits = finger.x + gap + p.width <= constraints.maxWidth || finger.x - gap - p.width >= 0
-                    val y = if (isAbove) finger.y - gap - p.height else if (besideFits) finger.y - p.height / 2f else finger.y + gap
-                    p.place(x.coerceIn(0f, roomX).roundToInt(), y.coerceIn(0f, roomY).roundToInt())
-                }
-            }
+internal fun Modifier.pointing(onTap: (Offset) -> Unit, onPoint: (Offset) -> Boolean, onHold: (Boolean) -> Unit = {}): Modifier {
+    val haptics = LocalHapticFeedback.current
+    return chartTouch(object : ChartTouch {
+        override fun onTap(at: Offset) = onTap(at)
+        override fun onScrubEnd() = onHold(false)
+        override fun onScrub(at: Offset, isStart: Boolean) {
+            if (isStart) onHold(true)
+            if (onPoint(at)) haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
         }
+    })
+}
+
+/** Above the finger when there's room, else beside it. */
+private class NearFinger(val at: Offset, val density: Density) : PopupPositionProvider {
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+        val gap = with(density) { 14.dp.toPx() }
+        val x = anchorBounds.left + at.x
+        val y = anchorBounds.top + at.y
+        val width = popupContentSize.width
+        val height = popupContentSize.height
+        val isAbove = y - gap - height >= with(density) { 32.dp.toPx() }
+        val left = when {
+            isAbove -> x - width / 2f
+            x + gap + width <= windowSize.width -> x + gap
+            x - gap - width >= 0 -> x - gap - width
+            else -> x - width / 2f
+        }
+        val top = if (isAbove) y - gap - height else if (width + gap <= maxOf(x, windowSize.width - x)) y - height / 2f else y + gap
+        return IntOffset(
+            left.roundToInt().coerceIn(0, (windowSize.width - width).coerceAtLeast(0)), top.roundToInt().coerceIn(0, (windowSize.height - height).coerceAtLeast(0)),
+        )
     }
 }
 
 /** The values at the finger, and where they lead to. */
 @Composable
 internal fun Tip(
-    title: String?, rows: List<TooltipRow>, at: () -> Offset, links: List<ResolvedLink> = emptyList(), onOpen: () -> Unit = {}, more: Int = 0,
+    title: String?, rows: List<TooltipRow>, at: Offset, onClose: () -> Unit, links: List<ResolvedLink> = emptyList(), onOpen: () -> Unit = {}, more: Int = 0,
     extra: (@Composable () -> Unit)? = null,
 ) {
+    val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
-    NearFinger(at) {
-        // Only the place is counted from the left; the text runs as everywhere else.
+    val appear = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { appear.animateTo(1f, tween(120)) }
+    Popup(remember(at, density) { NearFinger(at, density) }, onClose, PopupProperties(focusable = false, dismissOnBackPress = false)) {
         CompositionLocalProvider(LocalLayoutDirection provides direction) {
-            Column(horizontalAlignment = Alignment.Start) {
+            // The margin leaves room for the shadow, which a window would cut.
+            Column(Modifier.graphicsLayer { alpha = appear.value }.padding(8.dp), horizontalAlignment = Alignment.Start) {
                 ChartTooltip(title, rows, more = more)
                 extra?.invoke()
                 if (links.isNotEmpty()) Surface(
@@ -273,18 +261,19 @@ internal fun DrawScope.drawAxisLabels(labels: List<AxisLabel>, top: Float) {
     for (l in labels) drawText(l.text, topLeft = Offset((l.at - l.text.size.width / 2f).coerceIn(0f, (size.width - l.text.size.width).coerceAtLeast(0f)), top))
 }
 
-/** What happened, as dashed lines with a small flag on the axis. Periods are shaded. */
+/** What happened, as dashed lines with a small flag on the axis. The cells and bars need all the color, so periods aren't shaded. */
 internal fun DrawScope.drawAnnotations(props: PanelProps, bottom: Float, x: (Long) -> Float, left: Float, right: Float) {
     if (props.annotations.isEmpty()) return
     val width = 1.dp.toPx()
     val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
+    // Hundreds of lines would hide the data.
+    val alpha = if (props.annotations.size > 30) 0.35f else 0.8f
     for (a in props.annotations) {
-        val color = namedColor(a.color, props.isDark).orElse(Color(0xFF00D3FF))
+        val color = namedColor(a.color, props.isDark).orElse(Color(0xFF00D3FF)).copy(alpha = 1f)
         val from = x(a.time)
         val to = if (a.timeEnd > a.time) x(a.timeEnd) else from
         if (to < left || from > right) continue
-        if (to > from) drawRect(color.copy(alpha = 0.12f), Offset(maxOf(from, left), 0f), Size(minOf(to, right) - maxOf(from, left), bottom))
-        for (at in if (to > from) listOf(from, to) else listOf(from)) if (at in left..right) drawLine(color, Offset(at, 0f), Offset(at, bottom), width, pathEffect = dash)
+        for (at in if (to > from) listOf(from, to) else listOf(from)) if (at in left..right) drawLine(color.copy(alpha = alpha), Offset(at, 0f), Offset(at, bottom), width, pathEffect = dash)
         drawRect(color, Offset(maxOf(from, left) - 3.dp.toPx(), bottom), Size(maxOf(minOf(to, right) - maxOf(from, left), 0f) + 6.dp.toPx(), 2.dp.toPx()))
     }
 }

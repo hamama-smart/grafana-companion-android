@@ -14,6 +14,9 @@ import io.github.yogevm15.grafana.dashboard.model.asDouble
 
 /** What a value looks like. [key] is its name in the legend; null when a color bar explains it better. */
 internal class State(val text: String, val color: Color, val key: String?, /** Text that says little when it's cut. */ val isNumber: Boolean) {
+    /** How much of [text] other states have in common with it. */
+    var common = 0
+
     /** [text] as it can stand in a sentence of any language. */
     val sentence: String get() = if (!isNumber && key != null && key.startsWith(LEFT_TO_RIGHT)) key else text
 }
@@ -284,6 +287,12 @@ internal val Timeline.step: Long get() = rows.maxByOrNull { it.size }?.let { r -
 
 private fun timeline(rows: List<StateRow>, book: StateBook): Timeline {
     val legend = book.legend(rows)
+    val words = rows.flatMapTo(HashSet()) { it.states }.filter { !it.isNumber }
+    if (words.distinctBy { it.text }.size > 1) {
+        // Whole words, or whole parts of a version.
+        val common = words.map { it.text }.reduce { a, b -> a.commonPrefixWith(b) }.indexOfLast { !it.isLetterOrDigit() } + 1
+        if (common >= 4) words.forEach { it.common = common }
+    }
     val gradual = rows.filter { row -> row.states.any { it.key == null } }
     if (gradual.isEmpty()) return Timeline(rows, legend)
     // Fields without a range of their own share the one of the data.

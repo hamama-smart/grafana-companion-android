@@ -4,6 +4,7 @@ import io.github.yogevm15.grafana.assistant.engine.arr
 import io.github.yogevm15.grafana.assistant.engine.obj
 import io.github.yogevm15.grafana.assistant.engine.objects
 import io.github.yogevm15.grafana.assistant.engine.str
+import io.github.yogevm15.grafana.dashboard.field.CLASSIC_NAMES
 import io.github.yogevm15.grafana.dashboard.frame.Field
 import io.github.yogevm15.grafana.dashboard.frame.FieldType
 import io.github.yogevm15.grafana.dashboard.frame.Frame
@@ -95,7 +96,7 @@ private fun toStates(field: Field, config: JSONObject?): Field {
     val texts = config?.arr("text")?.let { a -> List(a.length()) { a.opt(it)?.toString().orEmpty() } }.orEmpty().ifEmpty { return field }
     val colors = config?.arr("color")
     val states = texts.toSet()
-    val results = texts.withIndex().associate { (i, text) -> text to MappingResult(text, colors?.opt(i) as? String, index = i) }
+    val results = texts.withIndex().associate { (i, text) -> text to MappingResult(text, colors?.opt(i) as? String ?: CLASSIC_NAMES[i % CLASSIC_NAMES.size], index = i) }
     return field.mapTo(FieldType.STRING) { v -> v?.let(::jsText)?.takeIf { it in states } }
         .copy(config = field.config.copy(mappings = field.config.mappings + ValueMapping.Values(results)))
 }

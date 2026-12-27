@@ -20,7 +20,6 @@ import io.github.yogevm15.grafana.dashboard.panels.matrix.NumberScale
 import io.github.yogevm15.grafana.dashboard.panels.matrix.StateRow
 import io.github.yogevm15.grafana.dashboard.panels.matrix.bucketNumber
 import io.github.yogevm15.grafana.dashboard.panels.matrix.changes
-import io.github.yogevm15.grafana.dashboard.panels.matrix.durationMs
 import io.github.yogevm15.grafana.dashboard.panels.matrix.durationText
 import io.github.yogevm15.grafana.dashboard.panels.matrix.heatGrid
 import io.github.yogevm15.grafana.dashboard.panels.matrix.heatPalette
@@ -164,9 +163,6 @@ class MatrixTest {
         assertEquals("3d", durationText(3 * 86_400_000L + 5000))
         assertEquals("45s", durationText(45_300))
         assertEquals("0ms", durationText(0))
-        assertEquals(5_400_000.0, durationMs("1h30m")!!, 0.0)
-        assertEquals(250.0, durationMs("250ms")!!, 0.0)
-        assertNull(durationMs("soon"))
     }
 
     // Heatmap
@@ -221,9 +217,16 @@ class MatrixTest {
         val log = heatGrid(listOf(points), options("""{"calculate":true,"calculation":{"yBuckets":{"value":"2","scale":{"type":"log","log":2}}}}"""))!!
         assertEquals(1.0, log.lows[0], 1e-9)
         assertEquals(Math.sqrt(2.0), log.highs[0], 1e-9)
+        assertEquals(2, log.log)
         assertEquals("Everything is in there", 4.0, log.values.sum(), 0.0)
-        val one = heatGrid(listOf(frame(time(5), numbers("v", 1))), options("""{"calculate":true}"""))!!
-        assertEquals(1, one.columns)
+    }
+
+    @Test
+    fun `texts know what they have in common`() {
+        fun common(vararg v: String) = changes(listOf(frame(time(*Array(v.size) { it * 10 }), texts("v", *v))), 0, 100, false).rows.single().states.map { it.common }
+        assertEquals(listOf(7, 7), common("13.4.0-442", "13.4.0-471"))
+        assertEquals(listOf(0, 0), common("LOW", "HIGH"))
+        assertEquals(listOf(0, 0), common("abc1", "abd2"))
     }
 
     @Test

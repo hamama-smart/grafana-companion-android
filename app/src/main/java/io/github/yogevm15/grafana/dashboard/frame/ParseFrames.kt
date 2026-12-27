@@ -3,6 +3,7 @@ package io.github.yogevm15.grafana.dashboard.frame
 import io.github.yogevm15.grafana.assistant.engine.arr
 import io.github.yogevm15.grafana.assistant.engine.obj
 import io.github.yogevm15.grafana.assistant.engine.objects
+import io.github.yogevm15.grafana.dashboard.field.CLASSIC_NAMES
 import io.github.yogevm15.grafana.dashboard.model.MappingResult
 import io.github.yogevm15.grafana.dashboard.model.ValueMapping
 import io.github.yogevm15.grafana.dashboard.model.parseFieldConfig
@@ -178,16 +179,11 @@ private fun field(schema: JSONObject, values: List<Any?>, rows: Int, entities: J
     return Field(name, type, converted, labels, config)
 }
 
-/** As in the classic palette. */
-private val ENUM_COLORS = listOf(
-    "green", "semi-dark-yellow", "blue", "orange", "red", "purple", "dark-green", "dark-yellow", "dark-blue", "dark-orange", "dark-red", "dark-purple",
-)
-
 private fun enumColors(enum: JSONObject?, texts: JSONArray?): List<ValueMapping> {
     val colors = enum?.arr("color")
     val results = (0 until (texts?.length() ?: 0)).mapNotNull { i ->
         val text = texts!!.opt(i).orNull()?.toString() ?: return@mapNotNull null
-        val color = colors?.opt(i).orNull()?.toString()?.ifEmpty { null } ?: ENUM_COLORS[i % ENUM_COLORS.size]
+        val color = colors?.opt(i).orNull()?.toString()?.ifEmpty { null } ?: CLASSIC_NAMES[i % CLASSIC_NAMES.size]
         text to MappingResult(text, color, index = i)
     }
     return if (results.isEmpty()) emptyList() else listOf(ValueMapping.Values(results.toMap()))

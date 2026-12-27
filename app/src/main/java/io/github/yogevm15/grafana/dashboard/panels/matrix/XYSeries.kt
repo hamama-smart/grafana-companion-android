@@ -169,7 +169,8 @@ internal fun xySeries(frames: List<DisplayFrame>, options: JSONObject): List<XYS
     return drafts.mapIndexed { i, d ->
         val used = drafts.filter { it.frame === d.frame }.flatMap { listOfNotNull(it.x, it.y, it.color, it.size) }
         val mode = d.y.config.color?.mode
-        val color = if (mode == null || mode == "palette-classic") classicColor(next++, d.y.isDark) else d.y.color.orElse(classicColor(i, d.y.isDark))
+        // Points have a transparency of their own, whatever that of the series' color is.
+        val color = (if (mode == null || mode == "palette-classic") classicColor(next++, d.y.isDark) else d.y.color.orElse(classicColor(i, d.y.isDark))).copy(alpha = 1f)
         XYSeries(names[i], d.x, d.y, d.color, d.size, d.frame.fields.filter { f -> used.none { it === f } }, color, gradient.takeIf { d.color != null })
     }
 }

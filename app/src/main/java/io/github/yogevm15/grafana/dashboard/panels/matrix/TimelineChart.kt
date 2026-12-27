@@ -140,9 +140,10 @@ private fun Rows(timeline: Timeline, props: PanelProps, isSamples: Boolean, hidd
             val above = if (isBeside) 0f else nameHeight + 3.dp.toPx()
             val room = (height - foot).coerceAtLeast(1f)
             val least = above + maxOf((if (isBeside) 24 else 20).dp.toPx(), nameHeight + 4.dp.toPx()) + (if (isBeside) 4 else 6).dp.toPx()
-            val most = above + (if (rows.size == 1) 120.dp else 72.dp).toPx()
-            val each = (room / rows.size).coerceIn(least, maxOf(least, most))
-            RowLayout(axis, names, above, each, minOf(each * rows.size, room), foot, isBeside, each * rows.size > room + 1)
+            // The rows share all the height, but bars don't become blocks and keep close to the axis.
+            val most = when (rows.size) { 1 -> 140.dp; 2 -> 96.dp; else -> 72.dp }.toPx()
+            val each = maxOf(minOf(room / rows.size, above + most * 1.4f), least)
+            RowLayout(axis, names, above, each, most, minOf(each * rows.size, room), foot, isBeside, least * rows.size > room + 1)
         }
     }
     val labels = remember(layout, timeStyle, props.zone) {
@@ -158,14 +159,15 @@ private fun Rows(timeline: Timeline, props: PanelProps, isSamples: Boolean, hidd
     }
 
     val list = rememberLazyListState()
-    var touched by remember(timeline) { mutableStateOf<Touched?>(null) }
+    val picked = remember(timeline) { Picked<Touched>() }
+    /** While a held finger moves over the rows, they don't scroll with it. */
+    var isHeld by remember { mutableStateOf(false) }
     val isMine by remember(props.cursor, props.id) { derivedStateOf { props.cursor.source == props.id } }
     val reveal = rememberReveal()
     val current by rememberUpdatedState(Triple(rows, layout, props))
     fun find(at: Offset): Touched? {
         val (all, l, _) = current
-        val top = (height - l.rows - l.foot) / 2
-        val y = at.y - top
+        val y = at.y - (height - l.rows - l.foot) / 2
         val item = list.layoutInfo.visibleItemsInfo.firstOrNull { y >= it.offset && y < it.offset + it.size } ?: return null
         val row = all.getOrNull(item.index) ?: return null
         val t = l.axis.time(at.x)
@@ -174,7 +176,7 @@ private fun Rows(timeline: Timeline, props: PanelProps, isSamples: Boolean, hidd
     }
     fun point(at: Offset, found: Touched?) {
         val (all, l, p) = current
-        touched = found
+        picked.pick(found)
         val t = if (isSamples && found != null) all[found.row].times[found.index] else l.axis.time(at.x)
         p.cursor.point(p.id, t.coerceIn(p.window.from, maxOf(p.window.from, p.window.to)))
     }
@@ -184,10 +186,10 @@ private fun Rows(timeline: Timeline, props: PanelProps, isSamples: Boolean, hidd
             Modifier.fillMaxSize().pointing(
                 onTap = { at ->
                     val found = find(at)
-                    val before = touched?.takeIf { isMine }
+                    val before = picked.recent()
                     if (found == null || before != null && before.row == found.row && before.index == found.index) {
-                        touched = null
-                        current.third.cursor.point(current.third.id, null)
+                        picked.pick(null)
+                        current.third.cursor.leave(current.third.id)
                     } else {
                         point(at, found)
                         val row = current.first[found.row]
@@ -196,19 +198,20 @@ private fun Rows(timeline: Timeline, props: PanelProps, isSamples: Boolean, hidd
                     }
                 },
                 onPoint = { at ->
-                    val before = touched
+                    val before = picked.now
                     val found = find(at)
                     point(at, found)
                     found != null && (before == null || before.row != found.row || before.index != found.index)
                 },
+                onHold = { isHeld = it },
             ),
         ) {
             Column(Modifier.align(Alignment.Center).fillMaxWidth()) {
                 Box(Modifier.height(with(density) { layout.rows.toDp() }).fillMaxWidth()) {
                     val rowHeight = with(density) { layout.each.toDp() }
-                    LazyColumn(Modifier.fillMaxSize().then(if (layout.scrolls) Modifier.fadingEnd(list, scheme.surfaceContainerLow) else Modifier), list, userScrollEnabled = layout.scrolls) {
+                    LazyColumn(Modifier.fillMaxSize().then(if (layout.scrolls) Modifier.fadingEnd(list, scheme.surfaceContainerLow) else Modifier), list, userScrollEnabled = layout.scrolls && !isHeld) {
                         itemsIndexed(rows) { i, row ->
-                            Bars(row, layout, labels, look, measurer, texts, hidden, { touched?.takeIf { it.row == i && isMine }?.index ?: -1 }, reveal, Modifier.fillMaxWidth().height(rowHeight))
+                            Bars(row, layout, labels, look, measurer, texts, hidden, { picked.now?.takeIf { it.row == i && isMine }?.index ?: -1 }, reveal, Modifier.fillMaxWidth().height(rowHeight))
                         }
                     }
                 }
@@ -229,12 +232,15 @@ private fun Rows(timeline: Timeline, props: PanelProps, isSamples: Boolean, hidd
             )
         }
     }
-    val now = touched
-    if (now != null && isMine && options.obj("tooltip")?.text("mode") != "none") TimelineTip(timeline, now, { touched?.at ?: now.at }, props, isSamples)
+    val now = picked.now
+    if (now != null && isMine && options.obj("tooltip")?.text("mode") != "none") TimelineTip(timeline, now, props, isSamples) {
+        picked.close()
+        props.cursor.leave(props.id)
+    }
 }
 
 private class RowLayout(
-    val axis: TimeAxis, val names: Float, /** The height of the name above the bars, or 0. */ val above: Float, val each: Float,
+    val axis: TimeAxis, val names: Float, /** The height of the name above the bars, or 0. */ val above: Float, val each: Float, /** The height of the thickest bar. */ val most: Float,
     val rows: Float, val foot: Float, val isBeside: Boolean, val scrolls: Boolean,
 )
 
@@ -265,10 +271,12 @@ private fun Bars(
         modifier.clipToBounds().semantics { contentDescription = description }.drawWithCache {
             // Below a bar there's enough room to see that the next name belongs to the next bar.
             val space = size.height - layout.above - if (layout.isBeside) 0f else 6.dp.toPx()
-            val height = (space * look.rowPart).coerceIn(1f, (space - 2.dp.toPx()).coerceAtLeast(1f))
-            val top = layout.above + if (layout.isBeside) (space - height) / 2 else 0f
+            val height = (minOf(space, layout.most) * look.rowPart).coerceIn(1f, (space - 2.dp.toPx()).coerceAtLeast(1f))
+            // In the middle, together with the name above it.
+            val nameTop = if (layout.isBeside) 0f else maxOf(0f, (space - height) / 2)
+            val top = if (layout.isBeside) (space - height) / 2 else nameTop + layout.above
             val nameWidth = if (layout.isBeside) layout.names else size.width
-            val name = measurer.measure(row.name, look.name, TextOverflow.Ellipsis, maxLines = 1, constraints = Constraints(maxWidth = nameWidth.roundToInt().coerceAtLeast(0)))
+            val name = measurer.measure(row.name, look.name, TextOverflow.MiddleEllipsis, maxLines = 1, constraints = Constraints(maxWidth = nameWidth.roundToInt().coerceAtLeast(0)))
             val gap = if (look.isSamples) 0f else 1.dp.toPx()
             val bars = pieces(row, layout.axis, gap).map { (left, right, index) ->
                 val text = if (look.showValue == "never") null else barText(row.states[index], right - left, height, look, measurer, texts, this)
@@ -280,9 +288,10 @@ private fun Bars(
                 }
                 Bar(left, right, index, text, Offset(x, top + (height - (text?.size?.height ?: 0)) / 2))
             }
-            val stroke = border.dp.toPx()
+            // Around boxes of a few pixels there would be more border than box.
+            val stroke = if (bars.size > 1 && bars.sumOf { (it.right - it.left).toDouble() } / bars.size < 4) 0f else border.dp.toPx()
             onDrawBehind {
-                if (layout.isBeside) drawText(name, topLeft = Offset(layout.names - name.size.width, top + (height - name.size.height) / 2)) else drawText(name)
+                if (layout.isBeside) drawText(name, topLeft = Offset(layout.names - name.size.width, top + (height - name.size.height) / 2)) else drawText(name, topLeft = Offset(0f, nameTop))
                 // Not through the names above the bars.
                 for (t in ticks) drawLine(look.grid, Offset(t.at, if (layout.isBeside) 0f else top), Offset(t.at, if (layout.isBeside) size.height else top + height), 1.dp.toPx())
                 val off = hidden()
@@ -306,23 +315,25 @@ private fun Bars(
 
 private fun DrawScope.drawBar(bar: Bar, top: Float, height: Float, color: Color, fill: Float, border: Float, alpha: Float) {
     val width = bar.right - bar.left
-    val round = CornerRadius(minOf(4.dp.toPx(), width / 3, height / 3))
+    val round = if (width < MIN_GAPPED) CornerRadius.Zero else CornerRadius(minOf(4.dp.toPx(), width / 3, height / 3))
     if (fill > 0) drawRoundRect(color, Offset(bar.left, top), Size(width, height), round, alpha = color.alpha * fill * alpha)
     if (border > 0 && width > border * 2) {
         drawRoundRect(color, Offset(bar.left + border / 2, top + border / 2), Size(width - border, height - border), round, Stroke(border), color.alpha * alpha)
     }
 }
 
-/** The size at which the texts of all boxes fit, or null when it would be too small to read: a few numbers here and there look like more than they are. */
+/** The size at which the texts of all boxes fit, or null when it would be too small to read: a text here and there looks like more than it is. */
 private fun fitting(rows: List<StateRow>, axis: TimeAxis, style: TextStyle, measurer: TextMeasurer, padding: Float): TextStyle? {
     val first = rows.firstOrNull { it.size > 0 } ?: return style
     val width = axis.x(first.ends[0]) - axis.x(first.starts[0]) - padding
-    val states = rows.asSequence().flatMap { it.states.asSequence() }.distinct().sortedByDescending { it.text.length }
-    // Words are shortened instead.
-    val widest = states.filter { it.isNumber }.take(6).maxOfOrNull { measurer.measure(it.text, style, maxLines = 1).size.width } ?: return style
-    val part = width / widest.coerceAtLeast(1)
-    return if (part >= 1) style else if (part >= 0.72f) style.copy(fontSize = style.fontSize * part * 0.98f) else null
+    val texts = rows.flatMapTo(HashSet()) { row -> row.states.map { it.text } }.sortedByDescending { it.length }.take(6)
+    fun part(s: TextStyle) = width / (texts.maxOfOrNull { measurer.measure(it, s, maxLines = 1).size.width } ?: 1).coerceAtLeast(1)
+    if (part(style) >= 1) return style
+    val tight = style.copy(letterSpacing = 0.sp)
+    return part(tight).takeIf { it >= 0.72f }?.let { tight.copy(fontSize = tight.fontSize * minOf(it, 1f) * 0.98f) }
 }
+
+private const val MIN_GAPPED = 4f
 
 /** The stretches as they fit on the screen. Where many share a pixel, the longest one of them shows. */
 private fun pieces(row: StateRow, axis: TimeAxis, gap: Float): List<Triple<Float, Float, Int>> {
@@ -330,12 +341,18 @@ private fun pieces(row: StateRow, axis: TimeAxis, gap: Float): List<Triple<Float
     var longest = 0L
     for (i in 0 until row.size) {
         if (row.ends[i] < axis.from || row.starts[i] > axis.to) continue
-        val left = axis.x(maxOf(row.starts[i], axis.from))
-        val right = axis.x(minOf(row.ends[i], axis.to))
+        var left = axis.x(maxOf(row.starts[i], axis.from))
+        var right = axis.x(minOf(row.ends[i], axis.to))
+        if (right - left < MIN_GAPPED && i + 1 < row.size) {
+            // Gaps and edges between pixels would only make the colors pale.
+            val next = axis.x(row.starts[i + 1])
+            if (next - right < 1.5f) { left = left.roundToInt().toFloat(); right = next.roundToInt().toFloat() }
+        }
         val length = row.ends[i] - row.starts[i]
         val before = pieces.lastOrNull()
         if (right - left < 1.5f && before != null && left < before.first + 1.5f && before.second - before.first <= 2f) {
-            if (length > longest) { pieces[pieces.lastIndex] = Triple(before.first, before.second, i); longest = length }
+            pieces[pieces.lastIndex] = Triple(before.first, maxOf(before.second, right), if (length > longest) i else before.third)
+            longest = maxOf(longest, length)
             continue
         }
         // Neighbours keep a hairline between them while they're wide enough for it.
@@ -362,12 +379,18 @@ private fun barText(
     // A word that is a little too long is better small than cut.
     val small = texts.getOrPut(state.text to -1) { measurer.measure(state.text, look.text.copy(fontSize = look.text.fontSize * SMALL, letterSpacing = 0.sp), maxLines = 1) }
     if (small.size.width <= room) return small
-    if (room < (if (look.showValue == "always") 14 else 40).dp.toPx()) return null
+    // What many states start with says nothing about this one.
+    if (state.common > 0) {
+        val rest = "…" + state.text.drop(state.common)
+        return texts.getOrPut(rest to -1) { measurer.measure(rest, small.layoutInput.style, maxLines = 1) }.takeIf { it.size.width <= room }
+    }
+    // A letter or two could be anything.
+    if (measurer.measure(state.text.take(4) + "…", look.text, maxLines = 1).size.width > room) return null
     texts.getOrPut(state.text to room) { measurer.measure(state.text, look.text, TextOverflow.Ellipsis, maxLines = 1, constraints = Constraints(maxWidth = room)) }
 }
 
 @Composable
-private fun TimelineTip(timeline: Timeline, touched: Touched, at: () -> Offset, props: PanelProps, isSamples: Boolean) {
+private fun TimelineTip(timeline: Timeline, touched: Touched, props: PanelProps, isSamples: Boolean, onClose: () -> Unit) {
     val row = timeline.rows.getOrNull(touched.row) ?: return
     val i = touched.index.takeIf { it in 0 until row.size } ?: return
     val zone = props.zone
@@ -389,5 +412,5 @@ private fun TimelineTip(timeline: Timeline, touched: Touched, at: () -> Offset, 
     val from = (tips.indexOfFirst { it.isEmphasized } - most / 2).coerceIn(0, (tips.size - most).coerceAtLeast(0))
     val duration = if (isSamples) emptyList() else listOf(TooltipRow(stringResource(R.string.dash_matrix_duration), durationText(end - start)))
     val links = remember(row, i) { row.field.links(row.rows[i]) }
-    Tip(title, tips.drop(from).take(most) + duration, at, links, { props.host.openLinks(row.name, links) }, more = (tips.size - most).coerceAtLeast(0))
+    Tip(title, tips.drop(from).take(most) + duration, touched.at, onClose, links, { props.host.openLinks(row.name, links) }, more = (tips.size - most).coerceAtLeast(0))
 }

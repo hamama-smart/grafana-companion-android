@@ -12,10 +12,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.CacheDrawScope
@@ -66,24 +64,27 @@ import org.json.JSONObject
 @Composable
 fun HeatmapPanel(props: PanelProps, modifier: Modifier = Modifier) {
     val options = props.panel.options
-    val heat = rememberPrepared(props.frames.sumOf { it.rows * it.fields.size }, props.frames, options, props.isDark) {
-        heatGrid(props.frames, options)?.let { Heat(it, options, props.isDark) }
+    val heat = rememberPrepared(props.frames.sumOf { it.rows * it.fields.size }, props.frames, options, props.window, props.isDark) {
+        heatGrid(props.frames, options, props.window)?.let { Heat(it, options, props.isDark) }
     } ?: return
-    var touched by remember(heat) { mutableStateOf<TouchedCell?>(null) }
+    val picked = remember(heat) { Picked<TouchedCell>() }
     val isMine by remember(props.cursor, props.id) { derivedStateOf { props.cursor.source == props.id || !heat.grid.isTime } }
     val description = stringResource(R.string.dash_matrix_heatmap_description, heat.format(heat.range.min), heat.format(heat.range.max))
     Column(modifier.semantics { contentDescription = description }) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Cells(heat, props, { touched?.takeIf { isMine } }, { touched = it }, Modifier.fillMaxSize())
+                Cells(heat, props, { picked.now?.takeIf { isMine } }, picked, Modifier.fillMaxSize())
             }
-            val now = touched
-            if (now != null && isMine && options.obj("tooltip")?.text("mode") != "none") CellTip(heat, now, { touched?.at ?: now.at }, props)
+            val now = picked.now
+            if (now != null && isMine && options.obj("tooltip")?.text("mode") != "none") CellTip(heat, now, props) {
+                picked.close()
+                props.cursor.leave(props.id)
+            }
         }
         if (options.obj("legend")?.optBoolean("show", true) != false) {
             ColorBar(
                 heat.colors, heat.format(heat.range.min), heat.format(heat.range.max), Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp),
-                marked = { touched?.takeIf { isMine }?.let { heat.part(heat.grid.value(it.column, it.row)) } },
+                marked = { picked.now?.takeIf { isMine }?.let { heat.part(heat.grid.value(it.column, it.row)) } },
             )
         }
     }
@@ -99,8 +100,7 @@ private class Heat(val grid: HeatGrid, val options: JSONObject, isDark: Boolean)
     private val cellFormat = options.obj("cellValues").let { o ->
         val unit = o?.text("unit")
         val decimals = o?.opt("decimals").asDouble()?.toInt()
-        val config = grid.valueField?.config
-        if (unit != null || decimals != null || config != null) ValueFormat(unit ?: config?.unit ?: "short", decimals ?: config?.decimals) else ValueFormat("short")
+        ValueFormat(unit ?: grid.valueConfig.unit ?: "short", decimals ?: grid.valueConfig.decimals)
     }
 
     fun format(v: Double): String = cellFormat.format(v)
@@ -179,9 +179,8 @@ private fun CacheDrawScope.layOut(heat: Heat, props: PanelProps, measurer: TextM
     val scaled = HeatLayout(plot, from, if (to > from) to else from + 1, axis, emptyList(), emptyList(), isRight)
     val xLabels = if (grid.isTime) timeAxis(measurer, style, from.toLong(), scaled.to.toLong(), props.zone, plot.left, plot.right, 20.dp.toPx()) else {
         // Buckets of plain numbers are few or round, so their own values make the best labels.
-        val field = grid.valueField
         val count = (plot.width / 48.dp.toPx()).toInt().coerceAtLeast(2)
-        val ticks = if (grid.bound == Bound.MIDDLE && field != null && grid.columns <= count) grid.lefts.indices.map { (grid.lefts[it] + grid.rights[it]) / 2 }
+        val ticks = if (grid.bound == Bound.MIDDLE && grid.columns <= count) grid.lefts.indices.map { (grid.lefts[it] + grid.rights[it]) / 2 }
         else NumberScale(from, scaled.to).ticks(count, null)
         spread(ticks.zip(axisLabels(ticks, null, null)) { v, text -> AxisLabel(scaled.x(v), measurer.measure(text, style, maxLines = 1)) }, 6.dp.toPx())
     }
@@ -189,7 +188,7 @@ private fun CacheDrawScope.layOut(heat: Heat, props: PanelProps, measurer: TextM
 }
 
 @Composable
-private fun Cells(heat: Heat, props: PanelProps, touched: () -> TouchedCell?, onTouch: (TouchedCell?) -> Unit, modifier: Modifier) {
+private fun Cells(heat: Heat, props: PanelProps, touched: () -> TouchedCell?, picked: Picked<TouchedCell>, modifier: Modifier) {
     val scheme = MaterialTheme.colorScheme
     val measurer = rememberTextMeasurer(32)
     val style = axisStyle()
@@ -207,7 +206,7 @@ private fun Cells(heat: Heat, props: PanelProps, touched: () -> TouchedCell?, on
     }
     fun point(at: Offset, cell: TouchedCell?) {
         val (h, p) = current
-        onTouch(cell)
+        picked.pick(cell)
         if (!h.grid.isTime) return
         val layout = shown[0] ?: return
         val t = if (cell != null) (h.grid.lefts[cell.column] + h.grid.rights[cell.column]) / 2
@@ -218,10 +217,10 @@ private fun Cells(heat: Heat, props: PanelProps, touched: () -> TouchedCell?, on
         modifier.pointing(
             onTap = { at ->
                 val cell = find(at)
-                val before = touched()
+                val before = picked.recent()
                 if (cell == null || before != null && before.column == cell.column && before.row == cell.row) {
-                    onTouch(null)
-                    if (current.first.grid.isTime) current.second.cursor.point(current.second.id, null)
+                    picked.pick(null)
+                    current.second.cursor.leave(current.second.id)
                 } else {
                     point(at, cell)
                     val links = cellLinks(current.first, cell).filter { it.oneClick }
@@ -265,7 +264,7 @@ private fun Cells(heat: Heat, props: PanelProps, touched: () -> TouchedCell?, on
                         val size = Size(columns.end[c] - topLeft.x, rows.end[r] - topLeft.y)
                         val color = heat.color(v)
                         if (radius > 0) drawRoundRect(color, topLeft, size, CornerRadius(radius)) else drawRect(color, topLeft, size)
-                        val text = numbers?.get(v) ?: continue
+                        val text = numbers?.get(v)?.takeIf { topLeft.x >= plot.left && columns.end[c] <= plot.right } ?: continue
                         drawText(text, color.readable(scheme.surfaceContainerLow), Offset(topLeft.x + (size.width - text.size.width) / 2, topLeft.y + (size.height - text.size.height) / 2))
                     }
                     if (grid.isTime) drawAnnotations(props, plot.bottom, { layout.x(it.toDouble()) }, plot.left, plot.right)
@@ -363,7 +362,7 @@ private fun bucketName(heat: Heat, row: Int, options: JSONObject): String {
 }
 
 @Composable
-private fun CellTip(heat: Heat, cell: TouchedCell, at: () -> Offset, props: PanelProps) {
+private fun CellTip(heat: Heat, cell: TouchedCell, props: PanelProps, onClose: () -> Unit) {
     val grid = heat.grid
     if (cell.column >= grid.columns || cell.row >= grid.rows) return
     val options = heat.options
@@ -385,7 +384,7 @@ private fun CellTip(heat: Heat, cell: TouchedCell, at: () -> Offset, props: Pane
     val links = remember(heat, cell.column, cell.row) { cellLinks(heat, cell) }
     val hasHistogram = tooltip?.optBoolean("yHistogram") == true && grid.rows > 2
     Tip(
-        title, tips, at, links, { props.host.openLinks(bucketName(heat, cell.row, options), links) }, (rows.size - most).coerceAtLeast(0),
+        title, tips, cell.at, onClose, links, { props.host.openLinks(bucketName(heat, cell.row, options), links) }, (rows.size - most).coerceAtLeast(0),
         extra = if (!hasHistogram) null else ({
             val values = remember(heat, cell.column) { DoubleArray(grid.rows) { grid.value(cell.column, it) } }
             ColumnHistogram(values, cell.row, remember(values) { values.map { heat.color(it) } })

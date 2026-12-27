@@ -74,17 +74,20 @@ fun XYChartPanel(props: PanelProps, modifier: Modifier = Modifier) {
     var hidden by remember { mutableStateOf(emptySet<String>()) }
     val shown = remember(series, hidden) { series.filter { it.name !in hidden } }
     val gradient = series.firstNotNullOfOrNull { it.gradient }
-    var touched by remember(series) { mutableStateOf<TouchedPoint?>(null) }
+    val picked = remember(series) { Picked<TouchedPoint>() }
     val isTime = series.first().x.type == FieldType.TIME
     val isMine by remember(props.cursor, props.id, isTime) { derivedStateOf { !isTime || props.cursor.source == props.id } }
     val description = stringResource(R.string.dash_matrix_xy_description, series.joinToString { it.name }, series.first().x.name)
     PanelWithLegend(modifier.semantics { contentDescription = description }) { most ->
         Box(Modifier.weight(1f).fillMaxWidth()) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Points(shown, props, { touched?.takeIf { isMine } }, { touched = it }, Modifier.fillMaxSize())
+                Points(shown, props, { picked.now?.takeIf { isMine } }, picked, Modifier.fillMaxSize())
             }
-            val now = touched
-            if (now != null && isMine && now.series in shown && options.obj("tooltip")?.text("mode") != "none") PointTip(now, { touched?.at ?: now.at }, props)
+            val now = picked.now
+            if (now != null && isMine && now.series in shown && options.obj("tooltip")?.text("mode") != "none") PointTip(now, props) {
+                picked.close()
+                props.cursor.leave(props.id)
+            }
         }
         if (legend.isShown && !(gradient != null && series.size == 1)) ChartLegend(
             series.distinctBy { it.name }.map { LegendItem(it.name, if (it.colorBy != null) MaterialTheme.colorScheme.outline else it.color, isHidden = it.name in hidden) }, legend,
@@ -93,7 +96,7 @@ fun XYChartPanel(props: PanelProps, modifier: Modifier = Modifier) {
         )
         if (legend.isShown && gradient != null) ColorBar(
             gradient.colors, gradient.low, gradient.high, Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp),
-            marked = { touched?.takeIf { isMine }?.let { t -> t.series.colorBy?.field?.numbers?.getOrNull(t.row)?.let(gradient::part) } },
+            marked = { picked.now?.takeIf { isMine }?.let { t -> t.series.colorBy?.field?.numbers?.getOrNull(t.row)?.let(gradient::part) } },
         )
     }
 }
@@ -152,7 +155,7 @@ private fun xScale(field: DisplayField?, range: Pair<Double, Double>, props: Pan
 private class Written(val y: Float, val text: TextLayoutResult, val isRight: Boolean)
 
 @Composable
-private fun Points(series: List<XYSeries>, props: PanelProps, touched: () -> TouchedPoint?, onTouch: (TouchedPoint?) -> Unit, modifier: Modifier) {
+private fun Points(series: List<XYSeries>, props: PanelProps, touched: () -> TouchedPoint?, picked: Picked<TouchedPoint>, modifier: Modifier) {
     val scheme = MaterialTheme.colorScheme
     val measurer = rememberTextMeasurer(32)
     val style = axisStyle()
@@ -166,23 +169,27 @@ private fun Points(series: List<XYSeries>, props: PanelProps, touched: () -> Tou
     val isTime = series.firstOrNull()?.x?.type == FieldType.TIME
 
     val reach = with(LocalDensity.current) { 32.dp.toPx() }
-    fun point(at: Offset, reach: Float): Boolean {
-        val before = touched()
-        val found = shown[0]?.nearest(at, reach) ?: return false
-        onTouch(found)
+    fun isSame(a: TouchedPoint?, b: TouchedPoint) = a != null && a.series === b.series && a.row == b.row
+    fun point(found: TouchedPoint) {
+        picked.pick(found)
         if (isTime) current.cursor.point(current.id, found.series.xs[found.row].toLong())
-        return before == null || before.series !== found.series || before.row != found.row
     }
     Spacer(
         modifier.pointing(
             onTap = { at ->
-                val before = touched()
-                if (!point(at, reach) && (before != null || touched() == null)) {
-                    onTouch(null)
-                    if (isTime) current.cursor.point(current.id, null)
-                } else touched()?.let { t -> t.series.y.links(t.row).firstOrNull { it.oneClick }?.let { current.host.openLinks(t.series.name, listOf(it)) } }
+                val found = shown[0]?.nearest(at, reach)
+                if (found == null || isSame(picked.recent(), found)) {
+                    picked.pick(null)
+                    current.cursor.leave(current.id)
+                } else {
+                    point(found)
+                    found.series.y.links(found.row).firstOrNull { it.oneClick }?.let { current.host.openLinks(found.series.name, listOf(it)) }
+                }
             },
-            onPoint = { point(it, Float.MAX_VALUE) },
+            onPoint = { at ->
+                val before = picked.now
+                shown[0]?.nearest(at, Float.MAX_VALUE)?.let { found -> point(found); !isSame(before, found) } == true
+            },
         ).drawWithCache {
             val lineHeight = measurer.measure("0", style).size.height
             val gap = 8.dp.toPx()
@@ -343,7 +350,7 @@ private fun picture(shapes: List<Shapes>, plot: Rect, scope: CacheDrawScope): Im
 }
 
 @Composable
-private fun PointTip(point: TouchedPoint, at: () -> Offset, props: PanelProps) {
+private fun PointTip(point: TouchedPoint, props: PanelProps, onClose: () -> Unit) {
     val s = point.series
     val row = point.row
     fun value(f: DisplayField) = if (f.type == FieldType.TIME) (f.field.values.getOrNull(row) as? Number)?.let { fullTime(it.toLong(), 0, props.zone) }.orEmpty() else f.at(row).full
@@ -352,5 +359,5 @@ private fun PointTip(point: TouchedPoint, at: () -> Offset, props: PanelProps) {
     val most = if (props.isExpanded) 14 else 6
     val rows = fields.take(most).map { f -> TooltipRow(name(f), value(f), if (f === (s.colorBy ?: s.y)) s.colorOf(row) else Color.Unspecified) }
     val links = remember(s, row) { s.y.links(row) }
-    Tip(s.name, rows, at, links, { props.host.openLinks(s.name, links) }, more = (fields.size - most).coerceAtLeast(0))
+    Tip(s.name, rows, point.at, onClose, links, { props.host.openLinks(s.name, links) }, more = (fields.size - most).coerceAtLeast(0))
 }
