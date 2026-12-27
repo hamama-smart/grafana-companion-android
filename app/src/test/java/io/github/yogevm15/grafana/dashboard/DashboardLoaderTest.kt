@@ -10,6 +10,7 @@ import io.github.yogevm15.grafana.dashboard.load.toDashboard
 import io.github.yogevm15.grafana.dashboard.model.DashboardLink
 import io.github.yogevm15.grafana.dashboard.model.DataLink
 import io.github.yogevm15.grafana.dashboard.net.GrafanaRest
+import io.github.yogevm15.grafana.dashboard.state.GrafanaDashboards
 import io.github.yogevm15.grafana.dashboard.vars.Interpolator
 import io.github.yogevm15.grafana.dashboard.vars.ScopedVar
 import io.github.yogevm15.grafana.data.UnauthorizedException
@@ -69,6 +70,20 @@ class DashboardLoaderTest {
         assertTrue(d.canEdit)
         assertEquals(listOf("stat", "library-panel"), d.panels.values.sortedBy { it.id }.map { it.type })
         assertEquals("From the library", d.panels.getValue("panel-1").title)
+    }
+
+    @Test
+    fun `the time zone of the user or the organization`() = runBlocking {
+        answers[classic] = old
+        suspend fun zone() = GrafanaDashboards(rest).let { it.load("u"); it.timezone }
+        assertEquals("browser", zone())
+        answers["bootdata"] = 200 to """{"user": {"timezone": "Asia/Tokyo"}}"""
+        assertEquals("Asia/Tokyo", zone())
+        answers["api/user/preferences"] = 200 to """{"timezone": "utc"}"""
+        assertEquals("utc", zone())
+        // The dashboard shows without an answer, too.
+        answers["api/user/preferences"] = 401 to "{}"
+        assertNull(zone())
     }
 
     @Test

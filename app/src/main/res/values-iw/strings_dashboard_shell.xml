@@ -66,6 +66,7 @@
     <string name="dash_shell_not_updated">לא ניתן לעדכן</string>
     <string name="dash_shell_notices">יש מה לדעת על הנתונים</string>
     <string name="dash_shell_failed">לא ניתן לטעון את הנתונים</string>
+    <string name="dash_shell_too_much">יותר מדי נתונים לטלפון הזה. כדאי לנסות טווח זמן קצר יותר.</string>
     <string name="dash_shell_timed_out">מקור הנתונים לא ענה בזמן</string>
     <string name="dash_shell_unreachable">לא ניתן להגיע למקור הנתונים</string>
     <string name="dash_shell_no_data_source">מקור הנתונים %1$s חסר</string>

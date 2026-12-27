@@ -3,6 +3,7 @@ package io.github.yogevm15.grafana.dashboard.panels.table
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import io.github.yogevm15.grafana.assistant.engine.arr
+import io.github.yogevm15.grafana.assistant.engine.isJson
 import io.github.yogevm15.grafana.assistant.engine.obj
 import io.github.yogevm15.grafana.assistant.engine.objects
 import io.github.yogevm15.grafana.assistant.engine.strings
@@ -19,8 +20,8 @@ import io.github.yogevm15.grafana.dashboard.frame.FieldType
 import io.github.yogevm15.grafana.dashboard.frame.Frame
 import io.github.yogevm15.grafana.dashboard.model.asDouble
 import io.github.yogevm15.grafana.dashboard.model.text
+import io.github.yogevm15.grafana.dashboard.panels.content.prettyJson
 import org.json.JSONArray
-import org.json.JSONException
 import org.json.JSONObject
 
 enum class RowSize { SMALL, MEDIUM, LARGE }
@@ -202,23 +203,9 @@ internal fun pillTexts(value: Any?): List<String> {
         is List<*> -> return value.filterNotNull().map { it.toString().trim() }
         else -> value.toString().trim()
     }
-    if (text.startsWith("[")) try {
-        return JSONArray(text).texts()
-    } catch (_: JSONException) {
-        // Only looks like a list.
-    }
+    // "[prod] web" only looks like a list.
+    if (text.startsWith("[") && isJson(text)) return JSONArray(text).texts()
     return text.split(COMMA).filter { it.isNotEmpty() }
-}
-
-/** Null when it isn't an object or a list. */
-internal fun prettyJson(text: String): String? = try {
-    when (text.trimStart().firstOrNull()) {
-        '{' -> JSONObject(text).toString(2)
-        '[' -> JSONArray(text).toString(2)
-        else -> null
-    }
-} catch (_: JSONException) {
-    null
 }
 
 /** A small chart in a cell. */

@@ -642,7 +642,9 @@ private fun DataRow(
 
 /** The first columns, by name. The rest is in the sheet a tap opens. */
 private fun describeRow(grid: Grid, row: Int): String =
-    grid.columns.take(12).mapNotNull { column -> column.text(row).takeIf { it.isNotEmpty() }?.let { "${column.title}: $it" } }.joinToString(", ")
+    grid.columns.take(12).mapNotNull { column -> column.text(row).takeIf { it.isNotEmpty() }?.let { "${column.title}: ${it.take(MAX_SPOKEN)}" } }.joinToString(", ")
+
+private const val MAX_SPOKEN = 300
 
 private fun Grid.columnAt(x: Float): Int {
     val place = if (x < pinnedWidth) x else x + scroll.offset

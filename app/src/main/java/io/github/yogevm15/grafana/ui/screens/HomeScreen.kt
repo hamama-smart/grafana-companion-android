@@ -82,12 +82,14 @@ import io.github.yogevm15.grafana.ui.components.StaleBanner
 import io.github.yogevm15.grafana.ui.components.StateAction
 import io.github.yogevm15.grafana.ui.components.StateMessage
 import io.github.yogevm15.grafana.ui.components.joinDetails
+import io.github.yogevm15.grafana.ui.components.ownDirection
 import io.github.yogevm15.grafana.ui.components.problemText
 import io.github.yogevm15.grafana.ui.components.rowColors
 import io.github.yogevm15.grafana.ui.components.rowShapes
 import io.github.yogevm15.grafana.ui.components.screenBarBehavior
 import io.github.yogevm15.grafana.ui.components.timeAgo
 import io.github.yogevm15.grafana.ui.components.topAnchor
+import java.text.Collator
 
 private const val MAX_STARRED = 8
 private const val MAX_RECENT = 6
@@ -156,7 +158,8 @@ fun HomeScreen(
                     if (state.offersAssistant) {
                         fullWidth("ask") { AskBox(actions.onAsk, Modifier.padding(bottom = 4.dp)) }
                     }
-                    state.alerts?.let { alerts(it, state.offersAssistant, rowColumns, rowSpan, actions) }
+                    // That nothing fires is only worth saying when it is known now.
+                    state.alerts?.takeIf { it.isNotEmpty() || problem == null }?.let { alerts(it, state.offersAssistant, rowColumns, rowSpan, actions) }
                     content(state, rowColumns, rowSpan, cardSpan, actions)
                 }
             }
@@ -245,7 +248,7 @@ private fun AlertRow(
             null
         },
     ) {
-        Text(alert.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(ownDirection(alert.name), maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -271,7 +274,7 @@ private fun LazyGridScope.content(
         }
         return
     }
-    val starred = library.dashboards.filter { it.isStarred }.sortedBy { it.title.lowercase() }
+    val starred = library.dashboards.filter { it.isStarred }.sortedWith(compareBy(Collator.getInstance()) { it.title })
     val recents = state.recents.take(MAX_RECENT)
     if (starred.isEmpty() && recents.isEmpty()) {
         fullWidth("empty") {
@@ -316,7 +319,7 @@ private fun RecentRow(
 ) {
     DashboardRow(
         title = dashboard?.title ?: recent.title,
-        details = joinDetails(timeAgo(recent.openedAt), dashboard?.folderTitle ?: recent.folderTitle),
+        details = joinDetails(timeAgo(recent.openedAt), if (dashboard != null) dashboard.folderTitle else recent.folderTitle),
         shapes = rowShapes(index, count, columns),
         onOpen = { actions.onOpenDashboard(recent.uid, recent.title) },
         isStarred = dashboard?.isStarred,
@@ -343,9 +346,9 @@ private fun StarredCard(dashboard: DashboardSummary, onOpen: () -> Unit, modifie
             Icon(Icons.Rounded.SpaceDashboard, contentDescription = null, modifier = Modifier.size(24.dp))
             Spacer(Modifier.size(12.dp))
             Column {
-                Text(dashboard.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(ownDirection(dashboard.title), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 dashboard.folderTitle?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(ownDirection(it), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

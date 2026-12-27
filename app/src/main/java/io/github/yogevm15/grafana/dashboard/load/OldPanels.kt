@@ -19,7 +19,10 @@ import org.json.JSONObject
  * annotations, in the classic format, for the time regions of old graphs.
  */
 internal fun renewPanel(panel: JSONObject): List<JSONObject> {
+    val before = panel.text("type")
     translateCommunity(panel)
+    // Now it's of another old type, whatever the server says it once was.
+    if (panel.text("type") != before) panel.remove("autoMigrateFrom")
     val options = panel.child("options")
     val fields = panel.child("fieldConfig")
     fields.child("defaults")
@@ -43,7 +46,10 @@ internal fun renewPanel(panel: JSONObject): List<JSONObject> {
         "dashlist" -> DASHLIST_NAMES.forEach { (before, now) -> if (!options.has(now)) panel.opt(before)?.let { options.put(now, it) } }
     }
     when (panel.text("type")) {
-        "stat", "gauge", "bargauge" -> renewFieldOptions(panel)
+        "stat", "gauge", "bargauge" -> {
+            renewFieldOptions(panel)
+            renewPercent(panel)
+        }
         "table" -> renewTable(panel)
         "xychart" -> renewXYChart(panel)
     }
@@ -717,13 +723,17 @@ private fun renewFieldOptions(panel: JSONObject) {
     if (!options.has("reduceOptions")) options.put("reduceOptions", reduce)
 
     fun fill(from: JSONObject?) = from?.keys()?.forEach { if (!defaults.has(it)) defaults.put(it, from.get(it)) }
-    fill(old?.obj("defaults"))
+    // Grafana 6.3 to 6.5 had a mere list of thresholds here, and the name of a color.
+    val before = old?.obj("defaults")
+    val listed = before?.arr("thresholds")?.also { before.remove("thresholds") }
+    (before?.opt("color") as? String)?.let { before.put("color", fixedColor(it)) }
+    fill(before)
     defaults.text("title")?.let { if (!defaults.has("displayName")) defaults.put("displayName", it) }
     if (!defaults.has("color")) defaults.put("color", JSONObject().put("mode", "thresholds"))
     value?.let { fill(JSONObject().put("unit", it.opt("unit")).put("decimals", it.opt("decimals"))) }
     fill(JSONObject().put("min", options.opt("minValue")).put("max", options.opt("maxValue")))
     (old?.arr("mappings") ?: options.arr("valueMappings"))?.let { if (!defaults.has("mappings")) defaults.put("mappings", it) }
-    (old?.arr("thresholds") ?: options.arr("thresholds"))?.let { list ->
+    (listed ?: old?.arr("thresholds") ?: options.arr("thresholds"))?.let { list ->
         val steps = list.objects().mapNotNull { t -> t.text("color")?.let { t.opt("value").number() to it } }
         if (!defaults.has("thresholds")) defaults.put("thresholds", thresholds(steps.sortedBy { it.first ?: Double.NEGATIVE_INFINITY }))
     }
@@ -735,10 +745,21 @@ private fun JSONObject.renewStatistics() {
     put("calcs", JSONArray().apply { names.forEach { put(statistic(it) ?: it) } })
 }
 
+/** Until Grafana 8, percentages went from 0 to 100 without saying so. */
+private fun renewPercent(panel: JSONObject) {
+    if ((majorVersion(panel) ?: 6) >= 8) return
+    val defaults = panel.child("fieldConfig").child("defaults")
+    val most = when (defaults.text("unit")) { "percent" -> 100; "percentunit" -> 1; else -> return }
+    if (defaults.opt("min") !is Number) defaults.put("min", 0)
+    if (defaults.opt("max") !is Number) defaults.put("max", most)
+}
+
+private fun majorVersion(panel: JSONObject): Int? = panel.text("pluginVersion")?.let { Regex("^\\d+").find(it)?.value?.toIntOrNull() }
+
 /** The gauge was drawn anew in Grafana 13. One saved before keeps the plainer look it had. */
 private fun renewGauge(panel: JSONObject) {
     val options = panel.child("options")
-    if (options.text("shape") != null || (Regex("^\\d+").find(panel.text("pluginVersion") ?: "8")?.value?.toIntOrNull() ?: 13) >= 13) return
+    if (options.text("shape") != null || (if (panel.text("pluginVersion") == null) 8 else majorVersion(panel) ?: 13) >= 13) return
     if (panel.child("fieldConfig").child("defaults").obj("color")?.text("mode") != "thresholds") options.put("showThresholdMarkers", false)
     options.put("sparkline", false).put("effects", JSONObject().put("gradient", false))
     listOf("sizing", "minVizHeight", "minVizWidth").forEach(options::remove)

@@ -50,7 +50,9 @@ internal fun SeriesPanel(props: PanelProps, modifier: Modifier, horizontal: (Cha
     if (source.series.isEmpty()) return Box(modifier)
 
     var picked by rememberSaveable { mutableStateOf<List<String>?>(null) }
-    val hidden = remember(picked, source) { picked?.toSet() ?: source.initiallyHidden }
+    // Asked again when the legend is touched: it may hide or show several in a row.
+    fun hiddenNow() = picked?.toSet() ?: source.initiallyHidden
+    val hidden = remember(picked, source) { hiddenNow() }
     val chart = rememberPrepared(isHeavy, source, hidden) { place(source, hidden) } ?: return Box(modifier)
     val range = remember(source, props.window, props.zone) { horizontal(source) }
 
@@ -63,8 +65,8 @@ internal fun SeriesPanel(props: PanelProps, modifier: Modifier, horizontal: (Cha
             }
         },
         legendOptions,
-        { name -> picked = isolate(name, prepared.legend.map { it.name }, hidden).toList() },
-        { name -> picked = toggle(name, hidden).toList() },
+        { name -> picked = isolate(name, prepared.legend.map { it.name }, hiddenNow()).toList() },
+        { name -> picked = toggle(name, hiddenNow()).toList() },
         props.isExpanded, modifier,
     ) { Plot(props, source, chart, range, isHeavy, description, it) }
 }

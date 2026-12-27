@@ -68,6 +68,15 @@ class TranslateTest {
         assertEquals("volkovlabs-table-panel", read("""{"type":"volkovlabs-table-panel","options":{"tables":[{"items":[]},{"items":[]}]}}""").type)
     }
 
+    /** Since Grafana 12, servers hand out settings from before Grafana 7 in a place of their own, with the name of the old plugin. */
+    @Test fun settingsThatServersPutAside() {
+        fun aside(type: String, settings: String) = read("""{"type":"$type","options":{"__angularMigration":{"autoMigrateFrom":"$type","originalOptions":$settings}}}""")
+        val table = aside("briangann-datatable-panel", """{"transform":"table","styles":[{"pattern":"v","type":"number","unit":"percent","decimals":1}]}""")
+        assertEquals("table" to "v", table.type to table.fieldConfig.overrides.single().matcher.options)
+        assertEquals("stat", aside("farski-blendstat-panel", """{"valueName":"max","blendName":"total"}""").type)
+        assertEquals("stat", aside("blackmirror1-singlestat-math-panel", """{"valueName":"max"}""").type)
+    }
+
     @Test fun statusMaps() {
         val p = read("""{"type":"flant-statusmap-panel","color":{"mode":"discrete","thresholds":[{"color":"red","tooltip":"off","value":"0"},{"color":"green","tooltip":"on","value":"1"}]},"legend":{"show":true},"data":{"unitFormat":"short"}}""")
         assertEquals("status-history", p.type)

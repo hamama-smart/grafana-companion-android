@@ -17,7 +17,9 @@ class OpenDashboards(
 ) {
     private var source: DashboardSource? = null
     private var user: GrafanaUser? = null
-    private val open = mutableMapOf<Long, LiveDashboard>()
+
+    /** The one that was used last comes last. */
+    private val open = LinkedHashMap<Long, LiveDashboard>(16, 0.75f, true)
 
     operator fun get(page: Long): LiveDashboard? = open[page]
 
@@ -27,7 +29,7 @@ class OpenDashboards(
         val from = source(session)
         return open.getOrPut(page) {
             LiveDashboard(uid, path, scope, from, isInFront, { newPath, title -> onMoved(page, newPath, title) }, onSessionExpired)
-        }
+        }.also { open.values.toList().dropLast(MAX_WITH_DATA).forEach(LiveDashboard::release) }
     }
 
     /** What the open dashboards get their data from, also for the alert rules, which look at the same data sources. */
@@ -53,5 +55,10 @@ class OpenDashboards(
         source = null
         user = null
         forgetPictures()
+    }
+
+    private companion object {
+        /** The data of a large dashboard takes up several MB, and there can be many on the way back. */
+        const val MAX_WITH_DATA = 3
     }
 }

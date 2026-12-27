@@ -1,6 +1,7 @@
 package io.github.yogevm15.grafana.assistant.ui
 
 import android.content.ClipData
+import android.content.ClipboardManager
 import android.text.SpannableStringBuilder
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -16,10 +17,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.AndroidClipboard
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.NativeClipboard
+import androidx.compose.ui.platform.nativeClipboardManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -87,8 +89,9 @@ fun inOneLine(parts: List<String>): String {
 }
 
 /** Leaves the marks that keep code in order out of copied text: a query with them doesn't run. */
-class CleanClipboard(private val clipboard: Clipboard) : Clipboard {
-    override val nativeClipboard: NativeClipboard get() = clipboard.nativeClipboard
+class CleanClipboard(private val clipboard: Clipboard) : AndroidClipboard {
+    /** Text fields ask it whether there is something to paste, and end the app when a clipboard doesn't have it. */
+    override val clipboardManager: ClipboardManager get() = clipboard.nativeClipboardManager
     override suspend fun getClipEntry(): ClipEntry? = clipboard.getClipEntry()
     override suspend fun setClipEntry(clipEntry: ClipEntry?) = clipboard.setClipEntry(clipEntry?.let(::clean))
 

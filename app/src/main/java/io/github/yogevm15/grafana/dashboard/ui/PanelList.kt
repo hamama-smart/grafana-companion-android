@@ -174,7 +174,7 @@ internal fun PanelList(
 }
 
 /** What [count] numbers need to be read on a phone, in a cell this wide. The dashboard was made for more columns and less height. */
-private fun heightFor(cell: Cell, count: Int): Dp {
+internal fun heightFor(cell: Cell, count: Int): Dp {
     if (count < 2) return 0.dp
     val shown = minOf(count, MOST_NUMBERS)
     val panel = cell.placed.panel
@@ -182,7 +182,12 @@ private fun heightFor(cell: Cell, count: Int): Dp {
     return when (panel.type) {
         "bargauge" -> 60.dp + 38.dp * minOf(shown, 10)
         "gauge" -> 48.dp + 98.dp * rows((cell.width / 96.dp).toInt().coerceAtLeast(1))
-        else -> if (cell.width < 150.dp || cell.width < 232.dp && count <= 4) 48.dp + 48.dp * shown else 48.dp + 62.dp * rows((cell.width / 100.dp).toInt())
+        // Without room for a name beside its number, the two stand on each other.
+        else -> when {
+            cell.width < 166.dp -> 44.dp + 64.dp * shown
+            cell.width < 232.dp && count <= 4 -> 48.dp + 48.dp * shown
+            else -> 48.dp + 62.dp * rows((cell.width / 100.dp).toInt())
+        }
     }
 }
 

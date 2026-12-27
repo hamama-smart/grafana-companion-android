@@ -85,8 +85,8 @@ fun WordCloudPanel(props: PanelProps, modifier: Modifier = Modifier) {
     val description = stringResource(R.string.dash_community_words_description, words.take(20).joinToString { "${it.name} ${it.text}" })
     val picked = remember { Picked<Pair<TreeNode, Offset>>() }
     Box(modifier.semantics { contentDescription = description }) {
-        Cloud(words, options, { picked.now?.first }) { node, at -> picked.pick(if (node == null || picked.recent()?.first === node) null else node to at) }
-        picked.now?.takeIf { options.obj("wordCloudOptions")?.optBoolean("enableTooltip", true) != false }?.let { (node, at) -> NodeTip(node, at, props, picked::close) }
+        Cloud(words, options, { picked.now?.among(words)?.first }) { node, at -> picked.pick(if (node == null || picked.recent()?.first?.isLike(node) == true) null else node to at) }
+        picked.now?.among(words)?.takeIf { options.obj("wordCloudOptions")?.optBoolean("enableTooltip", true) != false }?.let { (node, at) -> NodeTip(node, at, props, picked::close) }
     }
 }
 

@@ -36,7 +36,11 @@ class ConversationStore(private val dir: File) {
         return files.mapNotNull(::load).map { it.summary() }.sortedByDescending { it.updatedAt }.also(::writeIndex)
     }
 
-    fun load(id: String): Conversation? = read(file(id))?.let(::parseObject)?.let(::conversationFrom)
+    /** Null when there is none, or when its file is damaged: that is put aside, so the list goes on without it. */
+    fun load(id: String): Conversation? {
+        val text = read(file(id)) ?: return null
+        return parseObject(text)?.let(::conversationFrom).also { if (it == null) file(id).renameTo(File(dir, "damaged-$id.json")) }
+    }
 
     /** Saves the conversation, drops the oldest beyond [MAX_CONVERSATIONS] and returns the list. */
     fun save(c: Conversation): List<ConversationSummary> {

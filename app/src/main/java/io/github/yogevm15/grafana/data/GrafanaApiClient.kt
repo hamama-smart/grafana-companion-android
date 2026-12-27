@@ -124,7 +124,7 @@ class GrafanaApiClient(val http: SessionHttp) {
         return http.open(baseUrl, request).useOnIo { response ->
             // Grafana's API never redirects: a sign-in page in front of it does, once its own session is over.
             if (response.code in 300..399) throw UnauthorizedException()
-            val body = response.body.string()
+            val body = response.body.text()
             if (!response.isSuccessful) {
                 val message = runCatching { JSONObject(body).optString("message") }.getOrNull()
                 throw GrafanaApiException(message?.takeIf { it.isNotBlank() } ?: "HTTP ${response.code}", response.code)

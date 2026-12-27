@@ -58,6 +58,8 @@ class FakeDashboards(var dashboard: (uid: String) -> Dashboard) : DashboardSourc
     override val host = "grafana.example.com"
     override fun remembered(uid: String) = remembered
 
+    override var timezone: String? = null
+
     override suspend fun load(uid: String): Dashboard {
         loads++
         delay(delayMs)

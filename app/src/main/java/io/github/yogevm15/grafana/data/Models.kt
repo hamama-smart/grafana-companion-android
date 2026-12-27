@@ -82,5 +82,13 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 open class GrafanaApiException(message: String, val statusCode: Int = 0) : Exception(message)
 
+/** An answer that would take up more of the phone's memory than one may. The app would end otherwise. */
+class TooMuchDataException : GrafanaApiException(TOO_MUCH_DATA)
+
+internal const val TOO_MUCH_DATA = "Too much data for this phone"
+
+/** How many bytes one answer may take up. Several come in at once, next to those on the screen. */
+internal val MOST_MEMORY: Long = Runtime.getRuntime().maxMemory() / 6
+
 class UnauthorizedException(message: String = "Session expired. Please sign in again.") :
     GrafanaApiException(message, 401)

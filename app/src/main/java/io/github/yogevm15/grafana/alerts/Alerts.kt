@@ -20,7 +20,12 @@ data class RuleId(
 )
 
 /** Worst first. */
-enum class RuleState { FIRING, ERROR, PENDING, NO_DATA, RECOVERING, NORMAL, PAUSED }
+enum class RuleState {
+    FIRING, ERROR, PENDING, NO_DATA, RECOVERING, NORMAL, PAUSED;
+
+    /** Sends alerts, unless they are silenced. Missing data and errors do as well. */
+    val isLoud: Boolean get() = this == FIRING || this == ERROR || this == NO_DATA
+}
 
 /** One of the things a rule watches, such as one server. */
 data class RuleInstance(
@@ -50,8 +55,8 @@ data class Rule(
     val canBePaused: Boolean = true,
 ) {
     val severity: String? get() = labels["severity"] ?: instances.firstNotNullOfOrNull { it.labels["severity"] }
-    /** All of what fires is silenced. */
-    val isSilenced: Boolean get() = instances.any { it.state == RuleState.FIRING } && instances.none { it.state == RuleState.FIRING && !it.isSilenced }
+    /** All of what sends alerts is silenced. */
+    val isSilenced: Boolean get() = instances.any { it.state.isLoud } && instances.none { it.state.isLoud && !it.isSilenced }
 }
 
 data class LabelMatcher(val name: String, val value: String, val isRegex: Boolean = false, val isEqual: Boolean = true) {
@@ -110,8 +115,8 @@ interface AlertsController {
     val state: StateFlow<AlertsState>
     fun rule(id: RuleId): StateFlow<RuleDetailsState>
     fun refresh()
-    /** Keeps alerts quiet. Returns null when it worked, else what went wrong. Lists show the change at once. */
-    suspend fun silence(matchers: List<LabelMatcher>, durationMs: Long, comment: String, rule: RuleId? = null, /** Replaces this one. */ replaces: String? = null): AlertsProblem?
+    /** Keeps alerts quiet, until [durationMs] from now also when it begins later. Returns null when it worked, else what went wrong. Lists show the change at once. */
+    suspend fun silence(matchers: List<LabelMatcher>, durationMs: Long, comment: String, rule: RuleId? = null, /** Replaces this one. */ replaces: String? = null, /** When it begins, if not now. */ startsAt: Long? = null): AlertsProblem?
     suspend fun endSilence(id: String): AlertsProblem?
     /** Stops evaluating a rule of Grafana, or goes on. */
     suspend fun setPaused(rule: RuleId, isPaused: Boolean): AlertsProblem?

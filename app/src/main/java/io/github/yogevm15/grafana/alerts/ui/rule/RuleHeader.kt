@@ -32,7 +32,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -54,7 +53,7 @@ import io.github.yogevm15.grafana.alerts.ui.lookOf
 import io.github.yogevm15.grafana.alerts.ui.stateSentence
 import io.github.yogevm15.grafana.assistant.ui.markdown.CopyButton
 import io.github.yogevm15.grafana.assistant.ui.markdown.Markdown
-import io.github.yogevm15.grafana.dashboard.ui.LocalPulse
+import io.github.yogevm15.grafana.dashboard.ui.breathing
 import io.github.yogevm15.grafana.dashboard.ui.PanelSkeleton
 import io.github.yogevm15.grafana.dashboard.ui.isolated
 
@@ -225,6 +224,5 @@ internal fun RuleSkeleton(modifier: Modifier = Modifier) {
 
 @Composable
 internal fun Bone(modifier: Modifier) {
-    val pulse = LocalPulse.current
-    Spacer(modifier.graphicsLayer { alpha = pulse?.value ?: 1f }.background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(50)))
+    Spacer(modifier.breathing().background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(50)))
 }

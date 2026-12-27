@@ -20,12 +20,22 @@ object ServerAddress {
         "profile", "public-dashboards", "scenes", "user", "users", "bookmarks", "home",
     )
 
+    /** Those of them that people also choose for a path of their own. */
+    private val COMMON_WORDS = setOf(
+        "dashboard", "dashboards", "a", "admin", "alerting", "monitoring", "org", "user", "users", "home",
+    )
+
+    private val SCHEME = Regex("https?://", RegexOption.IGNORE_CASE)
+
     private const val MAX_PATHS = 6
     private const val GRAFANA_PORT = 3000
 
     fun parse(raw: String): Parsed {
-        val text = raw.trim().trim('<', '>', '"')
-        if (text.isEmpty() || text.any { it.isWhitespace() }) return Parsed.Invalid
+        val typed = raw.trim().trim('<', '>', '"')
+        if (typed.isEmpty() || typed.any { it.isWhitespace() }) return Parsed.Invalid
+        // Pasted behind what was there already, the last address is the one that is meant.
+        val start = SCHEME.findAll(typed.substringBefore('?').substringBefore('#')).lastOrNull()?.range?.first ?: 0
+        val text = typed.substring(start).let { if (IPV6.matches(it)) "[$it]" else it }
         val scheme = Regex("^([a-zA-Z][a-zA-Z0-9+.-]*)://").find(text)?.groupValues?.get(1)?.lowercase()
         if (scheme != null && scheme != "http" && scheme != "https") return Parsed.Invalid
 
@@ -54,9 +64,15 @@ object ServerAddress {
     private fun basePaths(url: HttpUrl): List<String> {
         val segments = url.encodedPathSegments.filter { it.isNotEmpty() }
         fun path(count: Int) = segments.take(count).joinToString("") { "/$it" } + "/"
-        val page = segments.indexOfFirst { it in GRAFANA_PAGES }
-        val guess = if (page >= 0) page else segments.size
-        return (listOf(guess) + (guess - 1 downTo 0)).map(::path).distinct().take(MAX_PATHS)
+        val guesses = buildList {
+            segments.forEachIndexed { i, segment ->
+                if (segment !in GRAFANA_PAGES) return@forEachIndexed
+                add(i)
+                if (segment !in COMMON_WORDS) return@buildList
+            }
+            add(segments.size)
+        }
+        return (guesses + (guesses.first() - 1 downTo 0)).map(::path).distinct().take(MAX_PATHS)
     }
 
     private fun looksLikeHost(host: String) =
@@ -76,6 +92,9 @@ object ServerAddress {
         }
         return !name.contains('.') || LOCAL_SUFFIXES.any { name.endsWith(it) }
     }
+
+    /** At least two colons, so that it isn't a name with a port. */
+    private val IPV6 = Regex("[0-9a-fA-F]*:[0-9a-fA-F]*:[0-9a-fA-F:.]*")
 
     private val LOCAL_SUFFIXES = listOf(
         ".local", ".localhost", ".lan", ".home", ".home.arpa", ".internal", ".intranet", ".private", ".corp", ".ts.net",

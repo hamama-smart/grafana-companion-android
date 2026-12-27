@@ -296,7 +296,7 @@ private fun Rules(
             }
             wide("states") { StatusChips(list.counts, filter, onFilter) }
             if (state.brokenSources.isNotEmpty()) wide("broken") { BrokenSources(state.brokenSources) }
-            if (!isSearching && !filter.isActive && filter.sort == RuleSort.WORST && list.sections.firstOrNull()?.key != RuleList.PROBLEMS) {
+            if (problem == null && !isSearching && !filter.isActive && filter.sort == RuleSort.WORST && list.sections.firstOrNull()?.key != RuleList.PROBLEMS) {
                 wide("quiet") { AllQuiet(list) }
             }
             if (list.shown == 0) wide("nothing") {

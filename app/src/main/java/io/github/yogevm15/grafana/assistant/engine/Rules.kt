@@ -13,6 +13,10 @@ fun newRule(text: String = ""): Rule = Rule("r" + UUID.randomUUID().toString().t
 fun parseRules(raw: Any?): List<Rule> = when (raw) {
     is JSONArray -> raw.objects().mapIndexed { i, o ->
         Rule(o.str("id")?.takeIf { it.isNotEmpty() } ?: "rule-$i", o.str("text").orEmpty(), o.opt("enabled") != false)
+    }.let { rules ->
+        // Lists find a rule by its ID, so one that was copied with it needs another.
+        val ids = HashSet<String>()
+        rules.map { r -> r.copy(id = generateSequence(r.id) { "$it-copy" }.first(ids::add)) }
     }
     is String -> {
         val text = raw.trim()

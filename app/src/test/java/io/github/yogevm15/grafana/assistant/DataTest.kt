@@ -58,7 +58,8 @@ class TimeTest {
         assertEquals("2026-03-18T07:45:30Z", t("now-6h"))
         assertEquals("2026-03-17T00:00:00Z", t("now-1d/d"))
         assertEquals("2026-03-17T23:59:59.999Z", t("now-1d/d", up = true))
-        assertEquals("2026-03-16T00:00:00Z", t("now/w"))
+        assertEquals("2026-03-15T00:00:00Z", t("now/w"))
+        assertEquals("2026-03-31T23:59:59.999Z", t("now/fQ", up = true))
         assertEquals("2026-01-01T00:00:00Z", t("now/Q"))
         assertEquals("2026-03-01T10:00:00Z", t("2026-03-01T10:00:00Z"))
         assertEquals("2026-02-28T22:00:00Z", t("2026-03-01", zone = ZoneId.of("Europe/Helsinki")))
@@ -157,6 +158,23 @@ class ChartTest {
         }
         val year = timeTicks(Instant.parse("2026-02-10T00:00:00Z").toEpochMilli(), Instant.parse("2027-02-10T00:00:00Z").toEpochMilli(), 5, ZoneId.of("UTC"), Locale.US)
         assertEquals(listOf("Apr 2026", "Jul 2026", "Oct 2026", "Jan 2027"), year.map { it.label })
+    }
+
+    @Test
+    fun `time ticks say the time on the clock when it's put forward or back`() {
+        val zone = ZoneId.of("Europe/Berlin")
+        val clock = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
+        fun labels(from: String, to: String, max: Int): List<String> {
+            val ticks = timeTicks(Instant.parse(from).toEpochMilli(), Instant.parse(to).toEpochMilli(), max, zone, Locale.US)
+            for (tick in ticks) assertEquals(clock.format(Instant.ofEpochMilli(tick.at).atZone(zone)), tick.label)
+            return ticks.map { it.label }
+        }
+        // There was no 02:00 to 02:59 on this day, and twice on the other one.
+        assertEquals(listOf("00:00", "01:00", "03:00", "04:00", "05:00"), labels("2026-03-28T23:00:00Z", "2026-03-29T03:00:00Z", 6))
+        assertEquals(listOf("01:50", "03:00", "03:10"), labels("2026-03-29T00:45:00Z", "2026-03-29T01:15:00Z", 4))
+        assertEquals(listOf("02:10", "02:20", "02:30", "02:40", "02:50"), labels("2026-10-25T01:05:00Z", "2026-10-25T01:55:00Z", 6))
+        assertEquals(listOf("01:00", "02:00", "02:00", "03:00"), labels("2026-10-24T23:00:00Z", "2026-10-25T02:00:00Z", 5))
+        assertEquals(listOf("00:00", "06:00", "12:00", "18:00"), labels("2026-10-24T22:00:00Z", "2026-10-25T20:00:00Z", 5))
     }
 
     @Test

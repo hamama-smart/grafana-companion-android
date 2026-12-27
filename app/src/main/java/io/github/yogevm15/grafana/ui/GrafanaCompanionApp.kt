@@ -58,6 +58,8 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -70,6 +72,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.runtime.NavEntryDecorator
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.Scene
 import androidx.navigation3.ui.NavDisplay
@@ -99,6 +102,7 @@ import io.github.yogevm15.grafana.ui.screens.SettingsScreen
 import io.github.yogevm15.grafana.ui.screens.UnreachableScreen
 import io.github.yogevm15.grafana.ui.screens.WEB_ASSISTANT_PANE
 import io.github.yogevm15.grafana.ui.screens.WebAssistantScreen
+import io.github.yogevm15.grafana.ui.screens.isRuleList
 import io.github.yogevm15.grafana.ui.theme.GrafanaCompanionTheme
 import io.github.yogevm15.grafana.util.GrafanaUrls
 import io.github.yogevm15.grafana.web.LocalWebPanes
@@ -265,12 +269,22 @@ private fun Screens(
     val window = LocalWindowInfo.current.containerDpSize
     val hasPanes = window.width >= 840.dp && window.height >= 480.dp
     val panes = remember(hasPanes) { if (hasPanes) listOf(AlertPanes()) else emptyList() }
+    val isListBesideRule by rememberUpdatedState(hasPanes)
+    val touch = remember(vm) {
+        NavEntryDecorator<Destination> { entry ->
+            val isOpen = {
+                val current = vm.backStack.value.current
+                current.key == entry.contentKey || isListBesideRule && current is Destination.AlertRule && entry.isRuleList()
+            }
+            Box(Modifier.touchableWhile(isOpen), propagateMinConstraints = true) { entry.Content() }
+        }
+    }
     fun Scene<Destination>.isTab() = entries.lastOrNull()?.contentKey.toString().startsWith("tab-")
 
     NavDisplay(
         backStack = stack.entries,
         onBack = vm::back,
-        entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator()),
+        entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), touch),
         sceneStrategies = panes,
         transitionSpec = { if (targetState.isTab() && initialState.isTab()) Motion.fadeThrough() else Motion.forward(direction) },
         popTransitionSpec = { if (targetState.isTab() && initialState.isTab()) Motion.fadeThrough() else Motion.backward(direction) },
@@ -334,6 +348,16 @@ private fun Screens(
             }
         },
     )
+}
+
+/**
+ * A screen on its way out still lies under the finger for a moment. A second tap there would go back once more, or open
+ * another screen on top of the one that was just asked for.
+ */
+private fun Modifier.touchableWhile(isOpen: () -> Boolean) = pointerInput(isOpen) {
+    awaitPointerEventScope {
+        while (true) awaitPointerEvent(PointerEventPass.Initial).let { event -> if (!isOpen()) event.changes.forEach { it.consume() } }
+    }
 }
 
 @Composable

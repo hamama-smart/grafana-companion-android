@@ -80,8 +80,11 @@ internal class InstanceList(
     var isOpen by isOpen
     var query by query
     var filter by filter
-    val hasSearch = all.size >= NEEDS_SEARCH
-    val counts: List<Pair<RuleState, Int>> = all.groupingBy { it.state }.eachCount().toSortedMap().toList()
+    private val byState = all.groupingBy { it.state }.eachCount()
+    /** What is in effect can be undone, also when fewer are left by now. */
+    val hasSearch: Boolean get() = all.size >= NEEDS_SEARCH || this.query.isNotEmpty() || this.filter != null
+    val counts: List<Pair<RuleState, Int>>
+        get() = (byState.keys + listOfNotNull(this.filter)).sorted().map { it to (byState[it] ?: 0) }
     val found: List<RuleInstance> by derivedStateOf {
         val words = this.query.lowercase().split(' ').filter { it.isNotEmpty() }
         val state = this.filter

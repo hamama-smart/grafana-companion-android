@@ -427,7 +427,7 @@ private fun buttonsOf(env: RuleEnv, state: AlertsState, onResume: () -> Unit, is
     val rule = env.rule
     val details = env.details
     // One that keeps all of the rule quiet is what someone means who taps here again.
-    val whole = env.silences.firstOrNull { rule.isSilenced && Coverage(it.matchers).let { c -> rule.instances.all { i -> i.state != RuleState.FIRING || c.covers(rule, i) } } }
+    val whole = env.silences.firstOrNull { rule.isSilenced && Coverage(it.matchers).let { c -> rule.instances.all { i -> !i.state.isLoud || c.covers(rule, i) } } }
     return listOfNotNull(
         if (rule.state == RuleState.PAUSED && state.canPause(rule, details)) RuleButton(
             Icons.Rounded.PlayArrow, stringResource(R.string.alert_rule_resume_yes), isMain = true, isBusy = isPausing, run = onResume,

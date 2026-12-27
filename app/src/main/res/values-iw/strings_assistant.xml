@@ -197,6 +197,7 @@
     <string name="assistant_model_replaced">המודל שנבחר כבר לא זמין. בשימוש: %1$s.</string>
     <string name="assistant_not_saved">נשמר רק בטלפון. אין גישה ל-Grafana.</string>
     <string name="assistant_storage_failed">לא ניתן היה לשמור את השיחה. ייתכן שהאחסון מלא.</string>
+    <string name="assistant_damaged">השיחה הזו פגומה ואי אפשר לפתוח אותה.</string>
 
     <!-- History -->
     <string name="assistant_history_search">חיפוש בשיחות</string>

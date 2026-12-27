@@ -2,7 +2,13 @@ package io.github.yogevm15.grafana.dashboard.panels.community
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
@@ -17,6 +23,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import io.github.yogevm15.grafana.LeaveNothingBehind
 import io.github.yogevm15.grafana.dashboard.Look
 import io.github.yogevm15.grafana.dashboard.Themed
 import io.github.yogevm15.grafana.dashboard.field.ResolvedLink
@@ -41,7 +48,8 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-xhdpi")
 class CommunityTouchTest {
-    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule(order = 0) val leaveNothingBehind = LeaveNothingBehind()
+    @get:Rule(order = 1) val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val opened = mutableListOf<String>()
     private val host = object : PanelHost by PanelHost.None {
@@ -74,11 +82,33 @@ class CommunityTouchTest {
         assertEquals(listOf("/d/web"), opened)
     }
 
+    @Test fun textsAreAsTallAsTheyNeed() {
+        val panel = panel("marcusolsson-dynamictext-panel", """{"renderMode":"everyRow","content":"<h1>{{n}}</h1><p>First</p><p>Second</p>"}""")
+        val frames = listOf("one", "two").map { Frame(it, "A", listOf(texts("n", it))) }
+        // As between other panels, where a text may be as tall as it likes.
+        rule.setContent { Themed(Look.LIGHT) { Column(Modifier.verticalScroll(rememberScrollState())) { PANEL_TYPES.getValue(panel.type).view(props(panel, frames), Modifier.heightIn(min = 56.dp)) } } }
+        rule.onNodeWithText("First", substring = true, useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText("Second", substring = true, useUnmergedTree = true).assertIsDisplayed()
+    }
+
     @Test fun tilesTellTheirValue() {
         show(panel("marcusolsson-treemap-panel"), listOf(Frame(fields = listOf(texts("n", "one", "two"), numbers("v", 5, 1)))))
         rule.onNodeWithContentDescription("one 5", substring = true).performTouchInput { click(Offset(20f, 20f)) }
         rule.onNodeWithText("one").assertIsDisplayed()
         rule.onNodeWithText("5").assertIsDisplayed()
+    }
+
+    @Test fun whatIsPickedStaysWithNewData() {
+        val panel = panel("marcusolsson-treemap-panel")
+        var value by mutableIntStateOf(5)
+        rule.setContent {
+            Themed(Look.LIGHT) { PANEL_TYPES.getValue(panel.type).view(props(panel, listOf(Frame(fields = listOf(texts("n", "one", "two"), numbers("v", value, 1))))), Modifier.size(380.dp, 240.dp)) }
+        }
+        rule.onRoot().captureToImage()
+        rule.onNodeWithContentDescription("one 5", substring = true).performTouchInput { click(Offset(20f, 20f)) }
+        rule.onNodeWithText("5").assertIsDisplayed()
+        value = 7
+        rule.onNodeWithText("7").assertIsDisplayed()
     }
 
     @Test fun statusPanelsLeadToTheirCluster() {

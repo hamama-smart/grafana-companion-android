@@ -186,6 +186,11 @@ class CommunityDataTest {
         assertEquals(12, hoursOf(shown(listOf(frame)).single(), JSONObject("""{"from":"8","to":"20"}"""), TimeWindow(NOW - day, NOW), UTC)!!.rows)
     }
 
+    @Test fun rowsWithTheSameNameAreOneTile() {
+        val table = Frame(fields = listOf(texts("host", "web", "web", "db"), numbers("used", 10, 30, 20)))
+        assertEquals(listOf("web" to 10.0, "db" to 20.0), treeOf(shown(listOf(table)), JSONObject(), false).leaves().map { it.name to it.value }.toList())
+    }
+
     @Test fun tasksAreInOrder() {
         val frame = Frame(fields = listOf(texts("name", "b", "a", "b", "old"), Field("from", FieldType.TIME, listOf(NOW - 1, NOW - 9, NOW - 20, NOW - day)), Field("to", FieldType.TIME, listOf(null, NOW, NOW - 15, NOW - day + 1))))
         val tasks = tasksOf(shown(listOf(frame)).single(), JSONObject("""{"sortBy":"startTime"}"""), false)!!
@@ -197,6 +202,18 @@ class CommunityDataTest {
         val fields = """{"defaults":{"custom":{"displayAliasType":"Warning / Critical"}},"overrides":[{"matcher":{"id":"byFrameRefID","options":"A"},"properties":[{"id":"custom.thresholds","value":{"valueHandler":"Number Threshold","warn":10,"crit":5}}]}]}"""
         val lines = statusLines(shown(series("low" to listOf(3.0), "mid" to listOf(8.0), "high" to listOf(20.0)), fields = fields), UTC)
         assertEquals(listOf("low" to Health.CRITICAL, "mid" to Health.WARNING), lines.map { it.name to it.health })
+    }
+
+    @Test fun oldStatesMayHaveOneThreshold() {
+        fun health(thresholds: String, value: Double) = statusLines(
+            shown(series("a" to listOf(value)), fields = """{"defaults":{"custom":{"thresholds":{"valueHandler":"Number Threshold"$thresholds}}},"overrides":[]}"""), UTC,
+        ).map { it.health }
+        assertEquals(emptyList<Health>(), health(""","crit":80""", 50.0))
+        assertEquals(listOf(Health.CRITICAL), health(""","crit":80""", 90.0))
+        assertEquals(listOf(Health.WARNING), health(""","warn":1""", 3.0))
+        assertEquals(emptyList<Health>(), health("", 3.0))
+        // Left empty, it's zero.
+        assertEquals(listOf(Health.WARNING), health(""","crit":80,"warn":""""", 50.0))
     }
 
     @Test fun causesAddUp() {
@@ -216,6 +233,11 @@ class CommunityDataTest {
         assertEquals(listOf("66%", "No data", "down", ""), listOf(table.fields[1].at(0).full, table.fields[1].at(1).full, table.fields[2].at(0).full, table.fields[2].at(1).full))
     }
 
+    @Test fun boomTablesDontShowTags() {
+        val table = boomTable(shown(series("<b>Total</b>" to listOf(1.0))), JSONObject("""{"patterns":[{"pattern":"Total","row_name":"_series_","col_name":"<i>N</i>","displayTemplate":"<u>_value_</u>"}]}"""), false, Interpolator.None)!!
+        assertEquals(listOf("Total", "N", "1.00"), listOf(table.fields[0].field.values[0], table.fields[1].name, table.fields[1].at(0).full))
+    }
+
     @Test fun tracksPairLatitudesWithLongitudes() {
         val time = Field("Time", FieldType.TIME, listOf(1L, 2L, 3L))
         val track = trackOf(shown(listOf(Frame(fields = listOf(time, numbers("a", 0, 50, 51))), Frame(fields = listOf(time, numbers("b", 0, 8, null))))))!!
@@ -228,6 +250,11 @@ class CommunityDataTest {
     private fun text(options: String, frames: List<Frame>) = TextWriter(JSONObject(options), Interpolator.None, UTC, TimeWindow(NOW - HOUR, NOW)).write(shown(frames), 0, emptyMap())
     private fun words(node: Element): String =
         node.children.joinToString("") { if (it is TextNode) it.text else words(it as Element) }
+
+    @Test fun wholePagesLeaveNoTraceOfTheirHead() {
+        val page = "<!DOCTYPE html>\\n<html lang=\\\"en\\\">\\n\\n<head>\\n  <title>Page</title>\\n</head>\\n\\n<body>\\n  <div>{{host}}</div>\\n</body>\\n\\n</html>"
+        assertEquals("a", words(text("""{"renderMode":"everyRow","content":"$page"}""", listOf(Frame(fields = listOf(texts("host", "a")))))).trim())
+    }
 
     @Test fun textsAreFilledForEachRow() {
         val table = Frame(fields = listOf(texts("host", "a", "<b>"), numbers("load", 1, 2)))

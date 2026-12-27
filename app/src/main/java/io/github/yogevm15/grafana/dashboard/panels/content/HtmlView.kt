@@ -257,10 +257,12 @@ private fun DrawScope.badges(layout: TextLayoutResult, badges: List<BadgeRange>)
     for (b in badges) {
         val end = b.end.coerceAtMost(length)
         if (b.start >= end) continue
-        for (line in layout.getLineForOffset(b.start)..layout.getLineForOffset(end - 1)) {
+        val first = layout.getLineForOffset(b.start)
+        for (line in first..layout.getLineForOffset(end - 1)) {
             val from = maxOf(b.start, layout.getLineStart(line))
             val to = minOf(end, layout.getLineEnd(line, visibleEnd = true))
-            if (from >= to) continue
+            // Only the room behind the last word, when that didn't fit into its line.
+            if (from >= to || line > first && (from until to).all { layout.layoutInput.text[it] == EDGE_SPACE[0] }) continue
             val a = layout.getBoundingBox(from)
             val z = layout.getBoundingBox(to - 1)
             val em = b.size.sp.toPx()
@@ -421,18 +423,16 @@ private val MAX_COLUMN = 240.dp
 private fun TableView(table: HtmlTable, actions: HtmlActions, modifier: Modifier) {
     val line = MaterialTheme.colorScheme.outlineVariant
     val header = MaterialTheme.colorScheme.surfaceContainerHigh
-    val columns = remember(table) { table.rows.maxOf { row -> row.sumOf { it.span } } }
-    // Each with its row and its first column.
-    val cells = remember(table) {
-        table.rows.flatMapIndexed { r, row -> row.runningFold(0) { c, cell -> c + cell.span }.dropLast(1).mapIndexed { i, c -> Triple(r, c, row[i]) } }
-    }
+    val cells = remember(table) { table.places() }
+    val columns = remember(table) { cells.maxOf { it.column + it.cell.span } }
     val room = remember { intArrayOf(0) }
     val edge = if (table.hasLines) 10.dp else 6.dp
     val shape = MaterialTheme.shapes.small
     val content: @Composable () -> Unit = {
-        cells.forEach { (r, _, cell) ->
+        cells.forEach { place ->
+            val cell = place.cell
             val fill = cell.fill?.let { Modifier.background(it.brush()) } ?: if (cell.isHeader && table.hasLines) Modifier.background(header) else Modifier
-            val rule = if (table.hasLines && r > 0) Modifier.drawBehind { drawLine(
+            val rule = if (table.hasLines && place.row > 0) Modifier.drawBehind { drawLine(
                 line, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx(),
             ) } else Modifier
             Box(fill.then(rule).padding(horizontal = edge, vertical = if (table.hasLines) 7.dp else 4.dp), Alignment.CenterStart) {
@@ -449,18 +449,23 @@ private fun TableView(table: HtmlTable, actions: HtmlActions, modifier: Modifier
     ) {
         Layout(content) { measurables, _ ->
             val widths = columnWidths(
-                columns, cells.map { it.second to it.third.span }, room[0], table.isWide, MAX_COLUMN.roundToPx(),
+                columns, cells.map { it.column to it.cell.span }, room[0], table.isWide, MAX_COLUMN.roundToPx(),
                 { measurables[it].minIntrinsicWidth(Constraints.Infinity) },
             ) {
                 measurables[it].maxIntrinsicWidth(Constraints.Infinity)
             }
             val starts = widths.runningFold(0, Int::plus)
-            val across = cells.map { (_, c, cell) -> starts[minOf(c + cell.span, columns)] - starts[c] }
+            val across = cells.map { starts[minOf(it.column + it.cell.span, columns)] - starts[it.column] }
             val heights = IntArray(table.rows.size)
-            cells.forEachIndexed { i, (r, _, _) -> heights[r] = maxOf(heights[r], measurables[i].minIntrinsicHeight(across[i])) }
-            val placeables = cells.mapIndexed { i, (r, _, _) -> measurables[i].measure(Constraints.fixed(across[i], heights[r])) }
+            fun rows(place: HtmlTable.Place) = place.row until minOf(place.row + place.cell.down, heights.size)
+            // Those over several rows come last: the lowest of these gets what is still missing.
+            cells.indices.sortedBy { rows(cells[it]).last - cells[it].row }.forEach { i ->
+                val own = rows(cells[i])
+                heights[own.last] += (measurables[i].minIntrinsicHeight(across[i]) - own.sumOf { heights[it] }).coerceAtLeast(0)
+            }
+            val placeables = cells.mapIndexed { i, place -> measurables[i].measure(Constraints.fixed(across[i], rows(place).sumOf { heights[it] })) }
             val tops = heights.toList().runningFold(0, Int::plus)
-            layout(widths.sum(), heights.sum()) { cells.forEachIndexed { i, (r, c, _) -> placeables[i].placeRelative(starts[c], tops[r]) } }
+            layout(widths.sum(), heights.sum()) { cells.forEachIndexed { i, place -> placeables[i].placeRelative(starts[place.column], tops[place.row]) } }
         }
     }
 }

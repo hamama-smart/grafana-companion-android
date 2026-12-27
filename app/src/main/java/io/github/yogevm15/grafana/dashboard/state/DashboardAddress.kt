@@ -21,7 +21,7 @@ data class DashboardAddress(
     val variables: Map<String, List<String>> = emptyMap(),
     /** The panel that fills the screen, see [io.github.yogevm15.grafana.dashboard.load.PlacedPanel.path]. */
     val panel: String? = null,
-    /** The selected tab, by its title. */
+    /** The selected tab, see [tabName]. */
     val tab: String? = null,
     val orgId: String? = null,
 ) {
@@ -60,6 +60,27 @@ data class DashboardAddress(
                 orgId = first("orgId")?.ifEmpty { null },
             )
         }
+
+        /**
+         * What the tab at [index] of those with these [titles] is called. Grafana 13.1 changed the names, but goes on
+         * understanding the old ones, so those are used where they are enough to tell the tabs apart.
+         */
+        fun tabName(titles: List<String>, index: Int): String? {
+            val old = oldTabNames(titles)
+            val new = newTabNames(titles)
+            val isClear = old.count { it == old[index] } == 1 && new.withIndex().none { (i, name) -> i != index && name == old[index] }
+            return if (isClear && old[index].isNotEmpty()) old[index] else new[index].ifEmpty { null }
+        }
+
+        /** The tab called [name], in Grafana's new or old way; -1 when there's none. */
+        fun tabIndex(titles: List<String>, name: String): Int = newTabNames(titles).indexOf(name).takeIf { it >= 0 } ?: oldTabNames(titles).indexOf(name)
+
+        private fun newTabNames(titles: List<String>): List<String> {
+            val names = titles.map { it.replace(Regex(" +"), "-") }
+            return names.mapIndexed { i, name -> names.take(i).count { it == name }.let { before -> if (before == 0) name else "${name}__${before + 1}" } }
+        }
+
+        private fun oldTabNames(titles: List<String>) = titles.map { it.lowercase().replace(Regex("[^a-z0-9_ ]+"), "").replace(Regex(" +"), "-") }
 
         /** "Web servers (EU)" to "web-servers-eu". Null when nothing of the title is left. */
         fun slugOf(title: String): String? = title.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').ifEmpty { null }

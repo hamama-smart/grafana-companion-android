@@ -53,6 +53,8 @@ internal fun candleShapes(c: Candles, layout: ChartLayout, density: Density): Ca
         val t = c.x[i]
         if (t.isNaN() || t < layout.from - step || t > layout.to + step) continue
         val x = layout.x(t).roundToInt().toFloat()
+        // The one after the last would peek in.
+        if (x - half >= plot.right || x + half <= plot.left) continue
         val color = c.color(i)
         val volume = c.volume?.get(i)
         if (volume != null && volume.isFinite() && c.volumeAxis != null) {
@@ -84,7 +86,8 @@ internal fun candleShapes(c: Candles, layout: ChartLayout, density: Density): Ca
             continue
         }
         val top = minOf(openY, closeY)
-        val bottom = maxOf(openY, closeY).coerceAtLeast(top + 1)
+        // One that ended where it began is a line as thick as its wicks.
+        val bottom = maxOf(openY, closeY).coerceAtLeast(top + stick)
         // The wicks stop at the body, which may be hollow.
         if (highY < top) path.addRect(Rect(x - stick / 2, highY, x + stick / 2, top))
         if (lowY > bottom) path.addRect(Rect(x - stick / 2, bottom, x + stick / 2, lowY))

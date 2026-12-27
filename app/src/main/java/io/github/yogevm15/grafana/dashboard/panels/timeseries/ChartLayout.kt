@@ -209,13 +209,14 @@ internal fun layOut(
             val first = byAxis.getValue(axis)[0]
             val style = if (first.style.hasColoredAxis) text.label.copy(color = lerp(first.color, text.strong, 0.2f)) else text.label
             val scale = scales.getValue(axis)
-            val spots = apart(scale, bottom - top, height * 1.05f)
-            val labels = axisTexts(first.series, scale, first.style.stacking).mapIndexed { i, label -> if (i in spots) label else "" }.map {
-                measurer.measure(
-                    it, style, TextOverflow.Ellipsis, maxLines = 1, softWrap = false,
-                    constraints = Constraints(maxWidth = (size.width * 0.3f).toInt()),
-                )
-            }
+            // Digits don't fill the height of their line.
+            val spots = apart(scale, bottom - top, height * 0.8f)
+            val most = (size.width * 0.3f).toInt()
+            fun widthOf(text: String) = measurer.measure(text, style, maxLines = 1, softWrap = false).size.width
+            val labels = shortened(axisTexts(first.series, scale, first.style.stacking), first.series, scale) { widthOf(it) <= most }
+                .mapIndexed { i, label -> if (i in spots) label else "" }.map {
+                    measurer.measure(it, style, TextOverflow.Ellipsis, maxLines = 1, softWrap = false, constraints = Constraints(maxWidth = most))
+                }
             // On a phone, lining up with the chart above isn't worth the room.
             val least = if (isWide) first.style.axisWidth?.dp?.toPx() ?: 0f else 0f
             val width = ((labels.maxOfOrNull { it.size.width } ?: 0) + gap).coerceAtLeast(minOf(least, size.width * 0.3f))
@@ -274,15 +275,26 @@ private fun axisTexts(series: Series, scale: ValueScale, stacking: Stacking): Li
     }
 }
 
+/** Half of a number is a wrong one, unlike half of a name: when not all of [texts] fit, long numbers are written as "20 K", or else not at all. */
+private fun shortened(texts: List<String>, series: Series, scale: ValueScale, fits: (String) -> Boolean): List<String> {
+    if (series.states != null || series.field.config.mappings.isNotEmpty() || texts.all(fits)) return texts
+    val isPlain = series.style.stacking != Stacking.PERCENT && series.field.config.unit in setOf(null, "", "none", "locale")
+    return (if (isPlain) fewestDecimals { d -> scale.ticks.map { plainText(it, "short", d) } } else texts).map { if (fits(it)) it else "" }
+}
+
 /** With as few decimals as show the values as they are, or as the dashboard says, unless that makes different values look the same. */
 private fun exactLabels(ticks: List<Double>, field: DisplayField): List<String> {
-    fun find(labels: (Int) -> List<String>) = (0..12).firstNotNullOfOrNull { d -> labels(d).takeIf { it.isDistinct() && it == labels(d + 3) } }
+    val best = fewestDecimals { d -> ticks.map { field.tick(it, d) } }
+    if (field.config.decimals == null || best.isDistinct()) return best
+    return fewestDecimals { d -> ticks.map { plainText(it, field.config.unit, d) } }
+}
+
+private fun fewestDecimals(labels: (Int) -> List<String>): List<String> =
+    (0..12).firstNotNullOfOrNull { d -> labels(d).takeIf { it.isDistinct() && it == labels(d + 3) } }
         ?: (1..12).firstNotNullOfOrNull { d -> labels(d).takeIf { it.isDistinct() } }
         ?: labels(2)
-    val best = find { d -> ticks.map { field.tick(it, d) } }
-    if (field.config.decimals == null || best.isDistinct()) return best
-    return find { d -> ticks.map { formatNumber(it, field.config.unit, d).let { v -> v.prefix + v.text.withoutZeros() + v.suffix } } }
-}
+
+private fun plainText(v: Double, unit: String?, decimals: Int) = formatNumber(v, unit, decimals).let { it.prefix + it.text.withoutZeros() + it.suffix }
 
 private fun List<String>.isDistinct() = toSet().size == size
 
@@ -290,6 +302,13 @@ private fun String.withoutZeros() = if ('.' in this && 'e' !in this) trimEnd('0'
 
 /** Where the labels of a [row] go so that none is cut off or covers its neighbour. */
 internal fun ChartLayout.timeLabels(row: Int, gap: Float, xOf: (Double) -> Float = ::x): List<Pair<TextLayoutResult, Offset>> {
+    // Rather every second one, or third, than one missing here and there.
+    for (every in 1..maxOf(1, rows[row].ticks.size)) timeLabels(row, gap, every, xOf)?.let { return it }
+    return emptyList()
+}
+
+/** Null when one of them would cover the one before. */
+private fun ChartLayout.timeLabels(row: Int, gap: Float, every: Int, xOf: (Double) -> Float): List<Pair<TextLayoutResult, Offset>>? {
     val result = ArrayList<Pair<TextLayoutResult, Offset>>()
     val bottom = rowBottom(row)
     var end = Float.NEGATIVE_INFINITY
@@ -298,13 +317,15 @@ internal fun ChartLayout.timeLabels(row: Int, gap: Float, xOf: (Double) -> Float
         end = name.size.width.toFloat()
     }
     val first = result.size
-    for ((at, text) in rows[row].ticks) {
+    rows[row].ticks.forEachIndexed { i, (at, text) ->
         val middle = xOf(at)
-        if (middle < plot.left - 1 || middle > plot.right + 1) continue
+        if (i % every != 0 || middle < plot.left - 1 || middle > plot.right + 1) return@forEachIndexed
         val wanted = middle - text.size.width / 2f
         val left = wanted.coerceIn(0f, (size.width - text.size.width).coerceAtLeast(0f))
         // One that had to move far from its place says the wrong thing.
-        if (left < end + gap || abs(left - wanted) > text.size.width / 4f && result.size > first) continue
+        if (abs(left - wanted) > text.size.width / 4f && result.size > first) return@forEachIndexed
+        // The name of the time zone may cover the first ones.
+        if (left < end + gap) if (result.size > first) return null else return@forEachIndexed
         result += text to Offset(left, bottom - text.size.height)
         end = left + text.size.width
     }
