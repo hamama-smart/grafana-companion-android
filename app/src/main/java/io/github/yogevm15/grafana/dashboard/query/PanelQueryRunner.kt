@@ -49,7 +49,9 @@ class QueryContext(
     val widthPx: Int = 800,
     /** The data of another panel, for those that reuse it. */
     val otherPanel: suspend (panelId: Int, transformed: Boolean) -> List<Frame>? = { _, _ -> null },
-)
+) {
+    internal fun withoutFilters() = QueryContext(dashboard, range, now, zone, interpolator, emptyMap(), widthPx, otherPanel)
+}
 
 /** What the queries of a panel gave, before transformations. */
 class QueryResult(
@@ -103,19 +105,22 @@ class PanelQueryRunner internal constructor(
     fun close() = feeds.close()
 
     /** Never throws for a failed query, but does when the session has ended ([io.github.yogevm15.grafana.data.UnauthorizedException]). */
-    suspend fun run(panel: Panel, context: QueryContext): QueryResult = withContext(work) {
+    suspend fun run(panel: Panel, asked: QueryContext): QueryResult = withContext(work) {
         val options = panel.queryOptions
-        val window = panelWindow(options, context.range, context.now, context.zone, context.interpolator)
+        val window = panelWindow(options, asked.range, asked.now, asked.zone, asked.interpolator)
         if (panel.queries.isEmpty()) return@withContext QueryResult(emptyList(), window)
         val sources = try {
             dataSources()
         } catch (e: Exception) {
             return@withContext QueryResult(emptyList(), window, problemOf(e, ""))
         }
-        val targets = targetsOf(panel, sources, context.interpolator)
+        val targets = targetsOf(panel, sources, asked.interpolator)
 
-        val points = (options.maxDataPoints ?: context.widthPx).coerceIn(1, 100_000)
-        val used = targets.filter { !it.isExpression && !it.query.isHidden }.map { it.source }.distinctBy { it?.name }
+        val points = (options.maxDataPoints ?: asked.widthPx).coerceIn(1, 100_000)
+        // Hidden queries count too: expressions work on them.
+        val used = targets.filter { !it.isExpression }.map { it.source }.distinctBy { it?.name }
+        // Filters are for panels of their own data source. A mixed one is another, even with queries for it.
+        val context = if (used.size > 1) asked.withoutFilters() else asked
         val min = options.minInterval?.let { context.interpolator.replace(it) }?.takeIf { intervalMs(it) != null }
             ?: used.singleOrNull()?.let { Dialect.of(it).minInterval(it) }
         val interval = calculateInterval(window, points, min)
