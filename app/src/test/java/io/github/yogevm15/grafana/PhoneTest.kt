@@ -8,9 +8,11 @@ import android.util.AndroidRuntimeException
 import android.webkit.CookieManager
 import android.webkit.WebView
 import androidx.test.core.app.ApplicationProvider
+import io.github.yogevm15.grafana.data.GrafanaApiClient
 import io.github.yogevm15.grafana.data.MemoryCookieStore
 import io.github.yogevm15.grafana.data.SessionHttp
 import io.github.yogevm15.grafana.data.WebViewCookieStore
+import io.github.yogevm15.grafana.login.SignInOptions
 import io.github.yogevm15.grafana.util.GrafanaUrls
 import io.github.yogevm15.grafana.web.Downloads
 import io.github.yogevm15.grafana.web.PageFailure
@@ -21,6 +23,7 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -43,15 +46,33 @@ class PhoneTest {
     /** Asks Android itself what it would leave out. It compares whole paths, so a folder above doesn't count. */
     @Test
     fun `nothing moves to another phone`() {
-        context.applicationInfo.javaClass.getField("dataExtractionRulesRes").setInt(context.applicationInfo, R.xml.data_extraction_rules)
-        val left = listOf(0, 1).map { destination ->
-            val scheme = Class.forName("android.app.backup.FullBackup")
-                .getDeclaredMethod("getBackupScheme", Context::class.java, Int::class.javaPrimitiveType).apply { isAccessible = true }.invoke(null, context, destination)!!
-            val excluded = scheme.javaClass.getMethod("maybeParseAndGetCanonicalExcludePaths").apply { isAccessible = true }.invoke(scheme) as Set<*>
-            excluded.map { it!!.javaClass.getMethod("getPath").apply { isAccessible = true }.invoke(it) as String }.toSet()
+        val scheme = Class.forName("android.app.backup.FullBackup").getMethod("getBackupSchemeForTest", Context::class.java).invoke(null, context)!!
+        val read = scheme.javaClass.methods.first { it.name == "parseNewBackupSchemeFromXmlLocked" }.apply { isAccessible = true }
+        val left = listOf("cloud-backup", "device-transfer").map { section ->
+            val excluded = HashSet<Any>()
+            read.invoke(scheme, context.resources.getXml(R.xml.data_extraction_rules), section, excluded, HashMap<String, Set<Any>>())
+            excluded.map { it.javaClass.getMethod("getPath").apply { isAccessible = true }.invoke(it) as String }.toSet()
         }
-        val folders = listOf(context.dataDir, context.filesDir, File(context.dataDir, "shared_prefs"), context.getDatabasePath("a").parentFile!!, context.getExternalFilesDir(null)!!)
+        val own = Context::class.java.getMethod("createCredentialProtectedStorageContext").invoke(context) as Context
+        val folders = listOf(own, context.createDeviceProtectedStorageContext()).flatMap { c ->
+            listOf(c.dataDir, c.filesDir, File(c.dataDir, "shared_prefs"), c.getDatabasePath("a").parentFile!!)
+        } + context.getExternalFilesDir(null)!!
         for (excluded in left) assertEquals(emptyList<String>(), folders.map { it.canonicalPath }.filter { it !in excluded })
+    }
+
+    /** Android's own JSON library makes the word "null" of a null; the one of plain tests doesn't. */
+    @Test
+    fun `nothing is called null`() {
+        assertEquals("null", JSONObject("""{"a":null}""").optString("a"))
+        val user = GrafanaApiClient.parseUser(JSONObject("""{"id":1,"login":"ann","name":null,"email":null}"""), "Admin")
+        assertEquals("ann", user.displayName)
+        assertEquals("", user.email)
+        val dashboard = GrafanaApiClient.parseDashboard(JSONObject("""{"uid":"a","title":"A","url":null,"folderUid":null,"folderTitle":null,"tags":["x",null]}"""))!!
+        assertEquals(listOf("/d/a", null, null, listOf("x")), dashboard.run { listOf(url, folderUid, folderTitle, tags) })
+        assertNull(GrafanaApiClient.parseFolder(JSONObject("""{"uid":null,"title":"A"}""")))
+        val options = SignInOptions.of(JSONObject("""{"oauth":{"github":{"name":null}},"samlEnabled":true,"samlName":null,"loginHint":null,"passwordHint":null}"""))
+        assertEquals(listOf("SAML", "GitHub"), options.providers.map { it.name })
+        assertNull(options.userHint)
     }
 
     @Implements(CookieManager::class)
