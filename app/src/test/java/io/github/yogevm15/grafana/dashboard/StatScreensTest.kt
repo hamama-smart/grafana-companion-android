@@ -53,12 +53,12 @@ private fun wave(seed: Int, count: Int = 90, base: Double = 60.0, swing: Double 
 private fun ending(last: Double, seed: Int = 1, swing: Double = 12.0): List<Double?> = wave(seed, base = last, swing = swing).dropLast(1) + last
 
 /** As from a data source that names its series, so that the names are just these. */
-private fun lines(vararg lines: Pair<String, List<Double?>>): List<Frame> = lines.map { (name, values) ->
+private fun namedLines(vararg lines: Pair<String, List<Double?>>): List<Frame> = lines.map { (name, values) ->
     Frame(fields = listOf(times(values.size), Field("Value", FieldType.NUMBER, values, config = FieldConfig(displayNameFromDS = name))))
 }
 
 private fun several(vararg values: Double, names: List<String> = List(values.size) { "${'A' + it}-series" }): List<Frame> =
-    lines(*values.mapIndexed { i, v -> names[i] to ending(v, i + 1) }.toTypedArray())
+    namedLines(*values.mapIndexed { i, v -> names[i] to ending(v, i + 1) }.toTypedArray())
 
 /** Draws stats, gauges and bar gauges in many shapes, for people to look at. */
 @RunWith(RobolectricTestRunner::class)
@@ -103,20 +103,20 @@ class StatScreensTest {
     private fun smallStats(name: String, look: Look) = draw(
         name, look,
         listOf(
-            card("stat", "CPU busy", lines("cpu" to ending(42.3)), 104),
-            card("stat", "Memory", lines("mem" to ending(78.0, 2)), 104),
+            card("stat", "CPU busy", namedLines("cpu" to ending(42.3)), 104),
+            card("stat", "Memory", namedLines("mem" to ending(78.0, 2)), 104),
         ),
         listOf(
-            card("stat", "Uptime", lines("up" to List(40) { 1_310_000.0 + it * 600 }), 104, fields = defaults("""$TEMPERATURE,"color":{"mode":"fixed","fixedColor":"blue"}""", "s")),
-            card("stat", "Requests", lines("r" to ending(12840.0, 4, 900.0)), 104, """{"showPercentChange":true}""", defaults(""""color":{"mode":"palette-classic"}""", "reqps")),
+            card("stat", "Uptime", namedLines("up" to List(40) { 1_310_000.0 + it * 600 }), 104, fields = defaults("""$TEMPERATURE,"color":{"mode":"fixed","fixedColor":"blue"}""", "s")),
+            card("stat", "Requests", namedLines("r" to ending(12840.0, 4, 900.0)), 104, """{"showPercentChange":true}""", defaults(""""color":{"mode":"palette-classic"}""", "reqps")),
         ),
         listOf(
-            card("stat", "Errors", lines("e" to ending(94.2, 5)), 104, """{"colorMode":"background"}"""),
-            card("stat", "Pods", lines("e" to ending(12.0, 6)), 104, """{"colorMode":"background_solid","graphMode":"none"}""", defaults(LOAD, "none")),
+            card("stat", "Errors", namedLines("e" to ending(94.2, 5)), 104, """{"colorMode":"background"}"""),
+            card("stat", "Pods", namedLines("e" to ending(12.0, 6)), 104, """{"colorMode":"background_solid","graphMode":"none"}""", defaults(LOAD, "none")),
         ),
         listOf(
-            card("stat", "Disk", lines("e" to ending(81.0, 5)), 104, """{"colorMode":"background","graphMode":"none","showPercentChange":true}"""),
-            card("stat", "Centered", lines("e" to ending(1.94, 6, 0.2)), 104, """{"justifyMode":"center","colorMode":"none"}""", defaults(LOAD, "bytes")),
+            card("stat", "Disk", namedLines("e" to ending(81.0, 5)), 104, """{"colorMode":"background","graphMode":"none","showPercentChange":true}"""),
+            card("stat", "Centered", namedLines("e" to ending(1.94, 6, 0.2)), 104, """{"justifyMode":"center","colorMode":"none"}""", defaults(LOAD, "bytes")),
         ),
         listOf(
             card("stat", "Version", listOf(Frame(fields = listOf(texts("v", "13.4.0-pre.182")))), 104, """{"reduceOptions":{"fields":"/.*/"}}"""),
@@ -127,8 +127,8 @@ class StatScreensTest {
             card("stat", "Healthy", several(3.0, 1.0, names = listOf("up", "down")), 104, """{"colorMode":"background_solid","graphMode":"none"}""", defaults(TEMPERATURE, "none")),
         ),
         listOf(
-            card("stat", "", lines("cpu" to ending(42.3)), 84),
-            card("stat", "Only a name", lines("frontend-web-01" to ending(78.0, 2)), 104, """{"textMode":"name","graphMode":"none"}"""),
+            card("stat", "", namedLines("cpu" to ending(42.3)), 84),
+            card("stat", "Only a name", namedLines("frontend-web-01" to ending(78.0, 2)), 104, """{"textMode":"name","graphMode":"none"}"""),
         ),
     )
 
@@ -142,7 +142,7 @@ class StatScreensTest {
 
     private fun wideStats(name: String, look: Look) = draw(
         name, look,
-        listOf(card("stat", "Load average", lines("load" to ending(22.8)), 150, """{"showPercentChange":true}""")),
+        listOf(card("stat", "Load average", namedLines("load" to ending(22.8)), 150, """{"showPercentChange":true}""")),
         listOf(card("stat", "Auto grid", several(66.3, 36.7, 30.8, 29.1, 46.3, 8.22, 92.7), 220, """{"colorMode":"background","graphMode":"none","showPercentChange":true}""", defaults(TEMPERATURE, "areaM2"))),
         listOf(card("stat", "Value grid", several(66.3, 36.7, 30.8, 91.1), 190, "{}", defaults(TEMPERATURE, "celsius"))),
         listOf(card("stat", "Rows", several(47.5, 77.9, 41.0, 19.0, names = hosts.take(4)), 230, """{"orientation":"horizontal","showPercentChange":true}""", defaults(TEMPERATURE, "celsius"))),
@@ -156,11 +156,11 @@ class StatScreensTest {
         "stat-many", Look.DARK,
         listOf(card("stat", "Many", several(*DoubleArray(25) { it * 4.0 }), 240, """{"colorMode":"background_solid"}""")),
         listOf(card("stat", "Many rows", several(*DoubleArray(12) { it * 8.0 }), 240, """{"orientation":"horizontal","colorMode":"background"}""")),
-        listOf(card("stat", "Gaps", lines("a" to wave(3).mapIndexed { i, v -> v.takeIf { i !in 20..32 && i != 50 } }), 140), card("stat", "One point", lines("a" to listOf(4.0)), 140)),
-        listOf(card("stat", "Nothing", lines("a" to listOf(null, null)), 104), card("stat", "Infinite", lines("a" to listOf(1.0, Double.POSITIVE_INFINITY)), 104, """{"showPercentChange":true}""")),
+        listOf(card("stat", "Gaps", namedLines("a" to wave(3).mapIndexed { i, v -> v.takeIf { i !in 20..32 && i != 50 } }), 140), card("stat", "One point", namedLines("a" to listOf(4.0)), 140)),
+        listOf(card("stat", "Nothing", namedLines("a" to listOf(null, null)), 104), card("stat", "Infinite", namedLines("a" to listOf(1.0, Double.POSITIVE_INFINITY)), 104, """{"showPercentChange":true}""")),
         listOf(
-            card("stat", "Mapped", lines("a" to listOf(1.0, 1.0)), 104, """{"colorMode":"background","graphMode":"none"}""", defaults(MAPPED, "none")),
-            card("gauge", "Mapped", lines("a" to listOf(1.0, 1.0)), 150, "{}", defaults(MAPPED, "none")),
+            card("stat", "Mapped", namedLines("a" to listOf(1.0, 1.0)), 104, """{"colorMode":"background","graphMode":"none"}""", defaults(MAPPED, "none")),
+            card("gauge", "Mapped", namedLines("a" to listOf(1.0, 1.0)), 150, "{}", defaults(MAPPED, "none")),
         ),
     )
 
@@ -170,14 +170,14 @@ class StatScreensTest {
 
     private fun gauges(name: String, look: Look) = draw(
         name, look,
-        listOf(card("gauge", "CPU busy", lines("cpu" to ending(17.0)), 160, "{$old}"), card("gauge", "Memory", lines("cpu" to ending(94.0)), 160, "{$old}")),
+        listOf(card("gauge", "CPU busy", namedLines("cpu" to ending(17.0)), 160, "{$old}"), card("gauge", "Memory", namedLines("cpu" to ending(94.0)), 160, "{$old}")),
         listOf(
-            card("gauge", "Labels", lines("cpu" to ending(70.0)), 180, """{$old,"showThresholdLabels":true}""", defaults(TEMPERATURE, "none")),
-            card("gauge", "New, gradient", lines("cpu" to ending(70.0)), 180, """{$new,"sparkline":true,"effects":{"gradient":true,"barGlow":true,"centerGlow":true}}""", defaults(TEMPERATURE, "celsius")),
+            card("gauge", "Labels", namedLines("cpu" to ending(70.0)), 180, """{$old,"showThresholdLabels":true}""", defaults(TEMPERATURE, "none")),
+            card("gauge", "New, gradient", namedLines("cpu" to ending(70.0)), 180, """{$new,"sparkline":true,"effects":{"gradient":true,"barGlow":true,"centerGlow":true}}""", defaults(TEMPERATURE, "celsius")),
         ),
         listOf(
-            card("gauge", "Circle", lines("cpu" to ending(31.9)), 180, """{"shape":"circle","barShape":"rounded","endpointMarker":"glow","sparkline":true,"showThresholdMarkers":false}""", defaults(""""color":{"mode":"palette-classic"}""", "none")),
-            card("gauge", "Segments", lines("cpu" to ending(72.0)), 180, """{"shape":"gauge","barShape":"flat","segmentCount":30,"barWidthFactor":0.8,$old}"""),
+            card("gauge", "Circle", namedLines("cpu" to ending(31.9)), 180, """{"shape":"circle","barShape":"rounded","endpointMarker":"glow","sparkline":true,"showThresholdMarkers":false}""", defaults(""""color":{"mode":"palette-classic"}""", "none")),
+            card("gauge", "Segments", namedLines("cpu" to ending(72.0)), 180, """{"shape":"gauge","barShape":"flat","segmentCount":30,"barWidthFactor":0.8,$old}"""),
         ),
         listOf(card("gauge", "Several", several(20.5, 40.5, 60.5, 95.5, names = hosts), 190, "{$old}", defaults(TEMPERATURE))),
     )
@@ -190,12 +190,12 @@ class StatScreensTest {
     @Test fun moreGauges() = draw(
         "gauge-more", Look.DARK,
         listOf(
-            card("gauge", "Neutral", lines("cpu" to ending(-40.0)), 160, """{$new,"neutral":0,"showThresholdLabels":true,$old}""", """{"defaults":{"min":-100,"max":100,"color":{"mode":"thresholds"},"thresholds":{"mode":"absolute","steps":[{"value":null,"color":"blue"},{"value":0,"color":"green"}]}}}"""),
-            card("gauge", "Circle labels", lines("cpu" to ending(66.0)), 160, """{"shape":"circle","barShape":"flat","showThresholdLabels":true,"sparkline":false,"effects":{"gradient":true}}""", defaults(TEMPERATURE)),
+            card("gauge", "Neutral", namedLines("cpu" to ending(-40.0)), 160, """{$new,"neutral":0,"showThresholdLabels":true,$old}""", """{"defaults":{"min":-100,"max":100,"color":{"mode":"thresholds"},"thresholds":{"mode":"absolute","steps":[{"value":null,"color":"blue"},{"value":0,"color":"green"}]}}}"""),
+            card("gauge", "Circle labels", namedLines("cpu" to ending(66.0)), 160, """{"shape":"circle","barShape":"flat","showThresholdLabels":true,"sparkline":false,"effects":{"gradient":true}}""", defaults(TEMPERATURE)),
         ),
         listOf(
-            card("gauge", "Over the top", lines("cpu" to ending(166.0)), 160, "{$old}", defaults(TEMPERATURE)),
-            card("gauge", "Newer, all defaults", lines("cpu" to ending(66.0)), 160, "{}", defaults(TEMPERATURE)),
+            card("gauge", "Over the top", namedLines("cpu" to ending(166.0)), 160, "{$old}", defaults(TEMPERATURE)),
+            card("gauge", "Newer, all defaults", namedLines("cpu" to ending(66.0)), 160, "{}", defaults(TEMPERATURE)),
         ),
         listOf(card("gauge", "Continuous", several(72.3, 48.5, 48.6, 51.7, 37.0), 240, """{$new,"sparkline":true,"effects":{"gradient":true}}""", """{"defaults":{"unit":"percent","min":0,"max":100,"color":{"mode":"continuous-GrYlRd"}}}""")),
         listOf(card("gauge", "Many", several(*DoubleArray(16) { it * 6.5 }), 230)),
@@ -208,7 +208,7 @@ class StatScreensTest {
         listOf(card("bargauge", "Basic", several(100.0, 32.3, 54.4, 62.2, 80.4, names = hosts), 170, """{"orientation":"horizontal","displayMode":"basic","namePlacement":"left"}""", defaults(TEMPERATURE, "watt"))),
         listOf(
             card("bargauge", "Upright", several(95.0, 45.4, 74.4), 200, """{"orientation":"vertical"}""", defaults(TEMPERATURE, "none")),
-            card("bargauge", "One", lines("a" to ending(64.0)), 200, """{"orientation":"horizontal"}"""),
+            card("bargauge", "One", namedLines("a" to ending(64.0)), 200, """{"orientation":"horizontal"}"""),
         ),
     )
 
@@ -230,14 +230,14 @@ class StatScreensTest {
 
     @Test @Config(qualifiers = TABLET) fun tablet() = draw(
         "stat-tablet", Look.BLUE_LIGHT,
-        listOf(card("stat", "Load", lines("load" to ending(22.8)), 240, """{"showPercentChange":true}"""), card("gauge", "CPU", lines("cpu" to ending(77.0)), 240), card("bargauge", "Disks", several(95.0, 45.4, 74.4), 240, "{}", defaults(TEMPERATURE))),
+        listOf(card("stat", "Load", namedLines("load" to ending(22.8)), 240, """{"showPercentChange":true}"""), card("gauge", "CPU", namedLines("cpu" to ending(77.0)), 240), card("bargauge", "Disks", several(95.0, 45.4, 74.4), 240, "{}", defaults(TEMPERATURE))),
         listOf(card("stat", "Fleet", several(*DoubleArray(9) { it * 11.0 }), 460, """{"colorMode":"background"}""", defaults(TEMPERATURE)), card("bargauge", "Rows", several(*DoubleArray(9) { it * 11.0 }), 460, """{"orientation":"horizontal"}""", defaults(TEMPERATURE))),
     )
 
     @Test fun expanded() = draw(
         "stat-expanded", Look.DARK,
-        listOf(card("stat", "Load", lines("load" to ending(22.8)), 430, """{"showPercentChange":true}""")),
-        listOf(card("gauge", "CPU", lines("cpu" to ending(77.0)), 430, """{"showThresholdLabels":true,"sparkline":true}""", defaults(TEMPERATURE))),
+        listOf(card("stat", "Load", namedLines("load" to ending(22.8)), 430, """{"showPercentChange":true}""")),
+        listOf(card("gauge", "CPU", namedLines("cpu" to ending(77.0)), 430, """{"showThresholdLabels":true,"sparkline":true}""", defaults(TEMPERATURE))),
         isExpanded = true,
     )
 }
