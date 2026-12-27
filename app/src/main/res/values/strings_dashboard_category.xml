@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dash_category_needs_names">A bar chart needs a column with names or times</string>
+    <string name="dash_category_needs_numbers">There are no numbers to draw</string>
+    <string name="dash_category_total">Total</string>
+    <string name="dash_category_count">Count</string>
+    <string name="dash_category_show">Show</string>
+    <string name="dash_category_hide">Hide</string>
+    <plurals name="dash_category_links">
+        <item quantity="one">%1$d link</item>
+        <item quantity="other">%1$d links</item>
+    </plurals>
+    <!-- For screen readers. Names, values and where they are. -->
+    <string name="dash_category_bars">Bar chart with %1$d groups. %2$s</string>
+    <string name="dash_category_range">%1$s: highest %2$s (%3$s), lowest %4$s (%5$s)</string>
+    <string name="dash_category_pie">Pie chart. %1$s</string>
+    <string name="dash_category_histogram">Histogram from %1$s to %2$s, most often %3$s</string>
+</resources>

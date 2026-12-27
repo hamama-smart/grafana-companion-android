@@ -26,6 +26,10 @@ data class FieldConfig(
     val interval: Double? = null,
     /** The options of the panel's plugin for this field. Never change it, make a copy. */
     val custom: JSONObject = JSONObject(),
+    /** Whether min and max, when not set, are those of the field alone and not of all the panel's data. */
+    val fieldMinMax: Boolean? = null,
+    /** How calculations see missing values: "connected" (left out), "null" or "null as zero". */
+    val nullValueMode: String? = null,
 )
 
 class FieldConfigSource(val defaults: FieldConfig = FieldConfig(), val overrides: List<FieldOverride> = emptyList())
@@ -37,7 +41,13 @@ class FieldOverride(val matcher: Matcher, val properties: List<Pair<String, Any?
 class Matcher(val id: String, val options: Any?)
 
 /** [mode] is a Grafana id such as "fixed", "thresholds", "palette-classic" or "continuous-GrYlRd". */
-data class FieldColor(val mode: String, val fixedColor: String? = null, /** last, min or max. */ val seriesBy: String? = null)
+data class FieldColor(
+    val mode: String, val fixedColor: String? = null, /** last, min or max. */ val seriesBy: String? = null,
+    /** Turns a continuous scale around. */
+    val reverse: Boolean = false,
+    /** What a palette goes by, when not as usual: "seriesIndex", "seriesName" or "value". */
+    val assignment: String? = null,
+)
 
 data class Thresholds(val isPercentage: Boolean, /** Ascending; the first starts at minus infinity. */ val steps: List<ThresholdStep>)
 
@@ -84,6 +94,8 @@ fun parseFieldConfig(json: JSONObject?): FieldConfig {
         links = parseLinks(json.arr("links")),
         interval = json.opt("interval").asDouble(),
         custom = json.obj("custom") ?: JSONObject(),
+        fieldMinMax = json.opt("fieldMinMax") as? Boolean,
+        nullValueMode = json.text("nullValueMode"),
     )
 }
 
@@ -99,7 +111,9 @@ fun parseFieldConfigSource(json: JSONObject?): FieldConfigSource = FieldConfigSo
 
 fun parseMatcher(json: JSONObject?): Matcher? = json?.text("id")?.let { Matcher(it, json.opt("options").takeIf { o -> o != JSONObject.NULL }) }
 
-fun parseColor(json: JSONObject?): FieldColor? = json?.text("mode")?.let { FieldColor(it, json.text("fixedColor"), json.text("seriesBy")) }
+fun parseColor(json: JSONObject?): FieldColor? = json?.text("mode")?.let {
+    FieldColor(it, json.text("fixedColor"), json.text("seriesBy"), json.optBoolean("reverse"), json.text("assignment"))
+}
 
 fun parseThresholds(json: JSONObject?): Thresholds? {
     val steps = json?.arr("steps")?.objects() ?: return null
@@ -116,7 +130,8 @@ fun parseLinks(json: JSONArray?): List<DataLink> = json?.objects().orEmpty().map
 
 fun parseMappings(json: JSONArray?): List<ValueMapping> = json?.objects().orEmpty().mapNotNull { m ->
     val options = m.obj("options")
-    fun result(o: JSONObject?) = MappingResult(o?.text("text"), o?.text("color"), o?.text("icon"), o?.optInt("index") ?: 0)
+    // An empty text is kept: it hides the value.
+    fun result(o: JSONObject?) = MappingResult(o?.opt("text")?.takeIf { it != JSONObject.NULL }?.toString(), o?.text("color"), o?.text("icon"), o?.optInt("index") ?: 0)
     when (m.opt("type")?.toString()) {
         "value" -> options?.let { o -> ValueMapping.Values(o.keys().asSequence().associateWith { result(o.obj(it)) }) }
         "range" -> options?.let { ValueMapping.Range(it.opt("from").asDouble(), it.opt("to").asDouble(), result(it.obj("result"))) }
