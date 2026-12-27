@@ -1277,4 +1277,22 @@ class ScreenTest {
         click(hasText("Settings"))
         until(hasText("Times are in UTC."))
     }
+
+    @Test
+    fun `the wait for another try ends when it is sent`() {
+        device(phone)
+        show()
+        until(hasContentDescription("Example Large", substring = true))
+        grafana.replies += Reply.error(502, "Busy (429)", 429, 1.0)
+        grafana.replies += Reply.late(20_000, Reply.text("Here"))
+        rule.onNode(hasSetTextAction()).performTextInput("Hello")
+        click(hasContentDescription("Send"))
+        until(hasText("Trying again", substring = true))
+        val end = System.nanoTime() + 10_000_000_000
+        while (grafana.completions.size < 2 && System.nanoTime() < end) settle(100)
+        assertEquals(2, grafana.completions.size)
+        repeat(8) { Thread.sleep(100); settle(200) }
+        assertTrue("still says it will try", !shown(hasText("Trying again", substring = true)))
+        assertTrue(shown(hasText("Thinking", substring = true)))
+    }
 }
