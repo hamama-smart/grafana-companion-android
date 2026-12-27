@@ -295,6 +295,22 @@ class LiveAlertsTest {
         assertEquals("2026-12-27T20:00:00Z", java.time.Instant.parse(sent!!.getString("endsAt")).truncatedTo(java.time.temporal.ChronoUnit.MINUTES).toString())
     }
 
+    @Test fun `silenced trouble with the data is taken care of too`() = runTest {
+        server["api/prometheus/grafana/api/v1/rules"] = groups(
+            rule("b", instances = """{"state":"NoData","activeAt":"2026-12-27T11:00:00Z","value":"","labels":{}}""", state = "inactive"),
+            rule("a", instances = """{"state":"Error","activeAt":"2026-12-27T11:00:00Z","value":"","labels":{}}""", state = "inactive"),
+        )
+        server["api/alertmanager/grafana/api/v2/silences"] =
+            """[{"id":"s1","status":{"state":"active"},"startsAt":"2026-12-27T11:00:00Z","endsAt":"2026-12-27T13:00:00Z","matchers":[{"name":"__alert_rule_uid__","value":"b"}]}]"""
+        val live = alerts()
+        watch(live)
+        loaded(live)
+        val rules = live.state.value.rules!!.filter { it.source.isGrafana }.associateBy { it.id.uid }
+        assertEquals(RuleState.NO_DATA to RuleStatus.SILENCED, rules["b"]!!.let { it.state to it.status })
+        assertEquals(RuleState.ERROR to RuleStatus.ERROR, rules["a"]!!.let { it.state to it.status })
+        assertTrue("still found by its state", RuleSearch("state:nodata").matches(rules["b"]!!) && RuleSearch("health:nodata").matches(rules["b"]!!))
+    }
+
     @Test fun `a silence works also when the phone's clock is wrong`() = runTest {
         for (error in listOf(5 * HOUR, -5 * HOUR)) {
             val start = currentTime

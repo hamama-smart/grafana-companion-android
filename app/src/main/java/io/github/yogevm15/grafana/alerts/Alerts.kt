@@ -20,7 +20,12 @@ data class RuleId(
 )
 
 /** Worst first. */
-enum class RuleState { FIRING, ERROR, PENDING, NO_DATA, RECOVERING, NORMAL, PAUSED }
+enum class RuleState {
+    FIRING, ERROR, PENDING, NO_DATA, RECOVERING, NORMAL, PAUSED;
+
+    /** Sends alerts, unless they are silenced. Missing data and errors do as well. */
+    val isLoud: Boolean get() = this == FIRING || this == ERROR || this == NO_DATA
+}
 
 /** One of the things a rule watches, such as one server. */
 data class RuleInstance(
@@ -50,8 +55,8 @@ data class Rule(
     val canBePaused: Boolean = true,
 ) {
     val severity: String? get() = labels["severity"] ?: instances.firstNotNullOfOrNull { it.labels["severity"] }
-    /** All of what fires is silenced. */
-    val isSilenced: Boolean get() = instances.any { it.state == RuleState.FIRING } && instances.none { it.state == RuleState.FIRING && !it.isSilenced }
+    /** All of what sends alerts is silenced. */
+    val isSilenced: Boolean get() = instances.any { it.state.isLoud } && instances.none { it.state.isLoud && !it.isSilenced }
 }
 
 data class LabelMatcher(val name: String, val value: String, val isRegex: Boolean = false, val isEqual: Boolean = true) {

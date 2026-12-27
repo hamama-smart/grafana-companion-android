@@ -14,9 +14,9 @@ enum class RuleStatus {
 val Rule.status: RuleStatus
     get() = when (state) {
         RuleState.FIRING -> if (isSilenced) RuleStatus.SILENCED else RuleStatus.FIRING
-        RuleState.ERROR -> RuleStatus.ERROR
+        RuleState.ERROR -> if (isSilenced) RuleStatus.SILENCED else RuleStatus.ERROR
         RuleState.PENDING -> RuleStatus.PENDING
-        RuleState.NO_DATA -> RuleStatus.NO_DATA
+        RuleState.NO_DATA -> if (isSilenced) RuleStatus.SILENCED else RuleStatus.NO_DATA
         RuleState.RECOVERING -> RuleStatus.RECOVERING
         RuleState.NORMAL -> if (error == null) RuleStatus.NORMAL else RuleStatus.ERROR
         RuleState.PAUSED -> RuleStatus.PAUSED
@@ -47,9 +47,9 @@ class RuleSearch(text: String) {
     }
 
     private fun matches(rule: Rule, key: String, value: String): Boolean = when (key) {
-        "state" -> statesOf(value).any { it == rule.status || it == RuleStatus.FIRING && rule.state == RuleState.FIRING }
+        "state" -> statesOf(value).any { it == rule.status || rule.state.isLoud && it.name == rule.state.name }
         "health" -> when {
-            "error".startsWith(value, true) -> rule.status == RuleStatus.ERROR || rule.error != null
+            "error".startsWith(value, true) -> rule.state == RuleState.ERROR || rule.error != null
             "nodata".startsWith(value, true) || value.equals("no_data", true) -> rule.state == RuleState.NO_DATA
             "ok".startsWith(value, true) -> rule.error == null && rule.state != RuleState.ERROR && rule.state != RuleState.NO_DATA
             else -> false
