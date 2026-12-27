@@ -469,7 +469,7 @@ class LiveAlerts internal constructor(
 
     // Changes
 
-    override suspend fun silence(matchers: List<LabelMatcher>, durationMs: Long, comment: String, rule: RuleId?, replaces: String?): AlertsProblem? = onOwnScope {
+    override suspend fun silence(matchers: List<LabelMatcher>, durationMs: Long, comment: String, rule: RuleId?, replaces: String?, startsAt: Long?): AlertsProblem? = onOwnScope {
         val old = silences.entries.firstNotNullOfOrNull { (manager, list) -> list.firstOrNull { it.id == replaces }?.let { manager to it } }
             ?: changedSilences[replaces]?.value
         val manager = old?.first ?: when {
@@ -481,8 +481,8 @@ class LiveAlerts internal constructor(
         val all = if (uid == null || matchers.any { it.name == RULE_UID }) matchers else listOf(LabelMatcher(RULE_UID, uid)) + matchers
         val now = clock()
         // It stays the same silence when only its end changes.
-        val start = old?.second?.startsAt ?: now
-        val end = maxOf(start, now) + durationMs
+        val end = now + durationMs
+        val start = (startsAt ?: old?.second?.startsAt)?.takeIf { it < end } ?: now
         val login = rest.session.user.login
         val id = api.silence(manager, silenceJson(all, start, end, login, comment, old?.second?.id))
         val made = Silence(id, all, start, end, login, comment, isActive = start <= now, isPending = start > now, ruleUid = ruleOf(all))

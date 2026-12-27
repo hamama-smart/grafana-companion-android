@@ -157,7 +157,7 @@ class FakeAlerts(initial: AlertsState = SampleAlerts.state, private val details:
 
     override fun refresh() { calls += "refresh" }
 
-    override suspend fun silence(matchers: List<LabelMatcher>, durationMs: Long, comment: String, rule: RuleId?, replaces: String?): AlertsProblem? {
+    override suspend fun silence(matchers: List<LabelMatcher>, durationMs: Long, comment: String, rule: RuleId?, replaces: String?, startsAt: Long?): AlertsProblem? {
         calls += "silence ${matchers.joinToString()} for ${durationMs / MINUTE} min: $comment"
         problem?.let { return it }
         val made = Silence("new-${calls.size}", matchers, NOW, NOW + durationMs, "demo", comment, isActive = true, ruleUid = rule?.uid)

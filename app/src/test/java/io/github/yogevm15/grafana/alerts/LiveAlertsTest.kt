@@ -1,7 +1,12 @@
 package io.github.yogevm15.grafana.alerts
 
 import io.github.yogevm15.grafana.alerts.data.LiveAlerts
+import io.github.yogevm15.grafana.alerts.ui.list.RuleSearch
+import io.github.yogevm15.grafana.alerts.ui.list.RuleStatus
+import io.github.yogevm15.grafana.alerts.ui.list.status
+import io.github.yogevm15.grafana.alerts.ui.rule.end
 import io.github.yogevm15.grafana.assistant.TestSession
+import io.github.yogevm15.grafana.dashboard.HOUR
 import io.github.yogevm15.grafana.dashboard.NOW
 import io.github.yogevm15.grafana.dashboard.net.GrafanaRest
 import io.github.yogevm15.grafana.dashboard.query.DataSources
@@ -42,6 +47,8 @@ private class FakeServer(private val session: GrafanaSession = TestSession("http
     val asked = java.util.Collections.synchronizedList(ArrayList<String>())
     @Volatile var isOffline = false
     @Volatile var isExpired = false
+    /** By its own clock, when it tells. */
+    @Volatile var time: (() -> Long)? = null
 
     operator fun set(path: String, body: String) { answers[path] = { 200 to body } }
     fun fail(path: String, status: Int, message: String = "no") { answers[path] = { status to """{"message":"$message"}""" } }
@@ -55,7 +62,8 @@ private class FakeServer(private val session: GrafanaSession = TestSession("http
         if (isOffline) throw IOException("offline")
         if (isExpired) throw io.github.yogevm15.grafana.data.UnauthorizedException("over")
         val (status, body) = answers.entries.filter { path.startsWith(it.key) }.maxByOrNull { it.key.length }?.value?.invoke(request) ?: (404 to """{"message":"Not found"}""")
-        return Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(status).message("x").body(body.toResponseBody("application/json".toMediaType())).build()
+        return Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(status).message("x")
+            .apply { time?.let { header("Date", okhttp3.Headers.Builder().set("Date", java.util.Date(it())).build()["Date"]!!) } }.body(body.toResponseBody("application/json".toMediaType())).build()
     }
 }
 
@@ -86,12 +94,12 @@ class LiveAlertsTest {
         server["api/access-control/user/permissions"] = """{"alert.silences:create":["folders:*"],"alert.rules:write":["folders:uid:shop"],"alert.instances.external:write":["datasources:*"]}"""
     }
 
-    private fun TestScope.alerts(): LiveAlerts {
+    private fun TestScope.alerts(/** How far the phone's clock is off. */ error: () -> Long = { 0 }): LiveAlerts {
         val rest = GrafanaRest(server)
         val main = StandardTestDispatcher(testScheduler)
         return LiveAlerts(
             rest, CoroutineScope(backgroundScope.coroutineContext + main), isInFront, { expired++ }, { DataSources.parse(rest.getObject("api/frontend/settings")) },
-            { NOW + currentTime }, main, { nodes, condition, nameOf -> nodes.map { RuleQuery(it.refId, nameOf(it.dataSource), it.refId, it.refId == condition) } },
+            { NOW + currentTime + error() }, main, { nodes, condition, nameOf -> nodes.map { RuleQuery(it.refId, nameOf(it.dataSource), it.refId, it.refId == condition) } },
         )
     }
 
@@ -256,6 +264,38 @@ class LiveAlertsTest {
         assertNull(done!!.first)
         assertEquals(1, server.count("POST api/alertmanager/am/api/v2/silences"))
     }
+
+    @Test fun `a silence that starts later ends when it was said, and comes back as it was`() = runTest {
+        var sent: JSONObject? = null
+        server.answers["api/alertmanager/grafana/api/v2/silences"] = { r ->
+            if (r.method != "GET") { sent = r.json(); 202 to """{"silenceID":"new"}""" }
+            else 200 to """[{"id":"later","status":{"state":"pending"},"startsAt":"2026-12-27T18:00:00Z","endsAt":"2026-12-27T20:00:00Z","comment":"Night","matchers":[{"name":"__alert_rule_uid__","value":"b"}]}]"""
+        }
+        server["api/alertmanager/grafana/api/v2/silence/later"] = "{}"
+        val live = alerts()
+        watch(live)
+        loaded(live)
+        val later = live.state.value.silences.single { it.id == "later" }
+        assertTrue(later.isPending)
+        fun change(durationMs: Long) {
+            sent = null
+            backgroundScope.launch { live.silence(later.matchers, durationMs, "Night", RuleId("grafana", "b"), replaces = "later") }
+            until("sent") { sent != null }
+        }
+        change(later.endsAt - NOW)
+        assertEquals("2026-12-27T18:00:00Z 2026-12-27T20:00:00Z", sent!!.getString("startsAt") + " " + sent!!.getString("endsAt"))
+        change(HOUR)
+        assertTrue("one that would end before it starts, starts now", sent!!.getString("startsAt").startsWith("2026-12-27T12:00"))
+        assertTrue(sent!!.getString("endsAt").startsWith("2026-12-27T13:00"))
+
+        sent = null
+        backgroundScope.launch { live.end(later) { NOW }.second!!.invoke() }
+        until("undone") { sent != null }
+        assertEquals("2026-12-27T18:00:00Z", sent!!.getString("startsAt"))
+        assertEquals("2026-12-27T20:00:00Z", java.time.Instant.parse(sent!!.getString("endsAt")).truncatedTo(java.time.temporal.ChronoUnit.MINUTES).toString())
+    }
+
+    private fun assertEquals(expected: Long, actual: Long, tolerance: Long) = assertTrue("$expected, not $actual", kotlin.math.abs(expected - actual) <= tolerance)
 
     @Test fun `pausing changes nothing else`() = runTest {
         val written = { paused: Boolean -> """{"shop":[{"name":"g","interval":"1m","rules":[{"for":"5m","x":1.5,"grafana_alert":{"uid":"a","title":"a","rule_group":"g","namespace_uid":"shop","is_paused":false,"data":[]}},

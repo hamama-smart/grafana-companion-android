@@ -110,8 +110,8 @@ interface AlertsController {
     val state: StateFlow<AlertsState>
     fun rule(id: RuleId): StateFlow<RuleDetailsState>
     fun refresh()
-    /** Keeps alerts quiet. Returns null when it worked, else what went wrong. Lists show the change at once. */
-    suspend fun silence(matchers: List<LabelMatcher>, durationMs: Long, comment: String, rule: RuleId? = null, /** Replaces this one. */ replaces: String? = null): AlertsProblem?
+    /** Keeps alerts quiet, until [durationMs] from now also when it begins later. Returns null when it worked, else what went wrong. Lists show the change at once. */
+    suspend fun silence(matchers: List<LabelMatcher>, durationMs: Long, comment: String, rule: RuleId? = null, /** Replaces this one. */ replaces: String? = null, /** When it begins, if not now. */ startsAt: Long? = null): AlertsProblem?
     suspend fun endSilence(id: String): AlertsProblem?
     /** Stops evaluating a rule of Grafana, or goes on. */
     suspend fun setPaused(rule: RuleId, isPaused: Boolean): AlertsProblem?
