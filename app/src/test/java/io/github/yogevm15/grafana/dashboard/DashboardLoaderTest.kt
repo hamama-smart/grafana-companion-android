@@ -88,6 +88,22 @@ class DashboardLoaderTest {
     }
 
     @Test
+    fun `older servers only write the preferences of the organization into their page`() = runBlocking {
+        answers[classic] = old
+        answers["api/user/preferences"] = 200 to "{}"
+        answers[""] = 200 to """<html><script nonce="">
+            window.grafanaBootData = {
+              user: {"id":1,"name":"a}, b","timezone":"Asia/Tokyo","weekStart":"monday"},
+              settings: {"timezone":"no"},
+            };</script></html>"""
+        val dashboards = GrafanaDashboards(rest)
+        assertEquals(DayOfWeek.MONDAY, dashboards.load("u").weekStart)
+        assertEquals("Asia/Tokyo", dashboards.timezone)
+        answers[""] = 302 to ""
+        assertEquals("browser", GrafanaDashboards(rest).let { it.load("u"); it.timezone })
+    }
+
+    @Test
     fun `the first day of the week of the user or the organization`() = runBlocking {
         answers[classic] = old
         suspend fun first() = GrafanaDashboards(rest).load("u").weekStart
