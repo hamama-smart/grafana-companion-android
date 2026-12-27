@@ -600,6 +600,28 @@ class AppViewModelTest {
     }
 
     @Test
+    fun `an edited dashboard loads again, wherever Grafana's page has gone since`() {
+        val vm = signedIn()
+        vm.openPage("d/a")
+        val live = vm.dashboard(vm.currentPage)!!
+        waitFor("dashboard") { live.state.value.dashboard != null }
+        val loads = dashboards.loads
+        vm.openPage(live.path(), asWebPage = true)
+        vm.onPageMoved(vm.currentPage, server.url("/explore").toString(), "Explore")
+        vm.back()
+        waitFor("what may have been edited") { dashboards.loads == loads + 1 }
+
+        // Grafana's own assistant can edit them too.
+        vm.askAssistant()
+        vm.openWebAssistant()
+        vm.back()
+        settle()
+        assertEquals("not before it shows", loads + 1, dashboards.loads)
+        vm.back()
+        waitFor("what the assistant may have edited") { dashboards.loads == loads + 2 }
+    }
+
+    @Test
     fun `alerts stay when one request for them fails, and are asked for again`() {
         val vm = signedIn()
         assertEquals(listOf("Disk full"), vm.state.value.alerts?.map { it.name })
