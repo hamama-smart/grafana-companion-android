@@ -89,6 +89,7 @@ import io.github.yogevm15.grafana.ui.components.rowShapes
 import io.github.yogevm15.grafana.ui.components.screenBarBehavior
 import io.github.yogevm15.grafana.ui.components.timeAgo
 import io.github.yogevm15.grafana.ui.components.topAnchor
+import java.text.Collator
 
 private const val MAX_STARRED = 8
 private const val MAX_RECENT = 6
@@ -273,7 +274,7 @@ private fun LazyGridScope.content(
         }
         return
     }
-    val starred = library.dashboards.filter { it.isStarred }.sortedBy { it.title.lowercase() }
+    val starred = library.dashboards.filter { it.isStarred }.sortedWith(compareBy(Collator.getInstance()) { it.title })
     val recents = state.recents.take(MAX_RECENT)
     if (starred.isEmpty() && recents.isEmpty()) {
         fullWidth("empty") {
@@ -318,7 +319,7 @@ private fun RecentRow(
 ) {
     DashboardRow(
         title = dashboard?.title ?: recent.title,
-        details = joinDetails(timeAgo(recent.openedAt), dashboard?.folderTitle ?: recent.folderTitle),
+        details = joinDetails(timeAgo(recent.openedAt), if (dashboard != null) dashboard.folderTitle else recent.folderTitle),
         shapes = rowShapes(index, count, columns),
         onOpen = { actions.onOpenDashboard(recent.uid, recent.title) },
         isStarred = dashboard?.isStarred,

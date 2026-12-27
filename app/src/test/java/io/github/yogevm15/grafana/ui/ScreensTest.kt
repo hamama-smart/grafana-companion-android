@@ -195,6 +195,18 @@ class ScreensTest {
     }
 
     @Test
+    fun `a recent dashboard is in the folder it was moved to`() {
+        val moved = Fakes.library.copy(dashboards = Fakes.library.dashboards.map { if (it.uid == "node") it.copy(folderUid = null, folderTitle = null, isStarred = false) else it })
+        rule.setContent {
+            GrafanaCompanionTheme(darkTheme = false, wallpaperColors = false) {
+                HomeScreen(Fakes.ready.copy(library = moved, alerts = emptyList(), recents = Fakes.recents.filter { it.uid == "node" }), HomeActions(), PaddingValues())
+            }
+        }
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Node exporter full"))
+        rule.onNode(hasText("Node exporter full") and hasText("Infrastructure", substring = true)).assertDoesNotExist()
+    }
+
+    @Test
     fun `nothing is said to be quiet while Grafana can't be reached`() {
         var state by mutableStateOf(Fakes.ready.copy(alerts = emptyList()))
         rule.setContent { GrafanaCompanionTheme(darkTheme = false, wallpaperColors = false) { HomeScreen(state, HomeActions(), PaddingValues()) } }
@@ -231,4 +243,14 @@ class ScreensTest {
         assertTrue("$chip", chip.bottom - chip.top <= 48.dp && chip.right - chip.left < 400.dp)
     }
 
+    @Test
+    fun `starred dashboards are in the order that Browse has`() {
+        val boards = listOf("zebra", "Ärger").mapIndexed { i, name -> Fakes.library.dashboards.first().copy(uid = "$i", title = name, isStarred = true) }
+        rule.setContent {
+            GrafanaCompanionTheme(darkTheme = false, wallpaperColors = false) {
+                HomeScreen(Fakes.ready.copy(library = Fakes.library.copy(dashboards = boards), alerts = emptyList(), recents = emptyList()), HomeActions(), PaddingValues())
+            }
+        }
+        assertTrue(rule.onNodeWithText("Ärger").getUnclippedBoundsInRoot().left < rule.onNodeWithText("zebra").getUnclippedBoundsInRoot().left)
+    }
 }
