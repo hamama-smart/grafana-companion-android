@@ -285,6 +285,26 @@ class QueryRunnerTest {
     }
 
     @Test
+    fun `puts the last values of Prometheus behind the series`() {
+        fun series(type: String, value: Int) = """{"schema":{"refId":"A","meta":{"custom":{"resultType":"$type"}},"fields":[{"name":"Time","type":"time"},{"name":"up","type":"number","labels":{"__name__":"up"}}]},"data":{"values":[[1000],[$value]]}}"""
+        answer = { results("B" to listOf(series("vector", 3).replace("\"A\"", "\"B\"")), "A" to listOf(series("vector", 1), series("matrix", 2))) }
+        val frames = run(query("A", "prom", """{"expr":"up","instant":true,"range":true}"""), query("B", "prom", """{"expr":"up","instant":true}""")).frames
+        assertEquals(listOf("A" to 2.0, "A-Instant" to 1.0, "B" to 3.0), frames.map { it.refId to it.fields[1].values[0] })
+    }
+
+    @Test
+    fun `leaves what all series have in common out of automatic names`() {
+        fun up(labels: String) = series("A", """{"__name__":"up","dc":"eu",$labels}""", name = "up")
+        fun names(vararg all: String): List<String> {
+            answer = { results("A" to all.toList()) }
+            val frames = run(query("A", "prom", """{"expr":"up","legendFormat":"__auto"}""")).frames
+            return frames.map { fieldName(it.fields[1], it, frames) }
+        }
+        assertEquals(listOf("""{host="a"}""", """{host="b"}"""), names(up(""""host":"a""""), up(""""host":"b"""")))
+        assertEquals(listOf("""{__name__="up", dc="eu", host="a"}"""), names(up(""""host":"a"""")))
+    }
+
+    @Test
     fun `turns cumulative buckets into single ones`() {
         answer = {
             results("A" to listOf(series("A", """{"le":"+Inf"}""", "10,20"), series("A", """{"le":"5"}""", "4,20"), series("A", """{"le":"10"}""", "7", "2000"), series("A", """{"le":"0.5"}""", "1,null")))

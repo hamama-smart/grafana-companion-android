@@ -11,6 +11,7 @@ import io.github.yogevm15.grafana.dashboard.model.DataSourceRef
 import io.github.yogevm15.grafana.dashboard.model.Panel
 import io.github.yogevm15.grafana.dashboard.model.text
 import io.github.yogevm15.grafana.dashboard.net.GrafanaRest
+import io.github.yogevm15.grafana.dashboard.query.PrometheusDialect.isOf
 import io.github.yogevm15.grafana.dashboard.vars.Interpolator
 import io.github.yogevm15.grafana.dashboard.vars.Moment
 import io.github.yogevm15.grafana.dashboard.vars.ScopedVar
@@ -390,7 +391,7 @@ class PanelQueryRunner internal constructor(
         return Part(frames, problem)
     }
 
-    private fun indexOf(frame: Frame, queries: List<SourceQuery>): Int = (queries.firstOrNull { it.refId == frame.refId } ?: queries.last()).index
+    private fun indexOf(frame: Frame, queries: List<SourceQuery>): Int = (queries.firstOrNull { frame.isOf(it) } ?: queries.last()).index
 
     private fun Frame.from(source: DataSourceInfo) = copy(meta = meta.with(dataSource = source.type, uid = source.uid))
 

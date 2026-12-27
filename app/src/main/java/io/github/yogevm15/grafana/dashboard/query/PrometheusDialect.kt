@@ -33,7 +33,9 @@ internal object PrometheusDialect : Dialect() {
     override fun finish(frames: List<Frame>, queries: List<SourceQuery>): List<Frame> {
         fun formatOf(frame: Frame) = queries.firstOrNull { it.refId == frame.refId }?.model?.text("format")
         val automatic = queries.filter { it.model.text("legendFormat") == "__auto" }.mapTo(HashSet()) { it.refId }
-        val named = if (automatic.isEmpty()) frames else frames.map { f -> if (f.refId in automatic) nameByLabels(f, frames) else f }
+        val common = automatic.associateWith { id -> commonLabels(frames.filter { it.refId == id }) }
+        val split = momentsLast(frames, queries)
+        val named = if (automatic.isEmpty()) split else split.map { f -> common[f.refId?.removeSuffix(MOMENT)]?.let { nameByLabels(f, split, it) } ?: f }
 
         val exemplars = named.filter { it.isExemplars }
         val tables = named.filter { formatOf(it) == "table" && !it.isExemplars }
@@ -43,13 +45,30 @@ internal object PrometheusDialect : Dialect() {
             exemplars + tablesOf(tables) + heatmaps.groupBy { it.refId }.values.mapNotNull(::bucketsOf)
     }
 
-    /** A metric's name says nothing next to others of the same name, so labels do. */
-    private fun nameByLabels(frame: Frame, all: List<Frame>): Frame {
+    /** A query for both a stretch of time and its last moment gives two sets of series. The second one has a name of its own, as in Grafana. */
+    private fun momentsLast(frames: List<Frame>, queries: List<SourceQuery>): List<Frame> {
+        val both = queries.filter { it.model.optBoolean("instant") && it.model.optBoolean("range") }.mapTo(HashSet()) { it.refId }
+        if (both.isEmpty()) return frames
+        return frames.map { if (it.refId in both && it.meta.custom.text("resultType") in MOMENTS) it.copy(refId = it.refId + MOMENT) else it }
+            .sortedBy { f -> queries.indexOfFirst { f.isOf(it) }.let { if (it < 0) queries.size else it } * 2 + if (f.refId.orEmpty().endsWith(MOMENT)) 1 else 0 }
+    }
+
+    /** What all series of a query have in common, which says nothing about any of them. Of a single one, it isn't known what that is. */
+    private fun commonLabels(frames: List<Frame>): Map<String, String> {
+        val all = frames.flatMap { f -> f.fields.filter { it.labels["__name__"] == it.name }.map { it.labels } }
+        if (frames.size < 2 || all.isEmpty()) return emptyMap()
+        return all[0].filter { (key, value) -> all.all { it[key] == value } }
+    }
+
+    private fun otherLabels(frame: Frame): Map<String, String>? = frame.fields.firstOrNull { it.type == FieldType.NUMBER }?.labels?.minus("le")
+
+    /** A metric's name says nothing next to others of the same name, so labels do, but for those [common] to all. */
+    private fun nameByLabels(frame: Frame, all: List<Frame>, common: Map<String, String>): Frame {
         if (frame.fields.none { it.labels["__name__"] == it.name && it.config.displayNameFromDS == null }) return frame
         return frame.copy(
             fields = frame.fields.map { f ->
                 if (f.labels["__name__"] != f.name || f.config.displayNameFromDS != null) f
-                else f.copy(config = f.config.copy(displayNameFromDS = fieldName(f.copy(name = "Value"), frame, all)))
+                else f.copy(config = f.config.copy(displayNameFromDS = fieldName(f.copy(name = "Value", labels = f.labels.filter { (key, value) -> common[key] != value }), frame, all)))
             },
         )
     }
@@ -128,6 +147,12 @@ internal object PrometheusDialect : Dialect() {
         "-Inf" -> Double.NEGATIVE_INFINITY
         else -> le?.toDoubleOrNull()
     }
+
+    private const val MOMENT = "-Instant"
+    private val MOMENTS = setOf("vector", "scalar")
+
+    /** Whether a frame answers this query, also when it's the second answer to it. */
+    fun Frame.isOf(query: SourceQuery) = refId == query.refId || refId == query.refId + MOMENT
 
     private val GROUPING = setOf("by", "without", "on", "ignoring", "group_left", "group_right")
     private val WORDS = setOf("and", "or", "unless", "atan2", "bool", "offset", "inf", "nan", "start", "end")
