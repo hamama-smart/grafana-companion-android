@@ -199,6 +199,18 @@ class CommunityDataTest {
         assertEquals(listOf("low" to Health.CRITICAL, "mid" to Health.WARNING), lines.map { it.name to it.health })
     }
 
+    @Test fun oldStatesMayHaveOneThreshold() {
+        fun health(thresholds: String, value: Double) = statusLines(
+            shown(series("a" to listOf(value)), fields = """{"defaults":{"custom":{"thresholds":{"valueHandler":"Number Threshold"$thresholds}}},"overrides":[]}"""), UTC,
+        ).map { it.health }
+        assertEquals(emptyList<Health>(), health(""","crit":80""", 50.0))
+        assertEquals(listOf(Health.CRITICAL), health(""","crit":80""", 90.0))
+        assertEquals(listOf(Health.WARNING), health(""","warn":1""", 3.0))
+        assertEquals(emptyList<Health>(), health("", 3.0))
+        // Left empty, it's zero.
+        assertEquals(listOf(Health.WARNING), health(""","crit":80,"warn":""""", 50.0))
+    }
+
     @Test fun causesAddUp() {
         val table = Frame(fields = listOf(texts("why", "a", "b", "c", "d"), numbers("n", 10, 60, 25, 5)))
         val all = causesOf(shown(listOf(table)), JSONObject("""{"vitalBreakpointVal":80}"""))

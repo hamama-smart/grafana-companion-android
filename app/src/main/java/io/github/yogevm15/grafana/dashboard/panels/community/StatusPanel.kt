@@ -109,10 +109,13 @@ private fun judged(field: DisplayField, value: Any?, thresholds: JSONObject?, cu
         "Number Threshold" -> {
             val v = numberOf(value)
             // Without any it's the settings a new panel starts with; one that is left empty counts as zero in JavaScript.
-            val c = if (thresholds == null) 90.0 else crit?.toDoubleOrNull() ?: 0.0
-            val w = if (thresholds == null) 70.0 else warn?.toDoubleOrNull() ?: 0.0
+            fun limit(key: String, otherwise: Double) = if (thresholds == null) otherwise else if (thresholds.has(key)) thresholds.text(key)?.toDoubleOrNull() ?: 0.0 else null
+            val c = limit("crit", 90.0)
+            val w = limit("warn", 70.0)
             val health = when {
                 v.isNaN() -> null
+                // Old panels may have only one of them, or none.
+                c == null || w == null -> if (c != null && v >= c) Health.CRITICAL else if (w != null && v >= w) Health.WARNING else null
                 w <= c && c <= v || w >= c && c >= v -> Health.CRITICAL
                 w <= v && v <= c || w >= v && v >= c -> Health.WARNING
                 else -> null
