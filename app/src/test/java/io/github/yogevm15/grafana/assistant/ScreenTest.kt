@@ -50,6 +50,7 @@ import io.github.yogevm15.grafana.assistant.ui.LocalContentActions
 import io.github.yogevm15.grafana.assistant.ui.StepDetailsContent
 import io.github.yogevm15.grafana.assistant.ui.UsageDetails
 import io.github.yogevm15.grafana.assistant.ui.chart.ChartCard
+import io.github.yogevm15.grafana.LeaveNothingBehind
 import okhttp3.mockwebserver.MockResponse
 import org.json.JSONObject
 import org.junit.After
@@ -76,7 +77,10 @@ import java.util.TimeZone
 @Config(sdk = [35])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ScreenTest {
-    @get:JUnitRule
+    @get:JUnitRule(order = 0)
+    val leaveNothingBehind = LeaveNothingBehind()
+
+    @get:JUnitRule(order = 1)
     val rule = createAndroidComposeRule<ComponentActivity>()
     private val grafana = FakeGrafana()
     private val opened = mutableListOf<String>()
@@ -1247,5 +1251,144 @@ class ScreenTest {
         assertEquals(1, manager.size())
         AssistantSessions.clear(rule.activity)
         assertEquals(0, manager.size())
+    }
+
+    @Test
+    fun `models and rules that are listed twice`() {
+        device(phone)
+        fun model(id: String, recommended: Boolean) = """{"id":"$id","label":"Label $id","contextLength":128000,"defaultContext":128000,"recommended":$recommended}"""
+        val text = """{"id":"o1","text":"Times are in UTC.","enabled":true}"""
+        grafana.config = {
+            grafana.json(
+                """{"configured":true,"models":[${model("a", true)},${model("a", true)}],"defaultModel":"a","efforts":[],"defaultEffort":"",
+                "orgRules":[$text,$text],"isAdmin":true}""",
+            )
+        }
+        grafana.models = { grafana.json("""{"models":[${model("a", true)},${model("b", false)},${model("b", false)}]}""") }
+        grafana.storage["rules"] = "[$text,$text]"
+        show()
+        click(hasContentDescription("Model and mode", substring = true))
+        click(hasText("Label a"))
+        until(hasText("Label b"))
+        device(phone, dark = true)
+        AssistantSessions.clear(rule.activity)
+        show()
+        click(hasContentDescription("More options"))
+        click(hasText("Settings"))
+        until(hasText("Times are in UTC."))
+    }
+
+    @Test
+    fun `the wait for another try ends when it is sent`() {
+        device(phone)
+        show()
+        until(hasContentDescription("Example Large", substring = true))
+        grafana.replies += Reply.error(502, "Busy (429)", 429, 1.0)
+        grafana.replies += Reply.late(20_000, Reply.text("Here"))
+        rule.onNode(hasSetTextAction()).performTextInput("Hello")
+        click(hasContentDescription("Send"))
+        until(hasText("Trying again", substring = true))
+        val end = System.nanoTime() + 10_000_000_000
+        while (grafana.completions.size < 2 && System.nanoTime() < end) settle(100)
+        assertEquals(2, grafana.completions.size)
+        repeat(8) { Thread.sleep(100); settle(200) }
+        assertTrue("still says it will try", !shown(hasText("Trying again", substring = true)))
+        assertTrue(shown(hasText("Thinking", substring = true)))
+    }
+
+    @Test
+    fun `a full phone says so once`() {
+        device(phone)
+        repeat(6) { grafana.replies += Reply.calls("list_datasources" to """{"n":$it}""") }
+        grafana.replies += Reply.text("All done now")
+        show()
+        // Nothing can be written there any more.
+        val dir = ConversationStore.folder(rule.activity.noBackupFilesDir, grafana.url.toString(), TEST_USER.orgId, TEST_USER.login)
+        dir.deleteRecursively()
+        dir.parentFile!!.mkdirs()
+        dir.writeText("full")
+        until(hasSetTextAction())
+        rule.onNode(hasSetTextAction()).performTextInput("Look around")
+        click(hasContentDescription("Send"))
+        until(hasText("All done now"))
+        val full = hasText("Couldn't save the chat. The phone may be full.")
+        until(full)
+        settle(12_000)
+        assertTrue("still said", !shown(full))
+    }
+
+    @Test
+    fun `odd Markdown`() {
+        device(phone)
+        val odd = """
+            |1. First step
+            |   - nested bullet with a **bold** word
+            |     1. deeper `code`
+            |        - deepest
+            |2. Second step
+            |
+            |   ```sql
+            |   SELECT host, avg(value) FROM metrics WHERE __timeFilter(time) GROUP BY host ORDER BY 2 DESC
+            |   ```
+            |3. שלב שלישי עם `rate(http_requests_total[5m])` ו-https://example.org/a_(b)
+            |
+            || Host | CPU | Memory | Disk | Network in | Network out | Region |
+            || :-- | --: | :-: | --- | --- | --- | --- |
+            || api-1.internal.example.com | 93.2% | 12 GiB | `/dev/nvme0n1p1` | 12 MB/s | 9 MB/s | eu-west-1 |
+            || שרת ראשי | 3% | | | | | |
+            |
+            |##### Small heading with `code` and a [link](/d/abc)
+            |
+            |A line with a hard break  
+            |and the next. ~~Gone~~ <br> *it* __bold__ snake_case_name 2 * 3 * 4
+            |
+            |> quoted
+            |> - with list
+            |
+            |```
+            |unclosed | code
+        """.trimMargin()
+        save(Exchange("Odd?", listOf(Step.Text(odd))))
+        show()
+        settle(800)
+        list[0].performScrollToIndex(0)
+        shot("odd-1")
+        list[0].performScrollToIndex(5)
+        shot("odd-2")
+        device("w320dp-h640dp-port-420dpi", fontScale = 1.8f)
+        AssistantSessions.clear(rule.activity)
+        show()
+        settle(800)
+        list[0].performScrollToIndex(0)
+        shot("odd-3", targets = false)
+        list[0].performScrollToIndex(3)
+        shot("odd-4", targets = false)
+    }
+
+    @Test
+    fun `a very long chat`() {
+        device(phone)
+        save(*Array(1000) { english.copy(user = "Question $it", steps = english.steps.map { s -> if (s is Step.Text) s.copy(text = s.text + it) else s }) })
+        show()
+        until(hasText("What happened"))
+        shot("long-chat")
+    }
+
+    @Test
+    fun `a long result on one line`() {
+        device(phone, fontScale = 2f)
+        // JSON that was cut off isn't JSON any more, so nothing breaks it into lines.
+        val line = """{"dashboard":{"panels":[""" + """{"id":1,"title":"Memory"},""".repeat(800)
+        showContent { StepDetailsContent(tool("get_current", "{}", line)) }
+        shot("long-line")
+    }
+
+    @Test
+    fun `a long line of code`() {
+        device(phone)
+        save(Exchange("Code?", listOf(Step.Text("```json\n{" + "\"some_key\": 12345, ".repeat(2500) + "}\n```"))))
+        show()
+        until(hasText("some_key", substring = true))
+        shot("long-code")
     }
 }

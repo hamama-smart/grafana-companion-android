@@ -115,12 +115,13 @@ private fun seriesOf(frames: List<Frame>): List<Series> {
                     numbers.map { n -> RawSeries(n, f, times.pick(idx), n.doubles().pick(idx), if (numbers.size > 1) "$group ${n.name}" else group) }
                 }
             }
-            text.isNotEmpty() && numbers.isNotEmpty() ->
+            text.isNotEmpty() && numbers.isNotEmpty() -> {
                 // Rows such as (region, count): each row is one value.
+                val v = numbers.first().doubles()
                 (0 until f.rows).map { row ->
-                    val v = numbers.first().doubles()
                     RawSeries(numbers.first(), f, longArrayOf(0), doubleArrayOf(v.getOrElse(row) { Double.NaN }), text.first().values.getOrNull(row)?.toString().orEmpty())
                 }
+            }
             else -> numbers.map { n -> RawSeries(n, f, times ?: LongArray(n.values.size) { it.toLong() }, n.doubles()) }
         }
     }

@@ -163,9 +163,21 @@ fun contextLabel(dashboard: String, panelTitle: String?, panelId: String?): Stri
     else -> dashboard
 }
 
+/** The wait for another try, until it's over: then the request is sent, and it's the model that takes its time. */
+@Composable
+fun stillWaiting(retry: RetryNotice?): RetryNotice? {
+    var over by remember(retry) { mutableStateOf(retry != null && retry.until <= System.currentTimeMillis()) }
+    if (retry != null && !over) LaunchedEffect(retry) {
+        delay(retry.until - System.currentTimeMillis())
+        over = true
+    }
+    return retry.takeUnless { over }
+}
+
 /** The assistant is waiting for the model, or for the provider to have time. */
 @Composable
-fun WaitingRow(retry: RetryNotice?, text: String = stringResource(R.string.assistant_thinking)) {
+fun WaitingRow(notice: RetryNotice?, text: String = stringResource(R.string.assistant_thinking)) {
+    val retry = stillWaiting(notice)
     Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         CircularProgressIndicator(Modifier.size(20.dp).padding(1.dp), strokeWidth = 2.dp)
         Text(

@@ -199,7 +199,7 @@ private fun rememberContentActions(
     return remember(controller, context) {
         ContentActions(
             openUrl = { url ->
-                when (val target = linkTarget(url, controller.session.baseUrl.toString())) {
+                when (val target = linkTarget(url, controller.session.baseUrl.toString(), controller.ownUrl)) {
                     is LinkTarget.Grafana -> open(target.path)
                     is LinkTarget.External -> context.start(Intent(Intent.ACTION_VIEW, Uri.parse(target.url)))
                     null -> Unit
@@ -243,7 +243,11 @@ private fun Assistant(
     var finished by remember { mutableStateOf<AssistantEvent.Finished?>(null) }
 
     LaunchedEffect(controller) {
-        fun say(text: String) = launch { snackbar.showSnackbar(text) }
+        // A full phone fails to save again and again; one word about it at a time is enough.
+        val waiting = HashSet<String>()
+        fun say(text: String) {
+            if (waiting.add(text)) launch { try { snackbar.showSnackbar(text) } finally { waiting -= text } }
+        }
         controller.events.collect { e ->
             when (e) {
                 is AssistantEvent.OpenPage -> openPage(e.path)
@@ -257,6 +261,7 @@ private fun Assistant(
                 is AssistantEvent.ModelReplaced -> say(resources.getString(R.string.assistant_model_replaced, e.label))
                 AssistantEvent.SettingsNotSaved -> say(resources.getString(R.string.assistant_not_saved))
                 AssistantEvent.StorageFailed -> say(resources.getString(R.string.assistant_storage_failed))
+                AssistantEvent.Damaged -> say(resources.getString(R.string.assistant_damaged))
             }
         }
     }

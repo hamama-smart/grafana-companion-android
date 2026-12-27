@@ -301,8 +301,7 @@ private class InlineParser(private val s: String, private val open: Boolean) {
                     }
                 }
                 c == 'h' && (i == from || !s[i - 1].isLetterOrDigit()) -> {
-                    val url = AUTOLINK.matchAt(s, i)?.value?.take(to - i)?.trimEnd('.', ',', ';', ':', '!', '?', '*', '_', '~', '\'')
-                        ?.let { if (it.endsWith(")") && '(' !in it) it.dropLast(1) else it }
+                    val url = AUTOLINK.matchAt(s, i)?.value?.take(to - i)?.let(::withoutEnd)
                     if (url != null && url.length > 10) add(Inline.Link(listOf(Inline.Text(url)), url), i + url.length)
                     else { plain.append(c); i + 1 }
                 }
@@ -311,6 +310,17 @@ private class InlineParser(private val s: String, private val open: Boolean) {
         }
         flush()
         return out
+    }
+
+    /** An address without what follows it in a sentence: marks, and brackets that were opened before it. */
+    private fun withoutEnd(address: String): String {
+        var url = address
+        var extra = url.count { it == ')' } - url.count { it == '(' }
+        while (true) {
+            url = url.trimEnd('.', ',', ';', ':', '!', '?', '*', '_', '~', '\'')
+            if (extra-- <= 0 || !url.endsWith(")")) return url
+            url = url.dropLast(1)
+        }
     }
 
     private fun run(at: Int, to: Int): Int {

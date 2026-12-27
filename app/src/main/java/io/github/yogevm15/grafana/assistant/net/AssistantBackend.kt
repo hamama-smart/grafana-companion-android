@@ -67,9 +67,9 @@ data class AssistantConfig(
 
     fun with(catalog: ModelCatalog?): AssistantConfig {
         // What the configuration says is newer than the list.
-        val recommended = models.filter { it.recommended }
+        val recommended = models.filter { it.recommended }.distinctBy { it.id }
         val ids = recommended.mapTo(HashSet()) { it.id }
-        return copy(models = recommended + catalog?.models.orEmpty().filter { it.id !in ids }.map { it.copy(recommended = false) })
+        return copy(models = recommended + catalog?.models.orEmpty().filter { ids.add(it.id) }.map { it.copy(recommended = false) })
     }
 }
 

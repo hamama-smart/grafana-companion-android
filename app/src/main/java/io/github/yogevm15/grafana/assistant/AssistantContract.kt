@@ -7,6 +7,8 @@ data class AssistantPageContext(
     /** The dashboard's current path and query (time range, variables), below the server's base URL. */
     val path: String,
     val panelId: String? = null,
+    /** The panel's name as it was on the screen: one with variables, or a copy for one value, has another in the dashboard's JSON. */
+    val panelTitle: String? = null,
 )
 
 /** A request to open the assistant from elsewhere in the app; [id] makes repeated requests distinct. */

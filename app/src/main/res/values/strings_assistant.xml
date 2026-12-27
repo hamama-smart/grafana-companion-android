@@ -198,6 +198,7 @@
     <string name="assistant_model_replaced">Your model is no longer available. Using %1$s.</string>
     <string name="assistant_not_saved">Saved on this phone only. Grafana couldn\'t be reached.</string>
     <string name="assistant_storage_failed">Couldn\'t save the chat. The phone may be full.</string>
+    <string name="assistant_damaged">This chat is damaged and can\'t be opened.</string>
 
     <!-- History -->
     <string name="assistant_history_search">Search chats</string>
