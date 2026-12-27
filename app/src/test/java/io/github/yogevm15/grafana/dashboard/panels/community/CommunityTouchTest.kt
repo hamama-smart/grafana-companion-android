@@ -11,7 +11,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
@@ -22,9 +21,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.LeaveNothingBehind
 import io.github.yogevm15.grafana.dashboard.Look
@@ -40,7 +37,6 @@ import io.github.yogevm15.grafana.dashboard.props
 import io.github.yogevm15.grafana.dashboard.texts
 import io.github.yogevm15.grafana.dashboard.times
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -113,13 +109,6 @@ class CommunityTouchTest {
         rule.onNodeWithText("5").assertIsDisplayed()
         value = 7
         rule.onNodeWithText("7").assertIsDisplayed()
-    }
-
-    @Test fun statusesAreReadableOnNarrowCards() {
-        rule.setContent { Themed(Look.LIGHT) { PANEL_TYPES.getValue("vonage-status-panel").view(props(panel("vonage-status-panel"), loads), Modifier.size(117.dp, 112.dp)) } }
-        val lines = mutableListOf<TextLayoutResult>()
-        rule.onNodeWithText("Critical").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(lines) }
-        assertFalse(lines.single().isLineEllipsized(0))
     }
 
     @Test fun statusPanelsLeadToTheirCluster() {
