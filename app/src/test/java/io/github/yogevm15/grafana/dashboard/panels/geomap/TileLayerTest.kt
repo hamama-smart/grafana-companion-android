@@ -6,6 +6,7 @@ import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -39,6 +40,20 @@ class TileLayerTest {
         assertTrue(layer.hasFailed)
         want(first, second)
         assertNotNull(layer.picture(first))
+        assertFalse(layer.hasFailed)
+    }
+
+    @Test fun `a tile the server doesn't have is asked for once`(): Unit = runBlocking {
+        var asked = 0
+        val jobs = Job()
+        val layer = TileLayer(
+            PictureTiles("https://tiles.example.com/{z}/{x}/{y}.png", emptyList()), TileStore(null) { asked++; throw NoSuchTile() }, CoroutineScope(coroutineContext + jobs), 1f,
+        )
+        repeat(2) {
+            layer.want(listOf(Tile(0, 0, 0)))
+            jobs.children.forEach { it.join() }
+        }
+        assertEquals(1, asked)
         assertFalse(layer.hasFailed)
     }
 }
