@@ -2,19 +2,25 @@ package io.github.yogevm15.grafana.dashboard.panels
 
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.yogevm15.grafana.dashboard.panels.canvas.CanvasPanel
 import io.github.yogevm15.grafana.dashboard.panels.category.BarChartPanel
 import io.github.yogevm15.grafana.dashboard.panels.category.HistogramPanel
 import io.github.yogevm15.grafana.dashboard.panels.category.PieChartPanel
+import io.github.yogevm15.grafana.dashboard.panels.community.ClockPanel
+import io.github.yogevm15.grafana.dashboard.panels.community.PolystatPanel
 import io.github.yogevm15.grafana.dashboard.panels.content.AlertListPanel
 import io.github.yogevm15.grafana.dashboard.panels.content.AnnotationListPanel
 import io.github.yogevm15.grafana.dashboard.panels.content.DashboardListPanel
 import io.github.yogevm15.grafana.dashboard.panels.content.LogsPanel
 import io.github.yogevm15.grafana.dashboard.panels.content.NewsPanel
 import io.github.yogevm15.grafana.dashboard.panels.content.TextPanel
+import io.github.yogevm15.grafana.dashboard.panels.geomap.GeomapPanel
+import io.github.yogevm15.grafana.dashboard.panels.live.LivePanel
 import io.github.yogevm15.grafana.dashboard.panels.matrix.HeatmapPanel
 import io.github.yogevm15.grafana.dashboard.panels.matrix.StateTimelinePanel
 import io.github.yogevm15.grafana.dashboard.panels.matrix.StatusHistoryPanel
 import io.github.yogevm15.grafana.dashboard.panels.matrix.XYChartPanel
+import io.github.yogevm15.grafana.dashboard.panels.nodegraph.NodeGraphPanel
 import io.github.yogevm15.grafana.dashboard.panels.stat.BarGaugePanel
 import io.github.yogevm15.grafana.dashboard.panels.stat.GaugePanel
 import io.github.yogevm15.grafana.dashboard.panels.stat.StatPanel
@@ -22,6 +28,8 @@ import io.github.yogevm15.grafana.dashboard.panels.table.TablePanel
 import io.github.yogevm15.grafana.dashboard.panels.timeseries.CandlestickPanel
 import io.github.yogevm15.grafana.dashboard.panels.timeseries.TimeSeriesPanel
 import io.github.yogevm15.grafana.dashboard.panels.timeseries.TrendPanel
+import io.github.yogevm15.grafana.dashboard.panels.trace.FlameGraphPanel
+import io.github.yogevm15.grafana.dashboard.panels.trace.TracePanel
 
 /** The panel types drawn here, by the id of their plugin. For any other, the app offers Grafana's own page. */
 val PANEL_TYPES: Map<String, PanelType> = mapOf(
@@ -46,4 +54,12 @@ val PANEL_TYPES: Map<String, PanelType> = mapOf(
     "alertlist" to PanelType(minHeight = 200.dp, needsNoData = true, isFullBleed = true, hugsContent = true) { p, m -> AlertListPanel(p, m) },
     "annolist" to PanelType(minHeight = 200.dp, needsNoData = true, isFullBleed = true, hugsContent = true) { p, m -> AnnotationListPanel(p, m) },
     "news" to PanelType(minHeight = 240.dp, needsNoData = true, isFullBleed = true, hugsContent = true) { p, m -> NewsPanel(p, m) },
+    "geomap" to PanelType(minHeight = 300.dp, isFullBleed = true) { p, m -> GeomapPanel(p, m) },
+    "canvas" to PanelType(minHeight = 220.dp, needsNoData = true, isFullBleed = true) { p, m -> CanvasPanel(p, m) },
+    "nodeGraph" to PanelType(minHeight = 320.dp, isFullBleed = true) { p, m -> NodeGraphPanel(p, m) },
+    "flamegraph" to PanelType(minHeight = 320.dp, maxHeight = 560.dp, isFullBleed = true) { p, m -> FlameGraphPanel(p, m) },
+    "traces" to PanelType(minHeight = 320.dp, maxHeight = 560.dp, isFullBleed = true) { p, m -> TracePanel(p, m) },
+    "live" to PanelType(minHeight = 200.dp, needsNoData = true) { p, m -> LivePanel(p, m) },
+    "grafana-polystat-panel" to PanelType(minHeight = 220.dp) { p, m -> PolystatPanel(p, m) },
+    "grafana-clock-panel" to PanelType(canShareRow = true, minHeight = 104.dp, needsNoData = true) { p, m -> ClockPanel(p, m) },
 )
