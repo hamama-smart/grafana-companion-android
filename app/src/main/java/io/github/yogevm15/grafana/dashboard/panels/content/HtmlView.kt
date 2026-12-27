@@ -257,10 +257,12 @@ private fun DrawScope.badges(layout: TextLayoutResult, badges: List<BadgeRange>)
     for (b in badges) {
         val end = b.end.coerceAtMost(length)
         if (b.start >= end) continue
-        for (line in layout.getLineForOffset(b.start)..layout.getLineForOffset(end - 1)) {
+        val first = layout.getLineForOffset(b.start)
+        for (line in first..layout.getLineForOffset(end - 1)) {
             val from = maxOf(b.start, layout.getLineStart(line))
             val to = minOf(end, layout.getLineEnd(line, visibleEnd = true))
-            if (from >= to) continue
+            // Only the room behind the last word, when that didn't fit into its line.
+            if (from >= to || line > first && (from until to).all { layout.layoutInput.text[it] == EDGE_SPACE[0] }) continue
             val a = layout.getBoundingBox(from)
             val z = layout.getBoundingBox(to - 1)
             val em = b.size.sp.toPx()
@@ -453,7 +455,7 @@ private fun TableView(table: HtmlTable, actions: HtmlActions, modifier: Modifier
                 measurables[it].maxIntrinsicWidth(Constraints.Infinity)
             }
             val starts = widths.runningFold(0, Int::plus)
-            val across = cells.map { (_, c, cell) -> starts[minOf(c + cell.span, columns)] - starts[c] }
+            val across = cells.map { starts[minOf(it.column + it.cell.span, columns)] - starts[it.column] }
             val heights = IntArray(table.rows.size)
             fun rows(place: HtmlTable.Place) = place.row until minOf(place.row + place.cell.down, heights.size)
             // Those over several rows come last: the lowest of these gets what is still missing.
