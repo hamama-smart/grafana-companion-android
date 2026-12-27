@@ -574,6 +574,17 @@ class AppViewModelTest {
     }
 
     @Test
+    fun `connecting to the same server in the middle of a refresh doesn't check forever`() {
+        val vm = signedIn()
+        grafana.searchDelayMs = 700
+        vm.refresh()
+        vm.openConnect()
+        vm.connect(server.url("/").toString())
+        waitFor("ready") { vm.state.value.phase == Phase.READY }
+        waitFor("done") { vm.state.value.run { !isRefreshing && !isCheckingAssistant } }
+    }
+
+    @Test
     fun `alerts stay when one request for them fails, and are asked for again`() {
         val vm = signedIn()
         assertEquals(listOf("Disk full"), vm.state.value.alerts?.map { it.name })

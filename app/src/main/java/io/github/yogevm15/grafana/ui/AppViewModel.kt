@@ -265,6 +265,8 @@ class AppViewModel(
         alerts.refresh()
         saveCache()
         openPendingLink()
+        // Its answers would count for nothing any more.
+        refreshJob?.cancel()
         refresh(byUser = false)
     }
 
