@@ -302,13 +302,15 @@ private fun String.withoutZeros() = if ('.' in this && 'e' !in this) trimEnd('0'
 
 /** Where the labels of a [row] go so that none is cut off or covers its neighbour. */
 internal fun ChartLayout.timeLabels(row: Int, gap: Float, xOf: (Double) -> Float = ::x): List<Pair<TextLayoutResult, Offset>> {
-    // Rather every second one, or third, than one missing here and there.
-    for (every in 1..maxOf(1, rows[row].ticks.size)) timeLabels(row, gap, every, xOf)?.let { return it }
-    return emptyList()
+    // Rather every second one, or third, than one missing here and there. Which ones doesn't change while the chart slides, or they would blink.
+    val every = (1..rows[row].ticks.size).firstOrNull { timeLabels(row, gap, it, ::x) != null } ?: 1
+    return timeLabels(row, gap, every, xOf, skips = true).orEmpty()
 }
 
-/** Null when one of them would cover the one before. */
-private fun ChartLayout.timeLabels(row: Int, gap: Float, every: Int, xOf: (Double) -> Float): List<Pair<TextLayoutResult, Offset>>? {
+/** Null when one of them would cover the one before, unless it [skips] such ones. */
+private fun ChartLayout.timeLabels(
+    row: Int, gap: Float, every: Int, xOf: (Double) -> Float, skips: Boolean = false,
+): List<Pair<TextLayoutResult, Offset>>? {
     val result = ArrayList<Pair<TextLayoutResult, Offset>>()
     val bottom = rowBottom(row)
     var end = Float.NEGATIVE_INFINITY
@@ -325,7 +327,7 @@ private fun ChartLayout.timeLabels(row: Int, gap: Float, every: Int, xOf: (Doubl
         // One that had to move far from its place says the wrong thing.
         if (abs(left - wanted) > text.size.width / 4f && result.size > first) return@forEachIndexed
         // The name of the time zone may cover the first ones.
-        if (left < end + gap) if (result.size > first) return null else return@forEachIndexed
+        if (left < end + gap) if (result.size > first && !skips) return null else return@forEachIndexed
         result += text to Offset(left, bottom - text.size.height)
         end = left + text.size.width
     }

@@ -84,6 +84,21 @@ class ChartLayoutTest {
         }
     }
 
+    @Test fun `times stay while the chart slides`() {
+        val from = NOW - 48 * HOUR
+        for (width in 220..400 step 15) for (minutes in 0..42 step 7) {
+            val start = from + minutes * 60_000L
+            val layout = layout(listOf(Frame(fields = listOf(times(30, start), Field("a", FieldType.NUMBER, List(30) { it.toDouble() })))), width, from = start, to = NOW + minutes * 60_000L)
+            val still = layout.timeLabels(0, 24f)
+            // Only at the edges one may come or go.
+            for (shift in 0..100 step 5) {
+                val inside = still.count { (text, at) -> at.x + shift + text.size.width <= layout.size.width }
+                val shown = layout.timeLabels(0, 24f) { layout.x(it) + shift }.size
+                assertTrue("$width dp, $minutes min, $shift px: $shown of $inside", shown >= inside)
+            }
+        }
+    }
+
     @Test fun `bars far apart can be seen`() {
         val events = listOf(Frame(fields = listOf(Field("Time", FieldType.TIME, listOf(NOW - 5 * HOUR, NOW - 5 * HOUR + 1000, NOW - HOUR)), numbers("a", 1, 3, 4))))
         val config = """{"defaults":{"custom":{"drawStyle":"bars"}}}"""
