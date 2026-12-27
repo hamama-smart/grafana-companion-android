@@ -2,9 +2,16 @@ package io.github.yogevm15.grafana.dashboard.panels.community
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
@@ -15,8 +22,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import io.github.yogevm15.grafana.LeaveNothingBehind
 import io.github.yogevm15.grafana.dashboard.Look
 import io.github.yogevm15.grafana.dashboard.Themed
 import io.github.yogevm15.grafana.dashboard.field.ResolvedLink
@@ -30,6 +40,7 @@ import io.github.yogevm15.grafana.dashboard.props
 import io.github.yogevm15.grafana.dashboard.texts
 import io.github.yogevm15.grafana.dashboard.times
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -41,7 +52,8 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-xhdpi")
 class CommunityTouchTest {
-    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule(order = 0) val leaveNothingBehind = LeaveNothingBehind()
+    @get:Rule(order = 1) val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val opened = mutableListOf<String>()
     private val host = object : PanelHost by PanelHost.None {
@@ -72,6 +84,15 @@ class CommunityTouchTest {
         show(panel("grafana-polystat-panel", """{"globalTooltipsEnabled":false,"globalClickthrough":"/d/${"\${__cell_name}"}"}"""), loads)
         rule.onNodeWithContentDescription("web", substring = true).performTouchInput { click(Offset(width * 0.75f, height / 2f)) }
         assertEquals(listOf("/d/web"), opened)
+    }
+
+    @Test fun textsAreAsTallAsTheyNeed() {
+        val panel = panel("marcusolsson-dynamictext-panel", """{"renderMode":"everyRow","content":"<h1>{{n}}</h1><p>First</p><p>Second</p>"}""")
+        val frames = listOf("one", "two").map { Frame(it, "A", listOf(texts("n", it))) }
+        // As between other panels, where a text may be as tall as it likes.
+        rule.setContent { Themed(Look.LIGHT) { Column(Modifier.verticalScroll(rememberScrollState())) { PANEL_TYPES.getValue(panel.type).view(props(panel, frames), Modifier.heightIn(min = 56.dp)) } } }
+        rule.onNodeWithText("First", substring = true, useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText("Second", substring = true, useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test fun tilesTellTheirValue() {
