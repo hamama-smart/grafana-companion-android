@@ -122,8 +122,7 @@ private fun hex(v: Double, decimals: Int?, prefix: String): NumberText {
 
 private fun nth(v: Double, @Suppress("UNUSED_PARAMETER") decimals: Int?): NumberText {
     if (v.isNaN() || v.isInfinite()) return NumberText(toFixed(v))
-    val n = Math.round(v)
-    return NumberText(n.toString(), suffix = ordinal(n))
+    return NumberText(jsText(jsRound(v)), suffix = ordinal(Math.round(v)))
 }
 
 /** For numbers below [limit]: divided or multiplied, with the name of the unit. */
@@ -214,7 +213,7 @@ private val UNITS: Map<String, UnitFormat> = hashMapOf(
     "radusv" to si("Sv", -2), "radrem" to si("rem"), "radexpckg" to si("C/kg"), "radr" to si("R"), "radsvh" to si("Sv/h"),
     "radmsvh" to si("Sv/h", -1), "radusvh" to si("Sv/h", -2), "rotrpm" to fixed("rpm"), "rothz" to si("Hz"), "rotkhz" to si("Hz", 1),
     "rotmhz" to si("Hz", 2), "rotghz" to si("Hz", 3), "rotrads" to fixed("rad/s"), "rotdegs" to fixed("°/s"), "celsius" to fixed("°C"),
-    "fahrenheit" to fixed("°F"), "kelvin" to fixed("K"), "hertz" to si("Hz"), "ns" to NANOS, "µs" to MICROS, "ms" to MILLIS,
+    "fahrenheit" to fixed("°F"), "farenheit" to fixed("°F"), "kelvin" to fixed("K"), "hertz" to si("Hz"), "ns" to NANOS, "µs" to MICROS, "ms" to MILLIS,
     "s" to SECONDS, "m" to MINUTES, "h" to HOURS, "d" to DAYS, "dtdurationms" to UnitFormat { v, d -> duration(v, d, 1.0) },
     "dtdurations" to UnitFormat { v, d -> duration(v, d, 1000.0) },
     "dtdurationcompactms" to UnitFormat { v, d -> compactDuration(v, d, 1.0) },

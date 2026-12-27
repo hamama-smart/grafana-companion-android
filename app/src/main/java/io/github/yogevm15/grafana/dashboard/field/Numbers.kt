@@ -144,7 +144,7 @@ internal class Grouping(private val min: Int, private val max: Int, locale: Loca
 
     fun format(v: Double): String {
         if (v.isNaN() || v.isInfinite()) return toFixed(v)
-        val plain = BigDecimal(abs(v)).setScale(max.coerceIn(0, 100), RoundingMode.HALF_UP).toPlainString()
+        val plain = BigDecimal(abs(v).toString()).setScale(max.coerceIn(0, 100), RoundingMode.HALF_UP).toPlainString()
         val point = plain.indexOf('.').let { if (it < 0) plain.length else it }
         var end = plain.length
         while (end > point + 1 + min && plain[end - 1] == '0') end--
