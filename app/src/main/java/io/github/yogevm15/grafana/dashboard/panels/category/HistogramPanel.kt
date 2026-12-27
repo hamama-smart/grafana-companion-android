@@ -58,7 +58,7 @@ fun HistogramPanel(props: PanelProps, modifier: Modifier = Modifier) {
     val data = remember(props.frames, props.panel, countName) { histogram(props.frames, HistogramOptions(props.panel.options), countName) }
     if (data == null) return Note(stringResource(R.string.dash_category_needs_numbers), modifier)
     // Null until someone uses the legend; until then the dashboard decides.
-    var chosen by rememberSaveable(props.id) { mutableStateOf<ArrayList<String>?>(null) }
+    var chosen by rememberSaveable(props.id) { mutableStateOf<List<String>?>(null) }
     val names = data.series.map { it.name }
     val hidden = remember(data, chosen) { chosen?.toSet() ?: data.series.filter { it.field.isHidden("viz") }.mapTo(mutableSetOf()) { it.name } }
     val shown = remember(data, hidden) { data.series.indices.filter { data.series[it].name !in hidden } }
@@ -71,7 +71,7 @@ fun HistogramPanel(props: PanelProps, modifier: Modifier = Modifier) {
         }
     }
     val direction = LocalLayoutDirection.current
-    ChartWithLegend(items, legend, { chosen = ArrayList(isolate(it, names, hidden)) }, { chosen = ArrayList(toggle(it, hidden)) }, props.isExpanded, modifier) { m ->
+    ChartWithLegend(items, legend, { chosen = isolate(it, names, hidden).toList() }, { chosen = toggle(it, hidden).toList() }, props.isExpanded, modifier) { m ->
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Buckets(props, data, shown, direction, m) }
     }
 }

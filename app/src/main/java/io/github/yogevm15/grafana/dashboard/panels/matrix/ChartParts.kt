@@ -74,11 +74,10 @@ import io.github.yogevm15.grafana.assistant.ui.chart.timeLabel
 import io.github.yogevm15.grafana.assistant.ui.chart.timeTicks
 import io.github.yogevm15.grafana.dashboard.chart.ChartTooltip
 import io.github.yogevm15.grafana.dashboard.chart.ChartTouch
+import io.github.yogevm15.grafana.dashboard.chart.Mark
 import io.github.yogevm15.grafana.dashboard.chart.TooltipRow
 import io.github.yogevm15.grafana.dashboard.chart.chartTouch
 import io.github.yogevm15.grafana.dashboard.field.ResolvedLink
-import io.github.yogevm15.grafana.dashboard.field.namedColor
-import io.github.yogevm15.grafana.dashboard.panels.PanelProps
 import io.github.yogevm15.grafana.dashboard.state.ChartCursor
 import java.time.ZoneId
 import kotlin.math.roundToInt
@@ -262,19 +261,20 @@ internal fun DrawScope.drawAxisLabels(labels: List<AxisLabel>, top: Float) {
 }
 
 /** What happened, as dashed lines with a small flag on the axis. The cells and bars need all the color, so periods aren't shaded. */
-internal fun DrawScope.drawAnnotations(props: PanelProps, bottom: Float, x: (Long) -> Float, left: Float, right: Float) {
-    if (props.annotations.isEmpty()) return
+internal fun DrawScope.drawAnnotations(marks: List<Mark>, bottom: Float, x: (Long) -> Float, left: Float, right: Float) {
+    if (marks.isEmpty()) return
     val width = 1.dp.toPx()
     val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
     // Hundreds of lines would hide the data.
-    val alpha = if (props.annotations.size > 30) 0.35f else 0.8f
-    for (a in props.annotations) {
-        val color = namedColor(a.color, props.isDark).orElse(Color(0xFF00D3FF)).copy(alpha = 1f)
-        val from = x(a.time)
-        val to = if (a.timeEnd > a.time) x(a.timeEnd) else from
-        if (to < left || from > right) continue
-        for (at in if (to > from) listOf(from, to) else listOf(from)) if (at in left..right) drawLine(color.copy(alpha = alpha), Offset(at, 0f), Offset(at, bottom), width, pathEffect = dash)
-        drawRect(color, Offset(maxOf(from, left) - 3.dp.toPx(), bottom), Size(maxOf(minOf(to, right) - maxOf(from, left), 0f) + 6.dp.toPx(), 2.dp.toPx()))
+    val alpha = if (marks.size > 30) 0.35f else 0.8f
+    for (mark in marks) {
+        val from = x(mark.annotation.time)
+        val to = if (mark.isRegion) x(mark.annotation.timeEnd) else from
+        for (at in if (mark.isRegion) listOf(from, to) else listOf(from)) {
+            if (at in left..right) drawLine(mark.color.copy(alpha = alpha), Offset(at, 0f), Offset(at, bottom), width, pathEffect = dash)
+        }
+        val start = maxOf(from, left)
+        drawRect(mark.color, Offset(start - 3.dp.toPx(), bottom), Size(maxOf(minOf(to, right) - start, 0f) + 6.dp.toPx(), 2.dp.toPx()))
     }
 }
 

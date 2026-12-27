@@ -171,7 +171,7 @@ private fun LiveMessage.written(display: Display): String = when (val v = value)
 }.take(MOST_TEXT)
 
 private fun PanelProps.showing(rows: List<DisplayFrame>) =
-    PanelProps(id, panel, rows, window, zone, isDark, interpolator, emptyList(), cursor, isExpanded, host, isStreaming = true)
+    PanelProps(id, panel, rows, window, zone, isDark, interpolator, cursor = cursor, isExpanded = isExpanded, host = host, isStreaming = true)
 
 @Composable
 private fun Status(channel: String, received: Received, props: PanelProps, modifier: Modifier) {

@@ -4,6 +4,7 @@ import io.github.yogevm15.grafana.assistant.engine.obj
 import io.github.yogevm15.grafana.dashboard.frame.Frame
 import io.github.yogevm15.grafana.dashboard.frame.QueryAnswers
 import io.github.yogevm15.grafana.dashboard.frame.QueryNotice
+import io.github.yogevm15.grafana.dashboard.frame.earlier
 import io.github.yogevm15.grafana.dashboard.model.AnnotationQuery
 import io.github.yogevm15.grafana.dashboard.model.Dashboard
 import io.github.yogevm15.grafana.dashboard.model.DataSourceRef
@@ -83,6 +84,8 @@ class Annotation(
     val time: Long, /** Different from [time] for a period. */ val timeEnd: Long, val title: String?, val text: String, val tags: List<String>,
     /** As in the settings, for [io.github.yogevm15.grafana.dashboard.field.namedColor]. */
     val color: String?, val source: String, /** Alert states: "Alerting", "Normal"… */ val newState: String? = null, val panelId: Int? = null,
+    /** Set when it isn't an event but one request behind the numbers of a chart. */
+    val exemplar: Exemplar? = null,
 )
 
 /** Asks Grafana for the data of panels. Safe to use from many coroutines at once. */
@@ -118,34 +121,46 @@ class PanelQueryRunner internal constructor(
         // Grafana keeps as many rows as there are pixels, which is less than a minute of a quick stream on a phone.
         val step = Step(window, interval, points, options.maxDataPoints ?: (points * 4).coerceIn(1000, 5000))
 
-        val scoped = scopedOf(step, isOwnTime = options.timeFrom != null || options.timeShift != null)
-        val parts = coroutineScope {
-            groupsOf(targets).map { group -> async { runGroup(group, panel, context, step, scoped) } }.awaitAll()
+        val shift = earlierBy(options, window, context.interpolator)
+        val (parts, earlier) = coroutineScope {
+            val now = async { runAll(targets, panel, context, step, isOwnTime = options.timeFrom != null || options.timeShift != null) }
+            val before = if (shift == 0L) null else async {
+                val compared = targets.filter { it.query.model.optBoolean("timeRangeCompare", true) && it.source?.name != DataSources.DASHBOARD }
+                runAll(compared, panel, context, Step(TimeWindow(window.from - shift, window.to - shift), interval, points), isOwnTime = true)
+            }
+            now.await() to before?.await().orEmpty()
         }
-        val live = parts.flatMap { it.live }
-        val first = resultOf(parts, window, interval, panel)
-        if (live.isEmpty()) first else QueryResult(
-            first.frames, window, first.error, first.notices, interval, first.annotations,
-            if (context.range.to.startsWith("now")) updatesOf(live.map { it.second.feed }.distinct(), window.span) {
-                val now = Instant.ofEpochMilli(clock())
-                resultOf(parts, panelWindow(options, context.range, now, context.zone, context.interpolator), interval, panel)
-            } else null,
-        )
+        val before = earlier.flatMap { it.frames }.sortedBy { it.first }.map { it.second }
+            .filter { it.meta.topic != ANNOTATIONS && !it.isExemplars }.map { it.earlier(shift) }
+        fun result(window: TimeWindow, updates: Flow<QueryResult>? = null): QueryResult {
+            // In the order of the queries, whichever answered first.
+            val all = parts.flatMap { p -> p.frames + p.live.mapNotNull { (i, live) -> live.frame()?.let { i to it } } }
+            val (exemplars, frames) = all.sortedBy { it.first }.map { it.second }.partition { it.isExemplars }
+            val stopped = parts.flatMap { p -> p.live.mapNotNull { (i, live) -> live.feed.problem?.let { i to it } } }
+            return QueryResult(
+                frames = frames.filter { it.meta.topic != ANNOTATIONS } + before,
+                window = window,
+                error = ((parts + earlier).mapNotNull { it.problem } + stopped).minByOrNull { it.first }?.second,
+                notices = frames.flatMap { it.meta.notices }.distinctBy { it.severity to it.text },
+                intervalMs = interval,
+                // Each table has a name of its own, for charts that mark them on separate lines.
+                annotations = frames.filter { it.meta.topic == ANNOTATIONS }.flatMapIndexed { i, f -> eventsOf(f, null, null, f.name ?: "${panel.title} ${i + 1}") } +
+                    exemplars.flatMap { exemplarsOf(it, targets.firstOrNull { t -> t.query.refId == it.refId }?.source, sources, window) },
+                updates = updates,
+            )
+        }
+
+        val feeds = parts.flatMap { p -> p.live.map { it.second.feed } }.distinct()
+        // A range that ended stays as it is.
+        val isOpen = feeds.isNotEmpty() && context.range.to.startsWith("now")
+        result(window, if (!isOpen) null else updatesOf(feeds, window.span) {
+            result(panelWindow(options, context.range, Instant.ofEpochMilli(clock()), context.zone, context.interpolator))
+        })
     }
 
-    private fun resultOf(parts: List<Part>, window: TimeWindow, interval: Long, panel: Panel): QueryResult {
-        // In the order of the queries, whichever answered first.
-        val frames = parts.flatMap { p -> p.frames + p.live.mapNotNull { (i, live) -> live.frame()?.let { i to it } } }
-            .sortedBy { it.first }.map { it.second }
-        val stopped = parts.flatMap { p -> p.live.mapNotNull { (i, live) -> live.feed.problem?.let { i to it } } }
-        return QueryResult(
-            frames = frames.filter { it.meta.topic != ANNOTATIONS },
-            window = window,
-            error = (parts.mapNotNull { it.problem } + stopped).minByOrNull { it.first }?.second,
-            notices = frames.flatMap { it.meta.notices }.distinctBy { it.severity to it.text },
-            intervalMs = interval,
-            annotations = frames.filter { it.meta.topic == ANNOTATIONS }.flatMap { eventsOf(it, null, null, panel.title) },
-        )
+    private suspend fun runAll(targets: List<Target>, panel: Panel, context: QueryContext, step: Step, isOwnTime: Boolean): List<Part> = coroutineScope {
+        val scoped = scopedOf(step, isOwnTime)
+        groupsOf(targets).map { group -> async { runGroup(group, panel, context, step, scoped) } }.awaitAll()
     }
 
     /** Of all the dashboard's annotation queries that are on. [enabled] overrides what was saved, by name. */

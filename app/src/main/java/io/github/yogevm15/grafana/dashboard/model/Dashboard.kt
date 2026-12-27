@@ -134,6 +134,8 @@ data class QueryOptions(
     val timeFrom: String? = null,
     /** Such as "1d": moves the time range back. */
     val timeShift: String? = null,
+    /** Such as "1d", or "__previousPeriod": also asks for the data of an earlier time, to compare with. */
+    val timeCompare: String? = null,
     val hideTimeOverride: Boolean = false,
 )
 

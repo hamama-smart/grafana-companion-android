@@ -75,6 +75,7 @@ import io.github.yogevm15.grafana.dashboard.model.QueryOptions
 import io.github.yogevm15.grafana.dashboard.panels.PANEL_TYPES
 import io.github.yogevm15.grafana.dashboard.panels.PanelProps
 import io.github.yogevm15.grafana.dashboard.panels.PanelType
+import io.github.yogevm15.grafana.dashboard.panels.timeseries.earlierLabel
 import io.github.yogevm15.grafana.dashboard.query.QueryProblem
 import io.github.yogevm15.grafana.dashboard.state.PanelState
 import io.github.yogevm15.grafana.ui.components.intervalLabel
@@ -250,9 +251,10 @@ private fun propsOf(placed: PlacedPanel, env: PanelEnv, picture: Picture?, isExp
     window = picture?.source?.window ?: env.controller.state.value.window,
     zone = env.zone, isDark = env.isDark,
     interpolator = env.scoped(placed),
-    annotations = annotationsFor(placed.panel, env.dashboard, env.annotations).let { shared ->
-        if (state.annotations.isEmpty()) shared else (shared + state.annotations).sortedBy { it.time }
+    annotations = annotationsFor(placed.panel, env.dashboard, env.annotations).let { all ->
+        state.annotations.filter { it.exemplar == null }.let { if (it.isEmpty()) all else (all + it).sortedBy { a -> a.time } }
     },
+    exemplars = state.annotations.filter { it.exemplar != null },
     cursor = env.cursor, isExpanded = isExpanded, host = env.host, isStreaming = state.isStreaming,
 )
 
@@ -442,5 +444,6 @@ internal fun ownTimeLabel(options: QueryOptions): String? {
     if (options.hideTimeOverride) return null
     val from = options.timeFrom?.let { timeRangeLabel(if (it.startsWith("now")) TimeRange(it, "now") else TimeRange("now-$it", "now")) }
     val shift = options.timeShift?.let { stringResource(R.string.dash_shell_time_shift, intervalLabel(it)) }
-    return listOfNotNull(from, shift).takeIf { it.isNotEmpty() }?.joinToString(" · ")
+    val compared = options.timeCompare?.let { stringResource(R.string.dash_timeseries_compared, earlierLabel(it)) }
+    return listOfNotNull(from, shift, compared).takeIf { it.isNotEmpty() }?.joinToString(" · ")
 }

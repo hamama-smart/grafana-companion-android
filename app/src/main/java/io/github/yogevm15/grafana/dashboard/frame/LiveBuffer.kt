@@ -10,7 +10,10 @@ import org.json.JSONObject
  * Safe to use from several threads.
  */
 internal class LiveBuffer {
-    private class Column(var name: String, val type: FieldType, var labels: Map<String, String>, var config: FieldConfig, val values: ArrayList<Any?>)
+    private class Column(
+        val name: String, val type: FieldType, var labels: Map<String, String>, var config: FieldConfig, var states: List<String>?,
+        val values: ArrayList<Any?>,
+    )
 
     private var schema: JSONObject? = null
     private var meta = FrameMeta()
@@ -89,7 +92,7 @@ internal class LiveBuffer {
                 FieldType.NUMBER -> NumberColumn.of(kept.size) { kept[it] as? Double }
                 else -> ArrayList(kept)
             }
-            Field(c.name, c.type, values, c.labels, c.config)
+            Field(c.name, c.type, values, c.labels, c.config, c.states)
         }
         // Grafana leaves out the name of the frame, and so does the legend.
         return Frame(null, refId, fields, meta)
@@ -128,6 +131,7 @@ internal class LiveBuffer {
             same.also {
                 it.labels = f.labels
                 it.config = f.config
+                it.states = f.states
             }
         }
         time = columns.indexOfFirst { it.type == FieldType.TIME }
@@ -142,7 +146,7 @@ internal class LiveBuffer {
     }
 
     private fun Field.toColumn(labels: Map<String, String> = this.labels) =
-        Column(name, type, labels, config, ArrayList<Any?>().also { all -> repeat(rows) { all += null } })
+        Column(name, type, labels, config, states, ArrayList<Any?>().also { all -> repeat(rows) { all += null } })
 
     private fun append(packet: Frame) {
         val before = rows

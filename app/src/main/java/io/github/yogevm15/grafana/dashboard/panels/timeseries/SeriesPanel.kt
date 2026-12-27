@@ -59,7 +59,7 @@ internal fun SeriesPanel(props: PanelProps, modifier: Modifier, horizontal: (Cha
     ChartWithLegend(
         remember(prepared, hidden) {
             if (hidden.isEmpty()) prepared.legend else prepared.legend.map {
-                if (it.name in hidden) LegendItem(it.name, it.color, it.values, true, it.numbers, it.title) else it
+                if (it.name in hidden) LegendItem(it.name, it.color, it.values, true, it.numbers, it.title, it.isDashed) else it
             }
         },
         legendOptions,
@@ -71,7 +71,10 @@ internal fun SeriesPanel(props: PanelProps, modifier: Modifier, horizontal: (Cha
 
 private fun legendOf(source: ChartSource, options: LegendOptions): List<LegendItem> = source.series.filter { !it.style.hidesLegend }.map { s ->
     val results = options.calcs.map { calc -> calcName(calc) to s.field.display(reduce(s.field.field, calc)) }
-    LegendItem(s.name, s.color, results.map { (name, value) -> name to value.full }, numbers = results.map { it.second.numeric }, title = s.title)
+    LegendItem(
+        s.name, s.color, results.map { (name, value) -> name to value.full }, numbers = results.map { it.second.numeric }, title = s.title,
+        isDashed = s.style.dashes.isNotEmpty() && s.style.drawStyle == DrawStyle.LINE,
+    )
 }
 
 /** Why there's nothing to see, in the middle of the panel. */

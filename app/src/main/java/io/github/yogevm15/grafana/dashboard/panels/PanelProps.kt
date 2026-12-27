@@ -30,6 +30,8 @@ class PanelProps(
     val interpolator: Interpolator = Interpolator.None,
     /** Those meant for this panel, by time. */
     val annotations: List<Annotation> = emptyList(),
+    /** Single requests behind the numbers, for charts to show as points: those with an [Annotation.exemplar]. */
+    val exemplars: List<Annotation> = emptyList(),
     val cursor: ChartCursor = ChartCursor(),
     /** It has the whole screen, with room for details, and may take gestures in both directions. */
     val isExpanded: Boolean = false,
