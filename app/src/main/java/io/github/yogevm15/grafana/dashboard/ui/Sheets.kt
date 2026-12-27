@@ -197,7 +197,8 @@ internal fun ActionGroup(actions: List<Action>, modifier: Modifier = Modifier) {
 private fun PanelMenu(placed: PlacedPanel, env: PanelEnv, close: Closer) = SheetBody {
     val actions = env.actions
     SheetTitle(env.title(placed).ifEmpty { stringResource(R.string.dash_shell_panel_untitled) })
-    val isOpen = env.controller.state.value.openPanel != null
+    // As it was when the menu opened, or its entries would change while it closes.
+    val isOpen = remember(placed) { env.controller.state.value.openPanel != null }
     ActionGroup(
         listOfNotNull(
             Action(
