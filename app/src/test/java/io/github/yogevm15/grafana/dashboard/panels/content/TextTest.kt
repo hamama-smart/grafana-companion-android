@@ -52,6 +52,11 @@ class TextTest {
         assertEquals("<b>open", parsed("<b>open").removeSuffix("</>"))
     }
 
+    @Test fun knowsTheLettersOfOtherLanguages() {
+        assertEquals("Información, ação, Über, Ærø, naïve", decodeEntities("Informaci&oacute;n, a&ccedil;&atilde;o, &Uuml;ber, &AElig;r&oslash;, na&iuml;ve"))
+        assertEquals("&bogus; a&b", decodeEntities("&bogus; a&b"))
+    }
+
     @Test fun anAddressWithoutQuotesMayEndWithASlash() {
         assertEquals("https://grafana.com/", lines("<a href=https://grafana.com/>Grafana</a> and").single().runs.first().look.link)
         // Browsers ignore the slash, and people write it.
