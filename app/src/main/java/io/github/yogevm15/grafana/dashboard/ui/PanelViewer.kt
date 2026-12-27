@@ -97,10 +97,10 @@ internal fun PanelViewer(panel: PlacedPanel, state: DashboardState, env: PanelEn
     )
     Surface(
         (if (morph == null) Modifier else with(morph) { Modifier.growing(
-            panel.id, MaterialTheme.shapes.extraLarge,
+            panel.id, MaterialTheme.shapes.extraLarge, isScreen = true,
         ) }).fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
-        Column((if (morph == null) Modifier else with(morph) { Modifier.content() }).windowInsetsPadding(WindowInsets.safeDrawing)) {
+        Column((if (morph == null) Modifier else with(morph) { Modifier.content(isScreen = true) }).windowInsetsPadding(WindowInsets.safeDrawing)) {
             Column(swipe) {
                 val controls: @Composable RowScope.() -> Unit = {
                     TimeControls(

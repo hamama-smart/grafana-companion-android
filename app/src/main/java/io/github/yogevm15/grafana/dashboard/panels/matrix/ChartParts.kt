@@ -73,6 +73,7 @@ import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.assistant.ui.chart.timeLabel
 import io.github.yogevm15.grafana.assistant.ui.chart.timeTicks
 import io.github.yogevm15.grafana.dashboard.chart.ChartTooltip
+import io.github.yogevm15.grafana.dashboard.chart.LocalAllowsPopups
 import io.github.yogevm15.grafana.dashboard.chart.ChartTouch
 import io.github.yogevm15.grafana.dashboard.chart.Mark
 import io.github.yogevm15.grafana.dashboard.chart.TooltipRow
@@ -178,6 +179,7 @@ internal fun Tip(
     title: String?, rows: List<TooltipRow>, at: Offset, onClose: () -> Unit, links: List<ResolvedLink> = emptyList(), onOpen: () -> Unit = {}, more: Int = 0,
     extra: (@Composable () -> Unit)? = null,
 ) {
+    if (!LocalAllowsPopups.current) return
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
     val appear = remember { Animatable(0f) }
