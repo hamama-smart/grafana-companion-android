@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Controls -->
+    <string name="dash_shell_earlier">Earlier</string>
+    <string name="dash_shell_later">Later</string>
+    <string name="dash_shell_zoom_out">Zoom out</string>
+    <string name="dash_shell_zoom_back">Zoom back</string>
+    <string name="dash_shell_open_rows">Open all rows</string>
+    <string name="dash_shell_close_rows">Close all rows</string>
+    <string name="dash_shell_annotations">Annotations</string>
+    <string name="dash_shell_annotations_text">Events that are marked on the charts</string>
+    <string name="dash_shell_about">About this dashboard</string>
+    <string name="dash_shell_reload">Reload dashboard</string>
+    <string name="dash_shell_open_web">Open Grafana\'s page</string>
+    <string name="dash_shell_open_in_grafana">Open in Grafana</string>
+
+    <!-- Variables -->
+    <string name="dash_shell_all">All</string>
+    <string name="dash_shell_none">None</string>
+    <string name="dash_shell_value">Value</string>
+    <string name="dash_shell_options_search">Search or type a value</string>
+    <string name="dash_shell_options_failed">Couldn\'t load the values</string>
+    <string name="dash_shell_options_empty">No values</string>
+    <string name="dash_shell_use_custom">Use “%1$s”</string>
+    <string name="dash_shell_select_none">Select none</string>
+    <string name="dash_shell_apply_count">Apply (%1$d)</string>
+    <string name="dash_shell_filter_add">Add filter</string>
+    <string name="dash_shell_filter_edit">Edit filter</string>
+    <string name="dash_shell_filter_delete">Remove</string>
+    <string name="dash_shell_filter_remove">Remove filter %1$s</string>
+    <string name="dash_shell_filter_key">Label</string>
+    <string name="dash_shell_filter_key_search">Search or type a label</string>
+    <string name="dash_shell_filter_one_of">One of</string>
+    <string name="dash_shell_filter_none_of">None of</string>
+
+    <!-- Rows and tabs -->
+    <string name="dash_shell_row_untitled">Row</string>
+    <string name="dash_shell_row_open">Open</string>
+    <string name="dash_shell_row_closed">Closed</string>
+    <string name="dash_shell_tab_untitled">Tab</string>
+    <plurals name="dash_shell_panels">
+        <item quantity="one">%1$d panel</item>
+        <item quantity="other">%1$d panels</item>
+    </plurals>
+
+    <!-- Links -->
+    <string name="dash_shell_link">Link</string>
+    <string name="dash_shell_links">Links</string>
+    <string name="dash_shell_opens_outside">Opens in another place</string>
+    <string name="dash_shell_dashboards_failed">Couldn\'t load the dashboards</string>
+
+    <!-- Panels -->
+    <string name="dash_shell_view">View full screen</string>
+    <string name="dash_shell_panel_menu">Options for %1$s</string>
+    <string name="dash_shell_panel_untitled">Panel</string>
+    <string name="dash_shell_about_panel">About this panel</string>
+    <string name="dash_shell_explore">Explore</string>
+    <string name="dash_shell_inspect">Inspect data</string>
+    <string name="dash_shell_details">Details</string>
+    <string name="dash_shell_no_data">No data</string>
+    <string name="dash_shell_time_shift">%1$s earlier</string>
+    <string name="dash_shell_alert_firing">Alert is firing</string>
+    <string name="dash_shell_alert_pending">Alert is pending</string>
+    <string name="dash_shell_alert_ok">Alert is OK</string>
+    <string name="dash_shell_not_updated">Couldn\'t update</string>
+    <string name="dash_shell_notices">Something to know about this data</string>
+    <string name="dash_shell_failed">Couldn\'t load the data</string>
+    <string name="dash_shell_timed_out">The data source took too long to answer</string>
+    <string name="dash_shell_unreachable">The data source can\'t be reached</string>
+    <string name="dash_shell_no_data_source">Data source %1$s is missing</string>
+    <string name="dash_shell_needs_browser">Data from %1$s only shows on Grafana\'s page</string>
+    <string name="dash_shell_not_allowed">You don\'t have access to this data</string>
+    <string name="dash_shell_type_missing">A “%1$s” panel only shows on Grafana\'s page</string>
+    <string name="dash_shell_library_missing">This library panel couldn\'t be loaded</string>
+    <string name="dash_shell_missing_transformations">Shown without some transformations</string>
+    <string name="dash_shell_missing_transformations_text">Not available in the app: %1$s</string>
+    <string name="dash_shell_previous">Previous panel</string>
+    <string name="dash_shell_next">Next panel</string>
+    <string name="dash_shell_position">%1$d / %2$d</string>
+
+    <!-- Inspect -->
+    <string name="dash_shell_data">Data</string>
+    <string name="dash_shell_statistics">Statistics</string>
+    <string name="dash_shell_query">Query</string>
+    <string name="dash_shell_query_named">Query %1$s</string>
+    <string name="dash_shell_no_queries">This panel has no queries</string>
+    <string name="dash_shell_size">Tables: %1$d · Rows: %2$d</string>
+    <string name="dash_shell_min">Min</string>
+    <string name="dash_shell_mean">Mean</string>
+    <string name="dash_shell_max">Max</string>
+    <string name="dash_shell_last">Last</string>
+    <string name="dash_shell_share_csv">Share as CSV</string>
+    <string name="dash_shell_save_csv">Save as CSV</string>
+
+    <!-- The whole dashboard -->
+    <string name="dash_shell_empty_title">No panels yet</string>
+    <string name="dash_shell_empty_text">Panels added to this dashboard in Grafana show up here.</string>
+    <string name="dash_shell_not_found_title">Dashboard not found</string>
+    <string name="dash_shell_not_found_text">It may have been moved or deleted.</string>
+    <string name="dash_shell_no_permission_title">No access</string>
+    <string name="dash_shell_no_permission_text">Ask a Grafana admin to let you see this dashboard.</string>
+    <string name="dash_shell_unreadable_title">The app can\'t show this dashboard</string>
+</resources>
