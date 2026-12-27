@@ -178,14 +178,16 @@ object AppTools {
             ?: return ToolResult("""{"kind":"none","note":"The user opened the assistant on its own; no dashboard is attached. Ask which one they mean, or find it with search_dashboards."}""")
         val (body, error) = dashboard(ctx.dashboardUid, env)
         if (error != null) return error
-        val out = JSONObject()
+        val dashboard = body?.obj("dashboard") ?: JSONObject()
+        val place = JSONObject()
             .put("kind", if (ctx.panelId == null) "dashboard" else "panel")
             .put("uid", ctx.dashboardUid)
             .put("path", ctx.path)
             .putOpt("panelId", ctx.panelId)
             .putOpt("folder", body?.obj("meta")?.str("folderTitle"))
-            .put("dashboard", body?.obj("dashboard"))
-        return ToolResult(truncate(out.toString()))
+            .putOpt("panel", ctx.panelId?.let { findPanel(dashboard, it) })
+        // The dashboard comes last: a long one is cut off, which must not take the panel in question.
+        return ToolResult(truncate("${place.toString().dropLast(1)},\"dashboard\":$dashboard}"))
     }
 
     private suspend fun openDashboard(args: JSONObject, env: ToolEnv): ToolResult {
@@ -257,6 +259,15 @@ object AppTools {
         }
         return ToolResult(JSONArray(list).toString())
     }
+}
+
+/** A panel of classic dashboard JSON, also in a row, by what an address calls it: "3", "panel-3" or "value$panel-3" for a copy. */
+fun findPanel(dashboard: JSONObject, panelId: String): JSONObject? {
+    val id = panelId.substringAfterLast('$').substringBefore("-clone-").removePrefix("panel-")
+    fun find(panels: List<JSONObject>): JSONObject? = panels.firstNotNullOfOrNull { p ->
+        p.takeIf { it.opt("id")?.toString() == id } ?: p.arr("panels")?.objects()?.let(::find)
+    }
+    return dashboard.arr("panels")?.objects()?.let(::find)
 }
 
 private const val QUERY_TIMEOUT_MS = 60_000L

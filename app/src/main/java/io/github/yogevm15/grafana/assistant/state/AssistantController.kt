@@ -85,6 +85,7 @@ import io.github.yogevm15.grafana.assistant.net.get
 import io.github.yogevm15.grafana.assistant.tools.AppTools
 import io.github.yogevm15.grafana.assistant.tools.CHART_TOOL
 import io.github.yogevm15.grafana.assistant.tools.ToolEnv
+import io.github.yogevm15.grafana.assistant.tools.findPanel
 import io.github.yogevm15.grafana.assistant.tools.runChart
 import io.github.yogevm15.grafana.data.GrafanaSession
 import io.github.yogevm15.grafana.data.UnauthorizedException
@@ -593,21 +594,19 @@ class AssistantController(
     fun dismissContext() = scope.launch { set { copy(context = null, panelTitle = null) } }
 
     private fun attach(context: AssistantPageContext) {
-        set { copy(context = context, panelTitle = null) }
-        val panel = context.panelId ?: return
+        // The name goes its own way, so that the same place is the same context, whoever says what it's called.
+        val place = context.copy(panelTitle = null)
+        set { copy(context = place, panelTitle = context.panelTitle) }
+        val panel = context.panelId?.takeIf { context.panelTitle == null } ?: return
         scope.launch {
             val title = runCatching { panelTitle(context.dashboardUid, panel) }.getOrNull() ?: return@launch
-            set { if (this.context == context) copy(panelTitle = title) else this }
+            set { if (this.context == place) copy(panelTitle = title) else this }
         }
     }
 
     private suspend fun panelTitle(uid: String, panelId: String): String? {
         val res = session.get("api/dashboards/uid/${URLEncoder.encode(uid, "UTF-8")}")
-        val id = panelId.removePrefix("panel-")
-        fun find(panels: List<JSONObject>): String? = panels.firstNotNullOfOrNull { p ->
-            p.str("title")?.takeIf { p.opt("id")?.toString() == id && it.isNotEmpty() } ?: p.arr("panels")?.objects()?.let(::find)
-        }
-        return parseObject(res.body)?.obj("dashboard")?.arr("panels")?.objects()?.let(::find)
+        return parseObject(res.body)?.obj("dashboard")?.let { findPanel(it, panelId) }?.str("title")?.ifEmpty { null }
     }
 
     /** Handles a request to open the assistant; each id once. */

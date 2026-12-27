@@ -19,6 +19,7 @@ import io.github.yogevm15.grafana.dashboard.net.GrafanaRest
 import io.github.yogevm15.grafana.dashboard.state.LiveDashboard
 import io.github.yogevm15.grafana.dashboard.ui.DashboardActions
 import io.github.yogevm15.grafana.dashboard.ui.DashboardScreen
+import io.github.yogevm15.grafana.dashboard.vars.with
 import io.github.yogevm15.grafana.data.DashboardSummary
 import io.github.yogevm15.grafana.data.GrafanaSession
 import io.github.yogevm15.grafana.ui.AppViewModel
@@ -60,7 +61,10 @@ fun DashboardPage(
             onAskAssistant = if (!offersAssistant) null else { panel ->
                 val path = controller.path(panel)
                 val open = panel ?: controller.state.value.openPanel?.let(controller::placedPanel)
-                vm.askAssistant(AssistantPageContext(controller.uid, latestTitle.orEmpty(), path, open?.panel?.key))
+                vm.askAssistant(AssistantPageContext(
+                    controller.uid, latestTitle.orEmpty(), path, open?.panel?.key,
+                    open?.let { controller.state.value.interpolator.with(it.scoped).replace(it.panel.title).trim().ifEmpty { null } },
+                ))
             },
             onShare = { links.share(latestTitle, linkTo(it)) },
             onCopyLink = { links.copy(latestTitle, linkTo(it)) },

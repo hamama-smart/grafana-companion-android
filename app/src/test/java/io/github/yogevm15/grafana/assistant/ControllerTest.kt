@@ -731,4 +731,34 @@ class ControllerTest {
         assertEquals("Hello", s.lastExchange!!.answer)
         assertTrue(until { tools is GrafanaTools.Failed }.tools is GrafanaTools.Failed)
     }
+
+    @Test
+    fun `a panel is asked about by the name the user sees`() = runBlocking {
+        ready()
+        grafana.dashboard = """{"dashboard":{"uid":"abc","title":"Server health","panels":[{"id":2,"title":"Memory of ${'$'}host"}]}}"""
+        val copy = AssistantPageContext("abc", "Server health", "/d/abc?viewPanel=api-1${'$'}panel-2", "panel-2", "Memory of api-1")
+        c.handle(AssistantLaunch(1, copy, "Why?", autoSend = true)).join()
+        until { live == null && current.exchanges.size == 1 && !current.exchanges[0].pending }
+        assertEquals("Memory of api-1", c.state.value.panelTitle)
+        val sent = grafana.completions.last().getJSONArray("messages").objects().last().getString("content")
+        assertTrue(sent, "\"Memory of api-1\"" in sent)
+        // A link of Grafana's own page to a copy, which has no name of its own.
+        grafana.dashboard = FakeGrafana.DASHBOARD
+        c.handle(AssistantLaunch(2, AssistantPageContext("abc", "Server health", "/d/abc", "api-1${'$'}panel-2"))).join()
+        assertEquals("Memory", until { panelTitle != null }.panelTitle)
+    }
+
+    @Test
+    fun `the panel asked about is read whole, however long the dashboard is`() = runBlocking {
+        ready()
+        val panels = (1..60).joinToString(",") { """{"id":$it,"title":"Panel $it","description":"${"x".repeat(1000)}","targets":[{"expr":"metric_$it"}]}""" }
+        grafana.dashboard = """{"meta":{"folderTitle":"Servers"},"dashboard":{"uid":"abc","title":"Server health","panels":[$panels]}}"""
+        grafana.replies += Reply.calls("get_current" to "{}")
+        grafana.replies += Reply.text("There")
+        c.handle(AssistantLaunch(1, AssistantPageContext("abc", "Server health", "/d/abc", "panel-55"), "Why?", autoSend = true)).join()
+        val s = until { live == null && current.exchanges.size == 1 && !current.exchanges[0].pending }
+        val result = s.lastExchange!!.steps.filterIsInstance<Step.Tool>().single().result!!
+        assertTrue(result.take(3000), "metric_55" in result)
+        assertTrue(result.length.toString(), result.length < 21_000)
+    }
 }
