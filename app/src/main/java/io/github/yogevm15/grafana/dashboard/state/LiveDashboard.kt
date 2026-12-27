@@ -157,8 +157,8 @@ class LiveDashboard(
     /** The variables the user has changed. */
     private val picked = mutableSetOf<String>()
 
-    /** The time range the variables were loaded for. */
-    private var timedFor: TimeRange? = null
+    /** The time the variables were loaded for. A range such as the last hour is another one after each refresh. */
+    private var timedFor: TimeWindow? = null
 
     private class Step(val range: TimeRange?, val moment: Moment)
 
@@ -283,7 +283,7 @@ class LiveDashboard(
         work.forEach { it.job?.cancel() }
         work.clear()
         val all = list.map { it.name }.toSet()
-        timedFor = range
+        timedFor = window()
         if (all.isNotEmpty()) startWork(VariableWork(ALL, all) { it.load(range, moment.now, zone, onlyTimeDependent = false) }, isLater = !isFresh) else publish()
         watchingVariables?.cancel()
         watchingVariables = scope.launch { values.state.collect { publish() } }
@@ -507,8 +507,9 @@ class LiveDashboard(
         moment = target
         if (loadingPanels.isEmpty()) finishedAt.value = clock()
         val timed = references?.timed.orEmpty()
-        val isOther = range != timedFor
-        timedFor = range
+        val window = window()
+        val isOther = window != timedFor
+        timedFor = window
         if (isOther && timed.isNotEmpty() && work.none { it.key == ALL }) {
             startWork(VariableWork(TIMED, timed) { it.load(range, moment.now, zone, onlyTimeDependent = true) })
         } else {

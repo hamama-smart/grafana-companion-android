@@ -330,7 +330,7 @@ class LiveDashboardTest {
     }
 
     @Test
-    fun `variables that depend on the time load for another range`() = runTest {
+    fun `variables that depend on the time load whenever it moves on`() = runTest {
         val source = FakeDashboards {
             dashboard(queryPanel(1, "\$host"), queryPanel(2), variables = listOf(queryVariable("host", "a", refresh = Variable.Refresh.ON_TIME_CHANGE)))
         }
@@ -339,15 +339,18 @@ class LiveDashboardTest {
         pass(500)
         source.take()
         live.refresh()
-        pass(300)
-        assertEquals(listOf("all"), source.variableLoads)
+        pass(500)
+        assertEquals("the last hours are others now", listOf("all", "timed"), source.variableLoads)
         source.take()
-        live.setRange(TimeRange.last(1, 'h'))
+        live.setRange(TimeRange("$NOW", "${NOW + HOUR}"))
         pass(50)
-        assertEquals(listOf(2), source.take())
+        assertEquals("only the panel without the variable goes ahead", listOf(2), source.take())
         pass(300)
         assertEquals(listOf(1), source.take())
-        assertEquals(listOf("all", "timed"), source.variableLoads)
+        assertEquals(listOf("all", "timed", "timed"), source.variableLoads)
+        live.refresh()
+        pass(500)
+        assertEquals("a fixed range stays the same", 3, source.variableLoads.size)
     }
 
     @Test
