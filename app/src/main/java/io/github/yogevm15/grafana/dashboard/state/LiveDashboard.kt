@@ -217,10 +217,10 @@ class LiveDashboard(
     }
 
     /** True while [isUsed] and the app is in front. A short absence doesn't count, such as a turn of the phone. */
-    private fun whileUsed(isUsed: Flow<Boolean>): Flow<Boolean> = combine(isUsed, isInFront) { a, b -> a && b }
+    private fun whileUsed(isUsed: Flow<Boolean>, grace: () -> Long = { GRACE_MS }): Flow<Boolean> = combine(isUsed, isInFront) { a, b -> a && b }
         .distinctUntilChanged()
         .transformLatest {
-            if (!it) delay(GRACE_MS)
+            if (!it) delay(grace())
             emit(it)
         }
         .distinctUntilChanged()
@@ -635,7 +635,7 @@ class LiveDashboard(
         private val kept = ArrayDeque<Loaded>()
 
         private val job = scope.launch {
-            combine(whileUsed(state.subscriptionCount.map { it > 0 }), env, width, attempt) { isUsed, env, _, _ -> if (isUsed) ask(env) else null }
+            combine(whileUsed(state.subscriptionCount.map { it > 0 }) { if (state.value.isLoading) PASSING_MS else GRACE_MS }, env, width, attempt) { isUsed, env, _, _ -> if (isUsed) ask(env) else null }
                 .distinctUntilChanged { a, b -> a?.request == b?.request && a?.isWaiting == b?.isWaiting }
                 .collectLatest(::answer)
         }
@@ -692,6 +692,11 @@ class LiveDashboard(
         }
 
         private suspend fun load(ask: Ask): Loaded? {
+            // One that has just left the screen may not come back.
+            if (state.subscriptionCount.value == 0) {
+                setLoading(false)
+                state.subscriptionCount.first { it > 0 }
+            }
             setLoading(true)
             // The screen says how wide a panel is right after it was first drawn.
             if (width.value == null && ask.request.width == USUAL_WIDTH) delay(WIDTH_WAIT_MS)
@@ -906,6 +911,9 @@ class LiveDashboard(
 
         /** How long a panel off the screen, or the app in the background, still counts as in use. */
         const val GRACE_MS = 5_000L
+
+        /** The same for a panel that is still loading. Those that only fly by would keep the ones on the screen waiting. */
+        const val PASSING_MS = 1_500L
         const val WIDTH_WAIT_MS = 100L
         const val USUAL_WIDTH = 800
         const val KEPT_MS = 5 * 60_000L
