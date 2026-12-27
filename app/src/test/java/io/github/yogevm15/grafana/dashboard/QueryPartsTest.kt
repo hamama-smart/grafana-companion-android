@@ -13,6 +13,7 @@ import io.github.yogevm15.grafana.dashboard.query.panelWindow
 import io.github.yogevm15.grafana.dashboard.query.timeRegions
 import io.github.yogevm15.grafana.dashboard.vars.Interpolator
 import io.github.yogevm15.grafana.util.TimeRange
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
 import org.json.JSONObject
@@ -44,7 +45,7 @@ class QueryPartsTest {
     @Test
     fun `weeks start on Sunday, unless the dashboard says so`() {
         fun start(from: String, first: String? = null, own: String? = null) =
-            Instant.ofEpochMilli(panelWindow(QueryOptions(timeFrom = own), TimeRange(from, "now"), now, zone, Interpolator.None, weekStart(first)).from).toString()
+            Instant.ofEpochMilli(panelWindow(QueryOptions(timeFrom = own), TimeRange(from, "now"), now, zone, Interpolator.None, weekStart(first) ?: DayOfWeek.SUNDAY).from).toString()
         assertEquals("2024-05-11T22:00:00Z", start("now/w"))
         assertEquals("2024-05-04T22:00:00Z", start("now-1w/w"))
         assertEquals("2024-05-12T22:00:00Z", start("now/w", "monday"))

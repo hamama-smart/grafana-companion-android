@@ -31,11 +31,12 @@ import org.json.JSONObject
 
 // What dashboards of both formats are made of. Panels and annotations are read in their classic form.
 
-/** What a week starts with in ranges such as "now/w". Grafana takes Sunday when the dashboard doesn't say. */
-internal fun weekStart(name: String?): DayOfWeek = when (name) {
+/** What a week starts with in ranges such as "now/w"; null when [name] leaves it open. */
+internal fun weekStart(name: String?): DayOfWeek? = when (name) {
     "monday" -> DayOfWeek.MONDAY
     "saturday" -> DayOfWeek.SATURDAY
-    else -> DayOfWeek.SUNDAY
+    "sunday" -> DayOfWeek.SUNDAY
+    else -> null
 }
 
 /** The object at [key], made when there's none. */

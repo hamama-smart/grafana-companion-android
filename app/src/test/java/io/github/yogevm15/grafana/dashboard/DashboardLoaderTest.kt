@@ -15,6 +15,7 @@ import io.github.yogevm15.grafana.dashboard.vars.Interpolator
 import io.github.yogevm15.grafana.dashboard.vars.ScopedVar
 import io.github.yogevm15.grafana.data.UnauthorizedException
 import io.github.yogevm15.grafana.util.TimeRange
+import java.time.DayOfWeek
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.runBlocking
@@ -84,6 +85,23 @@ class DashboardLoaderTest {
         // The dashboard shows without an answer, too.
         answers["api/user/preferences"] = 401 to "{}"
         assertNull(zone())
+    }
+
+    @Test
+    fun `the first day of the week of the user or the organization`() = runBlocking {
+        answers[classic] = old
+        suspend fun first() = GrafanaDashboards(rest).load("u").weekStart
+        assertEquals(DayOfWeek.SUNDAY, first())
+        answers["bootdata"] = 200 to """{"user": {"timezone": "Asia/Tokyo", "weekStart": "monday"}}"""
+        assertEquals(DayOfWeek.MONDAY, first())
+        answers["api/user/preferences"] = 200 to """{"timezone": "utc", "weekStart": "saturday"}"""
+        assertEquals(DayOfWeek.SATURDAY, first())
+        // One thing may be the user's own choice, and the other one the organization's.
+        answers["api/user/preferences"] = 200 to """{"timezone": "utc", "weekStart": ""}"""
+        assertEquals(DayOfWeek.MONDAY, first())
+        assertEquals("utc", GrafanaDashboards(rest).let { it.load("u"); it.timezone })
+        answers[classic] = 200 to """{"meta": {}, "dashboard": {"uid": "u", "title": "T", "weekStart": "sunday", "panels": []}}"""
+        assertEquals(DayOfWeek.SUNDAY, first())
     }
 
     @Test
