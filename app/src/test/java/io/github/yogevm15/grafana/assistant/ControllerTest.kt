@@ -492,7 +492,8 @@ class ControllerTest {
         grafana.storage["preferences"] = """{"model":"example/gone"}"""
         c = controller()
         val event = async(start = CoroutineStart.UNDISPATCHED) { c.events.first { it is AssistantEvent.ModelReplaced } }
-        until { health == Health.Ready && model != null }
+        // The old one may show until the list is there.
+        until { health == Health.Ready && model == "example/large" }
         assertEquals("example/large", c.state.value.model)
         assertEquals(AssistantEvent.ModelReplaced("Example Large"), withTimeout(5000) { event.await() })
     }
