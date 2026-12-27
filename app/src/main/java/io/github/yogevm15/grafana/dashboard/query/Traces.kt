@@ -7,7 +7,6 @@ import io.github.yogevm15.grafana.dashboard.frame.Field
 import io.github.yogevm15.grafana.dashboard.frame.FieldType
 import io.github.yogevm15.grafana.dashboard.frame.Frame
 import io.github.yogevm15.grafana.dashboard.frame.FrameMeta
-import io.github.yogevm15.grafana.dashboard.frame.parseAnswers
 import io.github.yogevm15.grafana.dashboard.model.asDouble
 import io.github.yogevm15.grafana.dashboard.model.text
 import io.github.yogevm15.grafana.dashboard.net.GrafanaRest
@@ -53,12 +52,11 @@ internal suspend fun traceById(
     }
     val query = JSONObject().put("refId", refId).put("query", id).put("datasource", JSONObject().put("type", type).put("uid", uid))
     if (type == "tempo") query.put("queryType", "traceId")
-    val answer = rest.postText(
-        "api/ds/query?ds_type=${percentEncode(type)}", JSONObject().put("queries", JSONArray().put(query)).put("from", "0").put("to", "0"),
+    val (status, answers) = rest.query(
+        type, JSONObject().put("queries", JSONArray().put(query)).put("from", "0").put("to", "0"),
     )
-    val result = runCatching { parseAnswers(answer.body) }.getOrNull()
-    val own = result?.byRefId?.get(refId)
-    if (own?.error != null || !answer.ok) throw RefusedException(answer.code, own?.error ?: result?.message ?: "HTTP ${answer.code}")
+    val own = answers?.byRefId?.get(refId)
+    if (own?.error != null || status !in 200..299) throw RefusedException(status, own?.error ?: answers?.message ?: "HTTP $status")
     return own?.frames.orEmpty().map { it.copy(refId = refId) }
 }
 

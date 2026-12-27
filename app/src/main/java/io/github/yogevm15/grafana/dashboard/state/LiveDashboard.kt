@@ -33,6 +33,7 @@ import io.github.yogevm15.grafana.dashboard.vars.with
 import io.github.yogevm15.grafana.data.ConnectProblem
 import io.github.yogevm15.grafana.data.GrafanaApiException
 import io.github.yogevm15.grafana.data.ServerProbe
+import io.github.yogevm15.grafana.data.TOO_MUCH_DATA
 import io.github.yogevm15.grafana.data.UnauthorizedException
 import io.github.yogevm15.grafana.util.TimeRange
 import java.io.IOException
@@ -753,6 +754,9 @@ class LiveDashboard(
                 currentCoroutineContext().ensureActive()
                 val problem = if (e is IOException) QueryProblem.Offline else QueryProblem.Failed(e.message ?: e.javaClass.simpleName)
                 Loaded(ask.request, emptyList(), emptyList(), env.window, problem, clock())
+            } catch (_: OutOfMemoryError) {
+                // Transformations can make much more of the data than there was.
+                Loaded(ask.request, emptyList(), emptyList(), env.window, QueryProblem.Failed(TOO_MUCH_DATA), clock())
             }
         }
 

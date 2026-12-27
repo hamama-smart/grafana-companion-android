@@ -266,6 +266,13 @@ private class CancellableBody(original: ResponseBody, private val job: Job, canc
 internal suspend fun <T> Response.useOnIo(block: (Response) -> T): T =
     withContext(NonCancellable + Dispatchers.IO) { use(block) }
 
+/** The whole answer as text, which takes up about twice as much while it's read. */
+@Throws(IOException::class, TooMuchDataException::class)
+internal fun ResponseBody.text(): String {
+    if (source().request(MOST_MEMORY / 2 + 1)) throw TooMuchDataException()
+    return string()
+}
+
 /** The signed-in session handed to features. */
 class CookieGrafanaSession(
     override val baseUrl: HttpUrl,

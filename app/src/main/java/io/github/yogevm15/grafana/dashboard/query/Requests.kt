@@ -2,9 +2,7 @@ package io.github.yogevm15.grafana.dashboard.query
 
 import io.github.yogevm15.grafana.assistant.net.HttpStatusException
 import io.github.yogevm15.grafana.dashboard.frame.QueryAnswers
-import io.github.yogevm15.grafana.dashboard.frame.parseAnswers
 import io.github.yogevm15.grafana.dashboard.net.GrafanaRest
-import io.github.yogevm15.grafana.dashboard.vars.percentEncode
 import io.github.yogevm15.grafana.data.GrafanaApiException
 import io.github.yogevm15.grafana.data.UnauthorizedException
 import java.io.IOException
@@ -58,11 +56,10 @@ internal class Requests(private val rest: GrafanaRest) {
     }
 
     private suspend fun send(source: String, body: JSONObject, headers: Map<String, String>): QueryAnswers {
-        val answer = rest.postText("api/ds/query?ds_type=${percentEncode(source)}", body, headers)
-        val parsed = runCatching { parseAnswers(answer.body) }.getOrNull()
-        if (parsed != null && parsed.byRefId.isNotEmpty()) return parsed
-        if (!answer.ok) throw RefusedException(answer.code, parsed?.message)
-        return parsed ?: throw GrafanaApiException("Unexpected answer from Grafana")
+        val (status, answers) = rest.query(source, body, headers)
+        if (answers != null && answers.byRefId.isNotEmpty()) return answers
+        if (status !in 200..299) throw RefusedException(status, answers?.message)
+        return answers ?: throw GrafanaApiException("Unexpected answer from Grafana")
     }
 
     private companion object {

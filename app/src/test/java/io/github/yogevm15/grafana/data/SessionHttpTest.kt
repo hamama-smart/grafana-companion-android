@@ -39,6 +39,9 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
+import okio.Buffer
+import okio.GzipSink
+import okio.buffer
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -116,6 +119,16 @@ class SessionHttpTest {
         assertEquals("ok", withTimeout(5.seconds) { session.open(session.request("api/user").build()).use { it.body.string() } })
         assertTrue("${slow.get()}", slow.get() <= 6)
         stuck.forEach { it.cancelAndJoin() }
+    }
+
+    @Test
+    fun `an answer that never ends is given up on`() = runBlocking {
+        // Compressed, a lot of nothing is only a little.
+        val megabytes = (MOST_MEMORY / 2 shr 20).toInt() + 2
+        val blank = Buffer().also { zipped -> GzipSink(zipped).buffer().use { out -> repeat(megabytes) { out.write(ByteArray(1 shl 20) { ' '.code.toByte() }) } } }
+        answer { MockResponse().addHeader("Content-Encoding", "gzip").setBody(blank.clone()) }
+        val failure = runCatching { GrafanaRest(session).text("api/search") }.exceptionOrNull()
+        assertTrue("$failure", failure is TooMuchDataException)
     }
 
     @Test
