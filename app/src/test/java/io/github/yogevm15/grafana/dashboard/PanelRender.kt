@@ -70,7 +70,7 @@ fun props(
     panel: Panel, frames: List<Frame>, isDark: Boolean = false, isExpanded: Boolean = false, window: TimeWindow = TimeWindow(NOW - 6 * HOUR, NOW),
     annotations: List<Annotation> = emptyList(), cursor: ChartCursor = ChartCursor(), host: PanelHost = PanelHost.None,
 ) = PanelProps(
-    panel.key, panel, processFields(frames, panel.fieldConfig, FieldEnv(isDark, UTC, from = window.from, to = window.to)), window, UTC, isDark,
+    panel.key, panel, processFields(frames, panel.fieldConfig, FieldEnv(isDark, UTC, from = window.from, to = window.to, panelType = panel.type)), window, UTC, isDark,
     annotations = annotations, isExpanded = isExpanded, cursor = cursor, host = host,
 )
 
