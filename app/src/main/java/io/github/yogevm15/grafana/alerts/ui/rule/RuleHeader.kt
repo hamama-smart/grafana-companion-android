@@ -28,7 +28,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,6 +61,7 @@ import io.github.yogevm15.grafana.assistant.ui.markdown.Markdown
 import io.github.yogevm15.grafana.dashboard.ui.LocalPulse
 import io.github.yogevm15.grafana.dashboard.ui.PanelSkeleton
 import io.github.yogevm15.grafana.dashboard.ui.isolated
+import kotlinx.coroutines.delay
 
 /** What someone who was just woken up needs to know: is it on, since when, what is it, how bad. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -70,13 +75,14 @@ internal fun Hero(env: RuleEnv) {
     val container by animateColorAsState(if (isQuiet) colors.surfaceContainer else look.container, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "state")
     val content = if (isQuiet) colors.onSurface else look.content
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, color = container, contentColor = content) {
+        Announcement(stringResource(if (isQuiet) R.string.alert_rule_silenced else look.label))
         Column(Modifier.semantics(mergeDescendants = true) {}.padding(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Box(
                     Modifier.size(56.dp).clip(MaterialShapes.Cookie9Sided.toShape()).background(if (isQuiet) look.container else look.content), contentAlignment = Alignment.Center,
                 ) { Icon(look.icon, null, Modifier.size(30.dp), tint = if (isQuiet) look.content else look.container) }
                 Text(
-                    stateSentence(rule.state, rule.since, rule.pendingMs, env.now), Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                    stateSentence(rule.state, rule.since, rule.pendingMs, env.now), Modifier.weight(1f),
                     style = MaterialTheme.typography.headlineMediumEmphasized,
                 )
             }
@@ -99,6 +105,25 @@ internal fun Hero(env: RuleEnv) {
             Facts(env, isQuiet)
         }
     }
+}
+
+/** Tells TalkBack users when the state changes. The header itself would be read from start to end with every minute that it counts. */
+@Composable
+private fun Announcement(state: String) {
+    var told by remember { mutableStateOf(state) }
+    var text by remember { mutableStateOf("") }
+    LaunchedEffect(state) {
+        if (state == told) return@LaunchedEffect
+        told = state
+        text = state
+        // Gone again before someone comes across it.
+        delay(5_000)
+        text = ""
+    }
+    if (text.isNotEmpty()) Box(Modifier.size(1.dp).semantics {
+        liveRegion = LiveRegionMode.Polite
+        contentDescription = text
+    })
 }
 
 /** How bad, how many, and the one it is when it's only one. */

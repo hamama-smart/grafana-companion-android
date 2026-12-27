@@ -2,6 +2,9 @@ package io.github.yogevm15.grafana.alerts
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -17,6 +20,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import io.github.yogevm15.grafana.LeaveNothingBehind
 import io.github.yogevm15.grafana.alerts.ui.LocalAlertClock
 import io.github.yogevm15.grafana.dashboard.Look
 import io.github.yogevm15.grafana.dashboard.NOW
@@ -24,6 +29,7 @@ import io.github.yogevm15.grafana.dashboard.Themed
 import io.github.yogevm15.grafana.dashboard.ui.LocalFieldWork
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.update
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -35,7 +41,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-xhdpi")
 class RuleActionsTest {
-    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule(order = 0) val leaveNothingBehind = LeaveNothingBehind()
+    @get:Rule(order = 1) val rule = createAndroidComposeRule<ComponentActivity>()
     private val went = ArrayList<String>()
     private val actions = AlertActions(
         onOpenDashboard = { uid, panel -> went += "$uid/$panel" }, onOpenUrl = { went += it }, onOpenWebPage = { went += "edit ${it?.uid}" }, onAskAssistant = { went += "ask ${it.name}" },
@@ -76,6 +83,18 @@ class RuleActionsTest {
         rule.waitForIdle()
         assertEquals("closed", went.first())
         assertEquals(1, went.count { it.startsWith("Silenced until") })
+    }
+
+    @Test fun `a new state is said aloud, but not every minute of the old one`() {
+        val alerts = FakeRuleAlerts()
+        page(alerts)
+        rule.onNodeWithText("Firing for", substring = true).assertExists()
+        val aloud = SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)
+        rule.onAllNodes(aloud).assertCountEquals(0)
+        val fine = Samples.latency.copy(state = RuleState.NORMAL, since = null)
+        alerts.state.update { it.copy(rules = listOf(fine)) }
+        alerts.own.update { it.copy(rule = fine) }
+        rule.onNode(aloud).assertContentDescriptionEquals("Normal")
     }
 
     @Test fun `a refusal stays in the sheet and can be tried again`() {
