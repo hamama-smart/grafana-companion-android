@@ -83,12 +83,13 @@ private fun rememberAlertActions(vm: AppViewModel, urls: GrafanaUrls, session: G
 /** Alert rules aren't pages of the back stack that links could be relative to. */
 private const val NO_PAGE = -1L
 
+internal fun NavEntry<Destination>.isRuleList() = contentKey.toString().startsWith(Destination.AlertRules.KEY)
+
 /** On a wide screen the list of alert rules stays next to the rule that is open. */
 class AlertPanes : SceneStrategy<Destination> {
     override fun SceneStrategyScope<Destination>.calculateScene(entries: List<NavEntry<Destination>>): Scene<Destination>? {
-        fun NavEntry<Destination>.isList() = contentKey.toString().startsWith(Destination.AlertRules.KEY)
         val last = entries.last()
-        val list = if (last.isList()) last else entries.getOrNull(entries.size - 2)?.takeIf { it.isList() } ?: return null
+        val list = if (last.isRuleList()) last else entries.getOrNull(entries.size - 2)?.takeIf { it.isRuleList() } ?: return null
         val rule = last.takeIf { it !== list }?.also { if (!it.contentKey.toString().startsWith(Destination.AlertRule.KEY)) return null }
         return Panes(list, rule, entries.dropLast(1))
     }
