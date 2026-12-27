@@ -81,6 +81,9 @@ import io.github.yogevm15.grafana.ui.components.problemText
 import io.github.yogevm15.grafana.ui.nav.Destination
 import io.github.yogevm15.grafana.ui.nav.Motion
 import io.github.yogevm15.grafana.ui.nav.Tab
+import io.github.yogevm15.grafana.ui.screens.AlertPanes
+import io.github.yogevm15.grafana.ui.screens.AlertRulePage
+import io.github.yogevm15.grafana.ui.screens.AlertRulesPage
 import io.github.yogevm15.grafana.ui.screens.BrowseActions
 import io.github.yogevm15.grafana.ui.screens.BrowseScreen
 import io.github.yogevm15.grafana.ui.screens.ConnectScreen
@@ -255,12 +258,17 @@ private fun Screens(
     // A tab keeps its place in the list and its half-typed text while other tabs are open.
     val tabStates = rememberSaveableStateHolder()
     val context = LocalContext.current
+    // Side by side, unless a phone held sideways leaves little height for it.
+    val window = LocalWindowInfo.current.containerDpSize
+    val hasPanes = window.width >= 840.dp && window.height >= 480.dp
+    val panes = remember(hasPanes) { if (hasPanes) listOf(AlertPanes()) else emptyList() }
     fun Scene<Destination>.isTab() = entries.lastOrNull()?.contentKey.toString().startsWith("tab-")
 
     NavDisplay(
         backStack = stack.entries,
         onBack = vm::back,
         entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator()),
+        sceneStrategies = panes,
         transitionSpec = { if (targetState.isTab() && initialState.isTab()) Motion.fadeThrough() else Motion.forward(direction) },
         popTransitionSpec = { if (targetState.isTab() && initialState.isTab()) Motion.fadeThrough() else Motion.backward(direction) },
         predictivePopTransitionSpec = { Motion.predictiveBack() },
@@ -309,6 +317,12 @@ private fun Screens(
                             orgId = state.user?.orgId, dark = dark, offersAssistant = state.offersAssistant, actions = actions,
                         )
                     }
+                    is Destination.AlertRules -> state.session?.let { session ->
+                        AlertRulesPage(vm, destination.search, urls, session, state.offersAssistant, hasPanes, (stack.current as? Destination.AlertRule)?.id)
+                    }
+                    is Destination.AlertRule -> state.session?.let { session ->
+                        AlertRulePage(vm, destination.id, urls, session, dark, state.offersAssistant)
+                    }
                     Destination.WebAssistant -> WebAssistantScreen(
                         urls = urls, orgId = state.user?.orgId, dark = dark, title = stringResource(R.string.web_assistant_title),
                         onClose = vm::back, onSessionExpired = vm::onSessionExpired,
@@ -336,6 +350,7 @@ private fun TabContent(
                     onRefresh = { vm.refresh() },
                     onOpenDashboard = vm::openDashboard,
                     onOpenPage = { vm.openPage(it) },
+                    onOpenAlerts = vm::openAlertRules,
                     onToggleStar = vm::toggleStar,
                     onAsk = { vm.askAssistant(prompt = it, autoSend = true, newConversation = true) },
                     onBrowse = { vm.selectTab(Tab.BROWSE) },

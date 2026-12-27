@@ -11,9 +11,12 @@ import io.github.yogevm15.grafana.data.DashboardSummary
 object Shortcuts {
     const val ACTION_ASSISTANT = "io.github.yogevm15.grafana.action.ASSISTANT"
     const val ACTION_DASHBOARD = "io.github.yogevm15.grafana.action.DASHBOARD"
+    const val ACTION_ALERTS = "io.github.yogevm15.grafana.action.ALERTS"
     const val EXTRA_UID = "uid"
     const val EXTRA_TITLE = "title"
     private const val MAX_DASHBOARDS = 3
+    /** Launchers show no more than this. */
+    private const val MAX_SHOWN = 4
 
     fun update(context: Context, starred: List<DashboardSummary>, offersAssistant: Boolean) {
         val assistant = ShortcutInfoCompat.Builder(context, "assistant")
@@ -22,9 +25,17 @@ object Shortcuts {
             .setIcon(IconCompat.createWithResource(context, R.mipmap.ic_shortcut_assistant))
             .setIntent(Intent(ACTION_ASSISTANT).setClass(context, MainActivity::class.java))
             .build()
+        val alerts = ShortcutInfoCompat.Builder(context, "alerts")
+            .setShortLabel(context.getString(R.string.alerts_list_shortcut))
+            .setLongLabel(context.getString(R.string.alerts_list_title))
+            .setIcon(IconCompat.createWithResource(context, R.mipmap.ic_shortcut_alerts))
+            .setIntent(Intent(ACTION_ALERTS).setClass(context, MainActivity::class.java))
+            .build()
         val dashboards = starred.take(MAX_DASHBOARDS).map { dashboard(context, it.uid, it.title) }
+        val shown = listOfNotNull(assistant.takeIf { offersAssistant }) + dashboards
         try {
-            ShortcutManagerCompat.setDynamicShortcuts(context, listOfNotNull(assistant.takeIf { offersAssistant }) + dashboards)
+            // The user's own dashboards go first where there isn't room for all.
+            ShortcutManagerCompat.setDynamicShortcuts(context, if (shown.size < MAX_SHOWN) shown + alerts else shown)
         } catch (_: IllegalStateException) {
             // Android limits how often this may change. The next update catches up.
         }

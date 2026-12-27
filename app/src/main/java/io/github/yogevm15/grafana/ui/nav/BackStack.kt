@@ -1,5 +1,7 @@
 package io.github.yogevm15.grafana.ui.nav
 
+import io.github.yogevm15.grafana.alerts.RuleId
+import io.github.yogevm15.grafana.alerts.ui.list.key
 import io.github.yogevm15.grafana.util.GrafanaUrls
 import org.json.JSONArray
 import org.json.JSONObject
@@ -22,6 +24,19 @@ sealed interface Destination {
     /** Grafana's own assistant page, in which it can build and edit dashboards. */
     data object WebAssistant : Destination {
         override val key get() = "web-assistant"
+    }
+
+    /** All alert rules, or those that match [search], in Grafana's words such as `state:firing`. */
+    data class AlertRules(val search: String = "") : Destination {
+        override val key get() = "$KEY$search"
+
+        companion object { const val KEY = "alert-rules-" }
+    }
+
+    data class AlertRule(val id: RuleId) : Destination {
+        override val key get() = "$KEY${id.key()}"
+
+        companion object { const val KEY = "alert-rule-" }
     }
 }
 
@@ -54,6 +69,14 @@ data class BackStack(
     fun openAssistant() = push(Destination.TopLevel(Tab.ASSISTANT))
 
     fun openWebAssistant() = push(Destination.WebAssistant)
+
+    fun openAlertRules(search: String = "") = push(Destination.AlertRules(search))
+
+    /** [replacesOpenRule] when the list stays next to it: the next rule then takes the place of the one before. */
+    fun openAlertRule(id: RuleId, replacesOpenRule: Boolean = false): BackStack {
+        val rule = Destination.AlertRule(id)
+        return if (replacesOpenRule && current is Destination.AlertRule && current != rule) back().push(rule) else push(rule)
+    }
 
     fun isWeb(page: Destination.Page): Boolean = (pages[page.id] ?: PageState(page.path)).isWeb
 
@@ -99,6 +122,10 @@ data class BackStack(
                         JSONObject().put("page", entry.id).put("path", state.path).put("title", state.title).put("isWeb", state.isWeb)
                     }
                     Destination.WebAssistant -> JSONObject().put("web", true)
+                    is Destination.AlertRules -> JSONObject().put("alerts", entry.search)
+                    is Destination.AlertRule -> entry.id.run {
+                        JSONObject().put("rule", name).put("source", source).put("uid", uid).put("namespace", namespace).put("group", group).put("variant", variant)
+                    }
                 }
             }),
         )
@@ -120,6 +147,15 @@ data class BackStack(
                         val isWeb = item.optBoolean("isWeb", !GrafanaUrls.isNativeDashboard(it.path))
                         pages[it.id] = PageState(it.path, item.optString("title").ifBlank { null }, isWeb)
                     }
+                    item.has("alerts") -> Destination.AlertRules(item.getString("alerts"))
+                    item.has("rule") -> Destination.AlertRule(
+                        item.run {
+                            RuleId(
+                                getString("source"), optString("uid").ifEmpty { null }, optString("namespace"), optString("group"), getString("rule"),
+                                optString("variant"),
+                            )
+                        },
+                    )
                     else -> Destination.WebAssistant
                 }
             }

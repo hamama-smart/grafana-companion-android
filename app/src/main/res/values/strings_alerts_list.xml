@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="alerts_list_title">Alert rules</string>
+    <string name="alerts_list_see_all">See all rules</string>
+    <string name="alerts_list_search">Search alert rules</string>
+    <string name="alerts_list_filter">Filter</string>
+    <string name="alerts_list_sort">Sort</string>
+    <string name="alerts_list_sort_worst">Worst first</string>
+    <string name="alerts_list_sort_name">Name, A to Z</string>
+    <string name="alerts_list_sort_changed">Last change</string>
+    <string name="alerts_list_expand_all">Expand all</string>
+    <string name="alerts_list_collapse_all">Collapse all</string>
+    <string name="alerts_list_expanded">Expanded</string>
+    <string name="alerts_list_collapsed">Collapsed</string>
+    <plurals name="alerts_list_rules">
+        <item quantity="one">%1$d rule</item>
+        <item quantity="other">%1$d rules</item>
+    </plurals>
+
+    <!-- States -->
+    <string name="alerts_list_state_silenced">Silenced</string>
+    <string name="alerts_list_recording">Recording rule</string>
+    <string name="alerts_list_some_firing">%1$d of %2$d firing</string>
+    <string name="alerts_list_more_tags">+%1$d</string>
+
+    <!-- Sections and messages -->
+    <string name="alerts_list_problems">Needs attention</string>
+    <string name="alerts_list_no_folder">No folder</string>
+    <string name="alerts_list_quiet_title">All quiet</string>
+    <plurals name="alerts_list_quiet_text">
+        <item quantity="one">%1$d rule is on watch, and it\'s fine.</item>
+        <item quantity="other">%1$d rules are on watch, and nothing is firing.</item>
+    </plurals>
+    <plurals name="alerts_list_quiet_silenced">
+        <item quantity="one">%1$d is silenced.</item>
+        <item quantity="other">%1$d are silenced.</item>
+    </plurals>
+    <string name="alerts_list_none_title">No alert rules yet</string>
+    <string name="alerts_list_none_text">Rules made in Grafana show up here.</string>
+    <string name="alerts_list_not_allowed_title">You can\'t see alert rules</string>
+    <string name="alerts_list_not_allowed_text">Ask a Grafana admin for access to them.</string>
+    <string name="alerts_list_offline_text">Check your connection. Does it need a VPN?</string>
+    <string name="alerts_list_failed_title">Couldn\'t load the alert rules</string>
+    <string name="alerts_list_stale_text">This is how it was at %1$s.</string>
+    <string name="alerts_list_broken_one">The rules of %1$s are missing</string>
+    <plurals name="alerts_list_broken_many">
+        <item quantity="one">The rules of %1$d data source are missing</item>
+        <item quantity="other">The rules of %1$d data sources are missing</item>
+    </plurals>
+    <string name="alerts_list_pick_title">Pick a rule</string>
+    <string name="alerts_list_pick_text">Its chart, instances and history show up here.</string>
+
+    <!-- Menu of a rule -->
+    <string name="alerts_list_silence">Silence</string>
+    <string name="alerts_list_silence_named">Silence %1$s</string>
+    <string name="alerts_list_dashboard">Open dashboard</string>
+    <string name="alerts_list_runbook">Open runbook</string>
+    <string name="alerts_list_ask_why">Ask why it\'s firing</string>
+    <string name="alerts_list_about_prompt">What does the alert rule “%1$s” watch, and how is it doing?</string>
+
+    <!-- Filter sheet -->
+    <string name="alerts_list_folder">Folder</string>
+    <string name="alerts_list_source">Evaluated by</string>
+    <string name="alerts_list_type">Kind of rule</string>
+    <string name="alerts_list_type_alerting">Alert rules</string>
+    <string name="alerts_list_type_recording">Recording rules</string>
+    <string name="alerts_list_severity">Severity</string>
+    <string name="alerts_list_choice">%1$s, %2$d</string>
+    <string name="alerts_list_more_choices">%1$d more</string>
+    <string name="alerts_list_filters_on">Filter, %1$d in use</string>
+
+    <!-- Shortcut -->
+    <string name="alerts_list_shortcut">Alerts</string>
+</resources>

@@ -14,6 +14,15 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.yogevm15.grafana.R
+import io.github.yogevm15.grafana.alerts.AlertsController
+import io.github.yogevm15.grafana.alerts.ConnectAlerts
+import io.github.yogevm15.grafana.alerts.RuleId
+import io.github.yogevm15.grafana.alerts.SessionAlerts
+import io.github.yogevm15.grafana.alerts.data.LiveAlerts
+import io.github.yogevm15.grafana.alerts.data.isRuleList
+import io.github.yogevm15.grafana.alerts.data.ruleOfPath
+import io.github.yogevm15.grafana.alerts.data.searchOfPath
+import io.github.yogevm15.grafana.alerts.data.toPath
 import io.github.yogevm15.grafana.assistant.AssistantLaunch
 import io.github.yogevm15.grafana.assistant.AssistantPageContext
 import io.github.yogevm15.grafana.assistant.AssistantSessions
@@ -91,6 +100,9 @@ class AppViewModel(
     saved: SavedStateHandle,
     private val api: GrafanaApiClient,
     connectDashboards: (GrafanaRest) -> DashboardSource = { GrafanaDashboards(it) },
+    connectAlerts: ConnectAlerts = { rest, scope, isInFront, dataSources, onSessionExpired ->
+        LiveAlerts(rest, scope, isInFront, { application.resources }, dataSources, onSessionExpired = onSessionExpired)
+    },
 ) : AndroidViewModel(application) {
     private val prefs = AppPreferences(application)
     private val cache = SessionCache(application.filesDir)
@@ -108,6 +120,9 @@ class AppViewModel(
     /** Whether the app is on the screen. */
     val isInFront = MutableStateFlow(false)
     private val dashboards = OpenDashboards(viewModelScope, isInFront, ::onMoved, ::onSessionExpired, connectDashboards)
+    private val alerts = SessionAlerts(viewModelScope) { rest, scope ->
+        connectAlerts(rest, scope, isInFront, { dashboards.source(rest.session).dataSources() }, ::onSessionExpired)
+    }
 
     private val noticeChannel = Channel<Notice>(Channel.BUFFERED)
     val notices: Flow<Notice> = noticeChannel.receiveAsFlow()
@@ -233,6 +248,7 @@ class AppViewModel(
             )
         }
         dashboards.resume()
+        alerts.refresh()
         saveCache()
         openPendingLink()
         refresh(byUser = false)
@@ -245,6 +261,7 @@ class AppViewModel(
         // Or a running answer would go on for the wrong user or server.
         AssistantSessions.clear(getApplication())
         dashboards.clear()
+        alerts.clear()
         _backStack.value = BackStack()
         _assistantLaunch.value = null
         searchText.clearText()
@@ -641,8 +658,14 @@ class AppViewModel(
     fun selectTab(tab: Tab) = _backStack.update { it.selectTab(tab) }
 
     fun back() {
-        val left = _backStack.value.let { stack -> stack.pages[(stack.current as? Destination.Page)?.id]?.takeIf { it.isWeb } }
+        val from = _backStack.value.current
+        val left = _backStack.value.pages[(from as? Destination.Page)?.id]?.takeIf { it.isWeb }
         _backStack.update { it.back() }
+        when {
+            // A silence made there counts at home too.
+            from is Destination.AlertRules || from is Destination.AlertRule -> viewModelScope.launch { refreshAlerts() }
+            left != null && left.path.startsWith("alerting/") -> alerts.refresh()
+        }
         val page = _backStack.value.current as? Destination.Page ?: return
         // On Grafana's own page the dashboard may have been edited.
         val uid = left?.let { GrafanaUrls.dashboardUidOfPath(it.path) } ?: return
@@ -656,18 +679,42 @@ class AppViewModel(
         return dashboards.getOrOpen(page, at.path, session)
     }
 
+    /** The alert rules of the signed-in user. */
+    fun alerts(): AlertsController? = _state.value.session?.let(alerts::of)
+
+    fun openAlertRules() = _backStack.update { it.openAlertRules() }
+
+    fun openAlertRule(id: RuleId, replacesOpenRule: Boolean = false) = _backStack.update { it.openAlertRule(id, replacesOpenRule) }
+
+    /** Grafana's own page of a rule, or of the list, for all that the app doesn't do itself. */
+    fun openAlertWebPage(id: RuleId?) {
+        val rule = id?.let { alerts()?.state?.value?.rules?.firstOrNull { it.id == id } }
+        openPage(rule?.toPath() ?: id?.toPath() ?: "alerting/list", asWebPage = true)
+    }
+
+    /** The app's own screen for a page about alert rules. */
+    private fun BackStack.openAlerts(path: String): BackStack? {
+        val rule = ruleOfPath(path)
+        return if (rule != null) openAlertRule(rule) else if (isRuleList(path)) openAlertRules(searchOfPath(path)) else null
+    }
+
     fun openDashboard(uid: String, title: String?) = openPage(GrafanaUrls.dashboardPath(uid), title)
 
     /**
-     * Opens any Grafana page inside the app, given as a path or as a full link. Dashboards are drawn by the app
-     * itself, unless [asWebPage] asks for Grafana's own page.
+     * Opens any Grafana page inside the app, given as a path or as a full link. Dashboards and alert rules are drawn by
+     * the app itself, unless [asWebPage] asks for Grafana's own page.
      */
     fun openPage(pathOrUrl: String, title: String? = null, asWebPage: Boolean = false) {
         val urls = _state.value.urls ?: return
         val path = urls.resolve(pathOrUrl)?.let { urls.pathOf(it.toString()) } ?: return
         if (path.substringBefore('?').trimEnd('/').let { it == "logout" || it == "login" }) return
         val uid = GrafanaUrls.dashboardUidOfPath(path)
-        val isWeb = asWebPage || isInOtherOrg(path) || !GrafanaUrls.isNativeDashboard(path)
+        val mustBeWeb = asWebPage || isInOtherOrg(path)
+        if (!mustBeWeb) _backStack.value.openAlerts(path)?.let {
+            _backStack.value = it
+            return
+        }
+        val isWeb = mustBeWeb || !GrafanaUrls.isNativeDashboard(path)
         _backStack.update { it.openPage(path, title ?: uid?.let(::titleOf), isWeb) }
         if (uid != null) {
             recordRecent(uid, title)
@@ -701,17 +748,22 @@ class AppViewModel(
     }
 
     /**
-     * A web page is about to go to [url]. True when that is a dashboard, which opens in the app itself instead. One that
-     * was just made or imported on the page stays there, as the user is still at work on it.
+     * A web page is about to go to [url]. True when that is a dashboard or an alert rule, which opens in the app itself
+     * instead. One that was just made or changed on the page stays there, as the user is still at work on it.
      */
     fun takesOver(page: Long, url: String): Boolean {
         val urls = _state.value.urls ?: return false
-        val path = urls.pathOf(urls.shareUrl(url))?.takeIf(GrafanaUrls::isNativeDashboard) ?: return false
+        val path = urls.pathOf(urls.shareUrl(url)) ?: return false
         val stack = _backStack.value
+        val isDashboard = GrafanaUrls.isNativeDashboard(path)
+        if (!isDashboard && stack.openAlerts(path) == null) return false
         val from = stack.pages[page]?.path ?: return false
         // Also when it only comes back to it, from Explore for example.
         val start = stack.entries.firstNotNullOfOrNull { entry -> (entry as? Destination.Page)?.takeIf { it.id == page }?.path }
-        if (listOfNotNull(from, start).any { GrafanaUrls.dashboardUidOfPath(it) != null || it.startsWith("dashboard/") }) return false
+        val isAtWork = listOfNotNull(from, start).any {
+            if (isDashboard) GrafanaUrls.dashboardUidOfPath(it) != null || it.startsWith("dashboard/") else it.startsWith("alerting/")
+        }
+        if (isAtWork) return false
         // A short link is no page to go back to.
         if (from.startsWith("goto/")) _backStack.update { it.removePage(page) }
         openPage(path)

@@ -3,6 +3,7 @@ package io.github.yogevm15.grafana.alerts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.Modifier
+import io.github.yogevm15.grafana.alerts.ui.list.RuleListScreen
 import io.github.yogevm15.grafana.alerts.ui.rule.RulePage
 import io.github.yogevm15.grafana.alerts.ui.rule.SilenceModal
 import io.github.yogevm15.grafana.dashboard.net.GrafanaRest
@@ -26,8 +27,11 @@ class AlertActions(
 
 /** All alert rules, to search and filter. */
 @Composable
-fun AlertRulesScreen(controller: AlertsController, actions: AlertActions, /** Such as "state:firing" from a link. */ initialSearch: String = "", modifier: Modifier = Modifier) {
-}
+fun AlertRulesScreen(
+    controller: AlertsController, actions: AlertActions, /** Such as "state:firing" from a link. */ initialSearch: String = "", modifier: Modifier = Modifier,
+    /** The rule that is open next to the list, on a wide screen. */
+    selected: RuleId? = null,
+) = RuleListScreen(controller, actions, initialSearch, selected, modifier)
 
 /** One rule: its state, chart, instances, history and silences. */
 @Composable

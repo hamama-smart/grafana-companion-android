@@ -48,6 +48,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -96,6 +97,7 @@ class HomeActions(
     val onRefresh: () -> Unit = {},
     val onOpenDashboard: (uid: String, title: String) -> Unit = { _, _ -> },
     val onOpenPage: (path: String) -> Unit = {},
+    val onOpenAlerts: () -> Unit = {},
     val onToggleStar: (uid: String) -> Unit = {},
     val onAsk: (prompt: String) -> Unit = {},
     val onBrowse: () -> Unit = {},
@@ -175,12 +177,13 @@ private fun LazyGridScope.alerts(
     if (alerts.isEmpty()) {
         fullWidth("no-alerts") {
             Row(
-                Modifier.padding(horizontal = 4.dp, vertical = 12.dp),
+                Modifier.padding(start = 4.dp, top = 4.dp, bottom = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
-                Text(stringResource(R.string.home_no_alerts), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.home_no_alerts), Modifier.weight(1f), MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = actions.onOpenAlerts) { Text(stringResource(R.string.alerts_list_see_all)) }
             }
         }
         return
@@ -188,8 +191,8 @@ private fun LazyGridScope.alerts(
     fullWidth("alerts-header") {
         SectionHeader(
             stringResource(R.string.home_alerts),
-            actionLabel = stringResource(R.string.action_show_all).takeIf { alerts.size > MAX_ALERTS },
-            onAction = { actions.onOpenPage("alerting/list?search=state%3Afiring") },
+            actionLabel = stringResource(R.string.alerts_list_see_all),
+            onAction = actions.onOpenAlerts,
         )
     }
     val shown = alerts.take(MAX_ALERTS)
