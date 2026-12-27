@@ -132,7 +132,7 @@ internal fun flat(
 /** One line. What isn't needed for the list is read when it's asked for, as there may be thousands. */
 @Immutable
 internal class LogRow(
-    private val source: LogSource, private val row: Int, val key: Int,
+    private val source: LogSource, private val row: Int,
     /** How many like it follow; only the first is kept. */ val repeats: Int = 0,
 ) {
     val time: Long? get() = source.time(row)
@@ -144,7 +144,7 @@ internal class LogRow(
     val links: List<ResolvedLink> get() = source.links(row)
     val order: Long get() = source.nanos(row) ?: time?.times(1_000_000) ?: 0
 
-    fun with(repeats: Int) = LogRow(source, row, key, repeats)
+    fun with(repeats: Int) = LogRow(source, row, repeats)
 
     fun matches(words: List<String>): Boolean {
         if (words.isEmpty()) return true
@@ -167,7 +167,7 @@ internal fun readLogs(frames: List<DisplayFrame>, newestFirst: Boolean, dedup: S
         if (!source.isUsable) continue
         val count = source.rows.coerceAtMost(MAX_ROWS - all.size)
         val isNewestFirst = (source.time(0) ?: 0) >= (source.time(source.rows - 1) ?: 0)
-        val rows = List(count) { LogRow(source, it, all.size + it) }
+        val rows = List(count) { LogRow(source, it) }
         // Lines of the same moment keep their order, which only the data source knows.
         all += if (isNewestFirst == newestFirst) rows else rows.asReversed()
     }

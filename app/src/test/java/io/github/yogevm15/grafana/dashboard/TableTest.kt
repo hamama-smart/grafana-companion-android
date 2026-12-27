@@ -12,6 +12,7 @@ import io.github.yogevm15.grafana.dashboard.frame.FieldType
 import io.github.yogevm15.grafana.dashboard.frame.Frame
 import io.github.yogevm15.grafana.dashboard.frame.FrameMeta
 import io.github.yogevm15.grafana.dashboard.model.FieldConfig
+import io.github.yogevm15.grafana.dashboard.panels.content.prettyJson
 import io.github.yogevm15.grafana.dashboard.panels.table.CellAlign
 import io.github.yogevm15.grafana.dashboard.panels.table.CellLook
 import io.github.yogevm15.grafana.dashboard.panels.table.GaugeMode
@@ -117,6 +118,17 @@ class TableTest {
         assertEquals(listOf("a"), pillTexts(JSONArray("""["a", null]""")))
         assertEquals(emptyList<String>(), pillTexts(""))
         assertEquals(emptyList<String>(), pillTexts(null))
+        // Android's parser would stop after the bracket and forget the rest.
+        assertEquals(listOf("[prod] web", "db"), pillTexts("[prod] web, db"))
+    }
+
+    @Test fun writesOutOnlyWhatIsJsonAsAWhole() {
+        assertNull(prettyJson("[ERROR] disk full, 3 GB left"))
+        assertNull(prettyJson("{a} b"))
+        assertNull(prettyJson("[1] [2]"))
+        assertNull(prettyJson("plain"))
+        // As it was written, for whoever copies it.
+        assertEquals("{\n  \"price\": 1.10,\n  \"id\": 12345678901234567890\n}", prettyJson("""{"price":1.10,"id":12345678901234567890}"""))
     }
 
     @Test fun readsMarkdownAsLines() {

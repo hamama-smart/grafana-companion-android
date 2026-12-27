@@ -95,10 +95,12 @@ private class HtmlParser(private val s: String) {
         var nameEnd = at + 1
         while (nameEnd < end && (s[nameEnd].isLetterOrDigit() || s[nameEnd] in "-:")) nameEnd++
         val tag = s.substring(at + 1, nameEnd).lowercase()
-        val isClosed = s.getOrNull(end - 1) == '/'
-        if (tag in DROPPED) return if (isClosed) end + 1 else after("</$tag", end)
+        val hasSlash = s.getOrNull(end - 1) == '/'
+        if (tag in DROPPED) return if (hasSlash) end + 1 else after("</$tag", end)
         val attributes = LinkedHashMap<String, String>()
-        for (m in ATTRIBUTE.findAll(s.substring(nameEnd, end.coerceAtLeast(nameEnd)))) {
+        // As the end of an address without quotes the slash belongs to it.
+        val last = if (hasSlash && tag in VOID) end - 1 else end
+        for (m in ATTRIBUTE.findAll(s.substring(nameEnd, last.coerceAtLeast(nameEnd)))) {
             val (name, a, b, c) = m.destructured
             attributes.putIfAbsent(name.lowercase(), decodeEntities(a.ifEmpty { b.ifEmpty { c } }))
         }
@@ -106,8 +108,9 @@ private class HtmlParser(private val s: String) {
         CLOSES[tag]?.let { (closed, until) -> closeOpen(closed, until) }
         val element = Element(tag, attributes)
         open.last().children += element
-        if (tag == "iframe") return if (isClosed) end + 1 else after("</iframe", end)
-        if (tag !in VOID && !isClosed && open.size < MAX_DEPTH) open += element
+        if (tag == "iframe") return if (hasSlash) end + 1 else after("</iframe", end)
+        // Browsers don't care about the slash: the text after <a href="…"/> is the link's.
+        if (tag !in VOID && open.size < MAX_DEPTH) open += element
         return end + 1
     }
 
@@ -161,14 +164,21 @@ private class HtmlParser(private val s: String) {
 
 private val ENTITY = Regex("&(#\\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,9});")
 
+/** The letters of Western Europe, in the order of Unicode from "À" on. */
+private val LETTERS = (
+    "Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times " +
+        "Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc " +
+        "iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml"
+    ).split(' ')
+
 private val ENTITIES: Map<String, String> = (
     "amp & lt < gt > quot \" apos ' nbsp \u00A0 copy © reg ® trade ™ hellip … mdash — ndash – lsquo ‘ rsquo ’ ldquo “ rdquo ” sbquo ‚ bdquo „ bull • " +
         "middot · deg ° plusmn ± times × divide ÷ micro µ euro € pound £ yen ¥ cent ¢ sect § para ¶ laquo « raquo » lsaquo ‹ rsaquo › larr ← rarr → uarr ↑ " +
         "darr ↓ harr ↔ lArr ⇐ rArr ⇒ infin ∞ asymp ≈ ne ≠ le ≤ ge ≥ sum ∑ radic √ prop ∝ frac12 ½ frac14 ¼ frac34 ¾ sup1 ¹ sup2 ² sup3 ³ iexcl ¡ iquest ¿ " +
         "ensp \u2002 emsp \u2003 thinsp \u2009 zwnj \u200C zwj \u200D lrm \u200E rlm \u200F shy \u00AD alpha α beta β gamma γ delta δ epsilon ε lambda λ mu μ " +
         "pi π sigma σ tau τ phi φ omega ω Delta Δ Sigma Σ Omega Ω check ✓ cross ✗ star ☆ starf ★ hearts ♥ spades ♠ clubs ♣ diams ♦ loz ◊ dagger † permil ‰ " +
-        "eacute é egrave è agrave à ccedil ç uuml ü ouml ö auml ä szlig ß ntilde ñ aring å oslash ø"
-    ).split(' ').chunked(2).associate { (name, text) -> name to text }
+        "theta θ rho ρ"
+    ).split(' ').chunked(2).associate { (name, text) -> name to text } + LETTERS.withIndex().associate { (i, name) -> name to (0xC0 + i).toChar().toString() }
 
 internal fun decodeEntities(text: String): String {
     if ('&' !in text) return text

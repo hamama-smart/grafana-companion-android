@@ -16,12 +16,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
@@ -377,6 +381,25 @@ class TableScreensTest {
             }
         }
         rule.save("table-filter-dark")
+    }
+
+    /** Laying out all of it for each row took a second. */
+    @Test(timeout = 60_000) fun cellsWithWholeFilesOnlyShowTheirStart() {
+        val files = arrayOf("line ".repeat(20_000), "x".repeat(100_000), "**b** ".repeat(20_000))
+        show(Look.LIGHT, one("Files", 500, frame(column(texts("Log", *files), """{"wrapText": true}"""), column(texts("Tags", *Array(3) { List(5000) { i -> "t$i" }.joinToString() }), cell("pill")))))
+        val row = rule.onNodeWithContentDescription("Log: line", substring = true).assertIsDisplayed().fetchSemanticsNode()
+        assertTrue(row.config[SemanticsProperties.ContentDescription].single().length < 1000)
+    }
+
+    @Test fun filtersFollowTheData() {
+        fun of(vararg texts: String) = tableColumns(frame(column(texts("Status", *texts)))).single()
+        var column by mutableStateOf(of("up", "down"))
+        rule.setContent { Themed(Look.LIGHT) { FilterChoices(column, column.field.field.size, emptySet(), {}) } }
+        rule.onNodeWithText("down").assertExists()
+        column = of("up", "gone", "gone")
+        rule.waitForIdle()
+        rule.onNodeWithText("down").assertDoesNotExist()
+        rule.onNodeWithText("gone").assertExists()
     }
 
     @Test fun sortsAndOpensLinks() {

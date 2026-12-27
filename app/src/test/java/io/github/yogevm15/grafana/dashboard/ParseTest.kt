@@ -422,6 +422,14 @@ class ParseTest {
         assertEquals("low", (f.mappings.single() as ValueMapping.Range).result.text)
         assertEquals("""["lastNotNull"]""", p.options.obj("reduceOptions")?.arr("calcs").toString())
         assertFalse(p.options.has("fieldOptions"))
+        val listed = panel("""{"type": "bargauge", "pluginVersion": "6.5.0-pre", "options": {"fieldOptions": {"calcs": ["mean"], "defaults": {"unit": "percent", "color": "purple",
+            "thresholds": [{"color": "red"}, {"color": "yellow", "value": 50}]}}}}""").fieldConfig.defaults
+        assertEquals(listOf("red", "yellow"), listed.thresholds!!.steps.map { it.color })
+        assertEquals(50.0, listed.thresholds!!.steps[1].value, 0.0)
+        assertEquals("purple", listed.color?.fixedColor)
+        assertEquals(0.0 to 100.0, listed.min to listed.max)
+        val later = panel("""{"type": "bargauge", "pluginVersion": "8.0.0", "options": {}, "fieldConfig": {"defaults": {"unit": "percent"}}}""").fieldConfig.defaults
+        assertEquals(null to null, later.min to later.max)
         // Gauges had no line of the last values and were flat, so an old one stays like that.
         assertEquals(false, p.options.opt("sparkline"))
         assertEquals(false, p.options.obj("effects")?.opt("gradient"))
