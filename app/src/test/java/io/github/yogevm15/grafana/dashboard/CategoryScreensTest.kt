@@ -19,11 +19,14 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import io.github.yogevm15.grafana.dashboard.field.FieldEnv
+import io.github.yogevm15.grafana.dashboard.field.processFields
 import io.github.yogevm15.grafana.dashboard.frame.Field
 import io.github.yogevm15.grafana.dashboard.frame.FieldType
 import io.github.yogevm15.grafana.dashboard.frame.Frame
 import io.github.yogevm15.grafana.dashboard.frame.FrameMeta
 import io.github.yogevm15.grafana.dashboard.panels.PANEL_TYPES
+import io.github.yogevm15.grafana.dashboard.panels.PanelProps
 import java.util.Random
 import kotlin.math.pow
 import org.junit.Rule
@@ -53,7 +56,12 @@ class CategoryScreensTest {
                                 Text(c.title, Modifier.padding(start = 12.dp, top = 10.dp), style = MaterialTheme.typography.titleSmall, maxLines = 1)
                                 Box(Modifier.padding(12.dp).fillMaxSize().testTag("panel")) {
                                     val panel = panel(c.type, c.options, c.config, c.title)
-                                    PANEL_TYPES.getValue(c.type).view(props(panel, c.frames, look.isDark, isExpanded).let { it }, Modifier.fillMaxSize())
+                                    PANEL_TYPES.getValue(c.type).view(
+                                        props(panel, c.frames, look.isDark, isExpanded).let { p ->
+                                            PanelProps(p.id, panel, processFields(c.frames, panel.fieldConfig, FieldEnv(look.isDark, UTC, panelType = c.type)), p.window, UTC, p.isDark, isExpanded = isExpanded)
+                                        },
+                                        Modifier.fillMaxSize(),
+                                    )
                                 }
                             }
                         }
@@ -77,8 +85,8 @@ class CategoryScreensTest {
     ))
     private val hours = Frame("t", "A", listOf(times(24, NOW - 23 * HOUR), numbers("Orders", *Array(24) { 20 + (it * 37) % 50 })))
     private fun many(n: Int) = Frame("t", "A", listOf(texts("pod", *Array(n) { "pod-${it.toString(16)}-worker" }), numbers("Restarts", *Array(n) { (it * 7919) % 97 })))
-    private val rooms = listOf("Cellar" to 19.4, "Guest room" to 22.8, "Porch" to 19.2, "Bedroom" to 18.0, "Living room" to 20.5).map { (n, v) -> Frame(n, "A", listOf(times(2), numbers(n, v, v))) }
-    private fun shares(vararg v: Pair<String, Number?>) = v.map { (n, x) -> Frame(n, "A", listOf(times(1), numbers(n, x))) }
+    private val rooms = listOf("Cellar" to 19.4, "Guest room" to 22.8, "Porch" to 19.2, "Bedroom" to 18.0, "Living room" to 20.5).map { (n, v) -> Frame(n, "A", listOf(times(2), numbers("Value", v, v))) }
+    private fun shares(vararg v: Pair<String, Number?>) = v.map { (n, x) -> Frame(n, "A", listOf(times(1), numbers("Value", x))) }
     private val skewed = shares("GET /api/dashboards" to 5210, "GET /api/search" to 2214, "POST /api/ds/query" to 1290, "GET /login" to 311, "PUT /api/user" to 92, "DELETE /api/x" to 41, "OPTIONS" to 7)
     private fun normal(n: Int, mean: Double, sd: Double, seed: Long) = Random(seed).let { r -> Array<Number?>(n) { mean + sd * r.nextGaussian() } }
     private val heights = Frame("t", "A", listOf(times(2000), numbers("height", *normal(2000, 172.0, 9.0, 1))))
@@ -118,6 +126,18 @@ class CategoryScreensTest {
         Card("barchart", listOf(cities), """{"stacking":"normal"}""", """{"defaults":{"custom":{"gradientMode":"opacity","axisLabel":"requests"}}}""", w = 192),
         Card("barchart", listOf(one), "{}", """{"defaults":{"unit":"bytes","custom":{"scaleDistribution":{"type":"log","log":10},"gradientMode":"hue"}}}""", w = 192),
         Card("barchart", listOf(cities), "{}", """{"defaults":{"custom":{"axisCenteredZero":true,"thresholdsStyle":{"mode":"dashed+area"}},"thresholds":{"mode":"absolute","steps":[{"value":null,"color":"green"},{"value":10,"color":"red"}]}}}""", w = 192),
+    )
+
+    private val steps = """"thresholds":{"mode":"absolute","steps":[{"value":null,"color":"green"},{"value":900,"color":"yellow"},{"value":1500,"color":"red"}]}"""
+
+    @Test fun barsColors() = cards(
+        "bars-colors", Look.LIGHT,
+        Card("barchart", listOf(one), """{"legend":{"calcs":["max","mean"]}}""", """{"defaults":{"unit":"ms","color":{"mode":"thresholds"},$steps}}""", tap = Offset(0.9f, 0.5f)),
+        Card("barchart", listOf(one), "{}", """{"defaults":{"color":{"mode":"palette-classic"},"mappings":[{"type":"range","options":{"from":0,"to":1000,"result":{"text":"low","color":"blue","index":0}}},{"type":"range","options":{"from":1000,"to":5000,"result":{"color":"purple","index":1}}}]}}"""),
+        Card("barchart", listOf(one), "{}", """{"defaults":{"color":{"mode":"continuous-GrYlRd"},"custom":{"gradientMode":"scheme","axisPlacement":"right"},"links":[{"title":"Open the city","url":"/d/x"}]}}""", tap = Offset(0.2f, 0.8f)),
+        Card("barchart", listOf(cities), """{"colorByField":"Stat2","tooltip":{"mode":"single"}}""", """{"defaults":{"color":{"mode":"thresholds"},"thresholds":{"mode":"absolute","steps":[{"value":null,"color":"blue"},{"value":5,"color":"orange"}]}}}""", w = 192),
+        Card("piechart", listOf(one), """{"reduceOptions":{"values":true},"pieType":"donut","legend":{"values":["value"]}}""", """{"defaults":{"unit":"bytes","color":{"mode":"palette-classic"},"links":[{"title":"Details","url":"/d/x"}]}}""", w = 192, tap = Offset(0.8f, 0.3f)),
+        Card("histogram", listOf(two), """{"legend":{"calcs":["mean"]}}""", """{"defaults":{"unit":"ms","color":{"mode":"palette-classic"}}}""", h = 200),
     )
 
     @Test @Config(qualifiers = "w1280dp-h900dp-land-mdpi") fun barsTablet() = cards(

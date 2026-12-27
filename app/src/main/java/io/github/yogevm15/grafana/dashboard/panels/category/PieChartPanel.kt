@@ -73,12 +73,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.dashboard.chart.LegendOptions
 import io.github.yogevm15.grafana.dashboard.chart.TooltipRow
+import io.github.yogevm15.grafana.dashboard.field.contrastText
 import io.github.yogevm15.grafana.dashboard.panels.PanelProps
 import kotlin.math.PI
 import kotlin.math.asin
@@ -183,7 +183,8 @@ private fun PieLegend(
     val state = rememberLazyGridState()
     LaunchedEffect(picked) {
         val at = slices.indexOfFirst { it.key == picked }
-        if (at >= 0 && state.layoutInfo.visibleItemsInfo.none { it.index == at && it.offset.y >= 0 && it.offset.y + it.size.height <= state.layoutInfo.viewportEndOffset }) state.animateScrollToItem(at)
+        val isSeen = state.layoutInfo.run { visibleItemsInfo.any { it.index == at && it.offset.y >= 0 && it.offset.y + it.size.height <= viewportEndOffset } }
+        if (at >= 0 && !isSeen) state.animateScrollToItem(at)
     }
     val style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
     val scheme = MaterialTheme.colorScheme
@@ -236,8 +237,10 @@ private fun PieLegend(
 private fun Modifier.fadingEnds(state: LazyGridState): Modifier = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
     drawContent()
     val fade = min(18.dp.toPx(), size.height / 4)
-    if (state.canScrollForward) drawRect(Brush.verticalGradient(listOf(Color.Black, Color.Transparent), size.height - fade, size.height), Offset(0f, size.height - fade), Size(size.width, fade), blendMode = BlendMode.DstIn)
-    if (state.canScrollBackward) drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black), 0f, fade), size = Size(size.width, fade), blendMode = BlendMode.DstIn)
+    fun fade(from: Float, to: Float, top: Float) =
+        drawRect(Brush.verticalGradient(listOf(Color.Black, Color.Transparent), from, to), Offset(0f, top), Size(size.width, fade), blendMode = BlendMode.DstIn)
+    if (state.canScrollForward) fade(size.height - fade, size.height, size.height - fade)
+    if (state.canScrollBackward) fade(fade, 0f, 0f)
 }
 
 /** Where the circle and the labels go. */
@@ -258,10 +261,13 @@ private fun Density.planPie(
     )
     fun plan(withName: Boolean): PiePlan {
         fun texts(among: List<Int>, align: (Int) -> TextAlign) = among.associateWith { i ->
-            measurer.measure(parts(slices[i], withName).joinToString("\n"), style.copy(textAlign = align(i)), TextOverflow.Ellipsis, maxLines = 4, constraints = Constraints(maxWidth = widest))
+            val text = parts(slices[i], withName).joinToString("\n")
+            measurer.measure(text, style.copy(textAlign = align(i)), TextOverflow.Ellipsis, maxLines = 4, constraints = Constraints(maxWidth = widest))
         }
         val texts = texts(named) { TextAlign.Center }
-        fun inside(r: Float) = named.mapNotNull { i -> insideSlice(angles[i].first, angles[i].second, texts.getValue(i).size, hole(r), r, 4.dp.toPx())?.let { i to it } }.toMap()
+        fun inside(r: Float) = named.mapNotNull { i ->
+            insideSlice(angles[i].first, angles[i].second, texts.getValue(i).size, hole(r), r, 4.dp.toPx())?.let { i to it }
+        }.toMap()
         val within = inside(full)
         // The legend is enough for the small ones.
         val left = named.filter { it !in within && (!hasLegend || angles[it].second > 0.4f) }
@@ -272,9 +278,10 @@ private fun Density.planPie(
         val radius = min(full, min(width / 2 - reach - left.maxOf { texts.getValue(it).size.width }, height / 2 - left.maxOf { texts.getValue(it).size.height } * 0.6f))
         if (radius < full * (if (hasLegend) 0.72f else 0.5f) || radius < 32.dp.toPx()) return plain
         val now = inside(radius)
-        val out = left.filter { it !in now }.sorted()
+        val out = named.filter { it !in now && (it in within || it in left) }.sorted()
         val beside = texts(out) { if (angles[it].first + angles[it].second / 2 < PI) TextAlign.Left else TextAlign.Right }
-        return PiePlan(radius, hole(radius), texts + beside, now, outsideLabels(out.map { it to angles[it] }, beside.mapValues { it.value.size }, radius, height / 2, reach, 3.dp.toPx()))
+        val labels = outsideLabels(out.map { it to angles[it] }, beside.mapValues { it.value.size }, radius, height / 2, reach, 3.dp.toPx())
+        return PiePlan(radius, hole(radius), texts + beside, now, labels)
     }
     // All larger slices have a label or none has its name in it, which the legend tells as well.
     fun isWhole(plan: PiePlan) = named.all { i -> angles[i].second < 0.5f || i in plan.inside || plan.outside.any { it.index == i } }
@@ -296,7 +303,9 @@ private fun Pie(
     val width = constraints.maxWidth.toFloat()
     val height = constraints.maxHeight.toFloat()
     val angles = remember(slices) { angles(slices.map { it.weight }) }
-    val plan = remember(slices, options, width, height, hasLegend, density, label) { density.planPie(slices, angles, total, options, width, height, hasLegend, measurer, label) }
+    val plan = remember(slices, options, width, height, hasLegend, density, label) {
+        density.planPie(slices, angles, total, options, width, height, hasLegend, measurer, label)
+    }
 
     // Start, length, and how far a slice is lifted and how strong its color is.
     val keys = remember(slices) { slices.map { it.key } }
@@ -311,7 +320,8 @@ private fun Pie(
 
     val tooltip = remember(props.panel) { TooltipOptions(props.panel.options) }
     val summary = remember(slices, total) {
-        slices.filter { it.weight > 0 }.take(8).joinToString { "${it.title} ${it.text}, ${percentText(it.weight / total, it.decimals)}" }.let { resources.getString(R.string.dash_category_pie, it) }
+        val parts = slices.filter { it.weight > 0 }.take(8).map { "${it.title} ${it.text}, ${percentText(it.weight / total, it.decimals)}" }
+        resources.getString(R.string.dash_category_pie, parts.joinToString("; "))
     }
     fun at(p: Offset): Slice? {
         val from = Offset(p.x - width / 2, p.y - height / 2)
@@ -338,7 +348,8 @@ private fun Pie(
                     translate(size.width / 2, size.height / 2) {
                         val thickness = plan.radius - plan.inner
                         if (total <= 0) {
-                            if (options.isDonut) drawCircle(track, plan.radius - thickness / 2, Offset.Zero, style = Stroke(thickness)) else drawCircle(track, plan.radius, Offset.Zero)
+                            if (options.isDonut) drawCircle(track, plan.radius - thickness / 2, Offset.Zero, style = Stroke(thickness))
+                            else drawCircle(track, plan.radius, Offset.Zero)
                             return@translate
                         }
                         slices.forEachIndexed { i, slice ->
@@ -349,7 +360,7 @@ private fun Pie(
                         plan.inside.forEach { (i, place) ->
                             val text = plan.labels.getValue(i)
                             val color = lerp(card, slices[i].color, motion.at(i, 3))
-                            drawText(text, color.ink(), Offset(place.x - text.size.width / 2f, place.y - text.size.height / 2f), alpha)
+                            drawText(text, contrastText(color), Offset(place.x - text.size.width / 2f, place.y - text.size.height / 2f), alpha)
                         }
                         for (o in plan.outside) {
                             val strength = alpha * motion.at(o.index, 3)
@@ -370,8 +381,11 @@ private fun Pie(
         Box(Modifier.requiredSize(room).align(Alignment.Center), Alignment.Center) {
             Crossfade(pick, animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(), label = "center") { p ->
                 val sum = remember(slices) { totalText(slices.filter { it.weight > 0 }) }
-                if (p != null) Center(p.text, p.title, percentText(p.weight / total, p.decimals), room) else if (sum != null) Center(sum, stringResource(R.string.dash_category_total), null, room)
-                else Spacer(Modifier.size(room))
+                when {
+                    p != null -> Center(p.text, p.title, percentText(p.weight / total, p.decimals), room)
+                    sum != null -> Center(sum, stringResource(R.string.dash_category_total), null, room)
+                    else -> Spacer(Modifier.size(room))
+                }
             }
         }
     }
@@ -381,14 +395,15 @@ private fun Pie(
         remember(p, slices, plan, most) {
             val a = angles[slices.indexOf(p)]
             val middle = onCircle(a.first + a.second / 2, (plan.inner + plan.radius) / 2) + Offset(width / 2, height / 2)
-            val reach = 22 * density.density
             // One slice has its name above, where there's more room for it.
             val (rows, more) = tooltip.rows(slices.filter { it.inTooltip }.map { s ->
                 val share = percentText(s.weight / total, s.decimals)
                 s.value to if (tooltip.isMulti) TooltipRow(s.title, "${s.text} · $share", s.color, s === p) else TooltipRow(s.text, share, s.color, s === p)
             }, most)
             val isSaid = hasCenter && !tooltip.isMulti
-            Picked(p.title.takeIf { !tooltip.isMulti }, if (tooltip.isShown && !isSaid) rows else emptyList(), Rect(middle.x - reach, middle.y - reach, middle.x + reach, middle.y + reach), false, more, p.links)
+            // Then only the links are shown, below what the middle says.
+            val around = if (isSaid) Rect(width / 2 - plan.inner, 0f, width / 2 + plan.inner, height / 2 + plan.inner * 0.7f) else Rect(middle, 22 * density.density)
+            Picked(p.title.takeIf { !tooltip.isMulti }, if (tooltip.isShown && !isSaid) rows else emptyList(), around, false, more, p.links)
         }
     }
     PickedCard(shown, { props.host.openLinks(pick?.title.orEmpty(), it) })
@@ -406,7 +421,10 @@ private fun Center(value: String, name: String, share: String?, room: Dp) {
         if (scale < 1) style.copy(fontSize = style.fontSize * scale, lineHeight = style.lineHeight * scale) else style
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        if (room >= 64.dp) Text(name, Modifier.widthIn(max = room * 0.84f), style = type.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = if (room >= 100.dp) 2 else 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        if (room >= 64.dp) Text(
+            name, Modifier.widthIn(max = room * 0.84f), MaterialTheme.colorScheme.onSurfaceVariant, style = type.labelMedium, textAlign = TextAlign.Center,
+            maxLines = if (room >= 100.dp) 2 else 1, overflow = TextOverflow.Ellipsis,
+        )
         Text(value, style = fitting.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
         if (share != null) Text(share, style = type.labelMedium.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
     }
@@ -442,7 +460,8 @@ private fun DrawScope.slice(path: Path, start: Float, sweep: Float, inner: Float
         path.arcTo(Rect(-near, -near, near, near), (end - b) * degrees - 90, -(sweep - 2 * b) * degrees, false)
     } else {
         // The sides meet before they reach the middle.
-        onCircle(start + sweep / 2, (inset / sin(sweep / 2).coerceAtLeast(0.001f)).coerceIn(if (inner > 0) near else 0f, if (sweep > PI) inset * 1.5f else far)).let { path.lineTo(it.x, it.y) }
+        val away = (inset / sin(sweep / 2).coerceAtLeast(0.001f)).coerceIn(if (inner > 0) near else 0f, if (sweep > PI && inner <= 0) inset * 1.5f else far)
+        onCircle(start + sweep / 2, away).let { path.lineTo(it.x, it.y) }
     }
     path.close()
     drawPath(path, color)

@@ -1,8 +1,8 @@
 package io.github.yogevm15.grafana.dashboard.panels.category
 
-import io.github.yogevm15.grafana.assistant.engine.ValueFormat
 import io.github.yogevm15.grafana.dashboard.field.DisplayField
 import io.github.yogevm15.grafana.dashboard.field.DisplayFrame
+import io.github.yogevm15.grafana.dashboard.field.formatNumber
 import io.github.yogevm15.grafana.dashboard.frame.Field
 import io.github.yogevm15.grafana.dashboard.frame.FieldType
 import io.github.yogevm15.grafana.dashboard.model.asDouble
@@ -97,8 +97,7 @@ private fun ready(frames: List<DisplayFrame>, countName: String): Histogram? {
     val isEven = widths.all { abs(it - widths[0]) <= abs(widths[0]) * 1e-6 }
     val scale = if (isEven) BucketScale.LINEAR else if (mins[0] > 0) BucketScale.LOG else BucketScale.ORDINAL
     val edges = used.firstNotNullOf { it.edges }
-    val format = ValueFormat(edges.config.unit, edges.config.decimals)
-    return Histogram(mins, maxs, scale, counts, format::format, size = if (isEven) widths[0] else Double.NaN)
+    return Histogram(mins, maxs, scale, counts, { edges.display(it).full }, size = if (isEven) widths[0] else Double.NaN)
 }
 
 private fun explicit(frame: DisplayFrame): Buckets? {
@@ -134,7 +133,8 @@ private fun cells(frame: DisplayFrame, countName: String): Buckets? {
         sums[end] = (sums[end] ?: 0.0) + if (n.isFinite()) n else 0.0
     }
     val name = count.name.takeIf { it != "count" } ?: frame.name ?: countName
-    return Buckets(sums.keys.map { starts.getValue(it) }, sums.keys.toList(), listOf(Counts(name, count, sums.values.toDoubleArray()) { count.display(it).full }), if (max.config.unit != null) max else min)
+    val counts = Counts(name, count, sums.values.toDoubleArray()) { count.display(it).full }
+    return Buckets(sums.keys.map { starts.getValue(it) }, sums.keys.toList(), listOf(counts), if (max.config.unit != null) max else min)
 }
 
 /** A field for each bucket, named after its upper end. */
@@ -153,7 +153,8 @@ private fun counted(frames: List<DisplayFrame>, options: HistogramOptions, count
     val numbers = fields.map { f ->
         val missing = f.config.noValue?.trim()?.toDoubleOrNull()
         val all = f.field.numbers
-        if (missing != null && missing.isFinite()) DoubleArray(all.size) { if (all[it].isFinite()) all[it] else missing } else all.filter { it.isFinite() }.toDoubleArray()
+        if (missing != null && missing.isFinite()) DoubleArray(all.size) { if (all[it].isFinite()) all[it] else missing }
+        else all.filter { it.isFinite() }.toDoubleArray()
     }
     if (numbers.all { it.isEmpty() }) return null
     val size = options.bucketSize ?: bucketSize(numbers, options.bucketCount)
@@ -166,16 +167,16 @@ private fun counted(frames: List<DisplayFrame>, options: HistogramOptions, count
     val mins = buckets.keys.map { rounded(it * size + offset, 9) }.toDoubleArray()
     val unit = fields.firstNotNullOfOrNull { it.config.unit }
     val decimals = BigDecimal(size.toString()).stripTrailingZeros().scale().coerceIn(0, 9)
-    val format = ValueFormat(unit, if (decimals == 0) null else decimals)
+    val format = { v: Double -> formatNumber(v, unit, decimals.takeIf { it > 0 }).full }
     fun values(n: Int) = buckets.values.map { it[n].toDouble() }.toDoubleArray()
-    fun text(field: DisplayField) = ValueFormat(field.config.unit.takeIf { it == "short" })::format
+    fun text(field: DisplayField) = field.config.unit.takeIf { it == "short" }.let { unit -> { v: Double -> formatNumber(v, unit).full } }
     val series = if (options.isCombined) {
         val sums = values(0)
         val first = fields.first()
         val field = DisplayField(Field(countName, FieldType.NUMBER, sums.toList()), countName, first.config.copy(unit = null), first.color, first.display)
         listOf(Counts(countName, field, sums, text(first)))
     } else fields.mapIndexed { n, f -> Counts(f.name, f, values(n), text(f)) }
-    return Histogram(mins, DoubleArray(mins.size) { rounded(mins[it] + size, 9) }, BucketScale.LINEAR, series, format::format, size = size)
+    return Histogram(mins, DoubleArray(mins.size) { rounded(mins[it] + size, 9) }, BucketScale.LINEAR, series, format, size = size)
 }
 
 private val STEPS = doubleArrayOf(1.0, 2.0, 2.5, 4.0, 5.0)

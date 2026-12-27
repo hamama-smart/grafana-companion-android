@@ -33,8 +33,10 @@ import io.github.yogevm15.grafana.dashboard.chart.LegendItem
 import io.github.yogevm15.grafana.dashboard.chart.LegendOptions
 import io.github.yogevm15.grafana.dashboard.field.DisplayField
 import io.github.yogevm15.grafana.dashboard.field.calcName
+import io.github.yogevm15.grafana.dashboard.field.formatNumber
 import io.github.yogevm15.grafana.dashboard.field.namedColor
 import io.github.yogevm15.grafana.dashboard.field.reduce
+import io.github.yogevm15.grafana.dashboard.field.thresholdColors
 import io.github.yogevm15.grafana.dashboard.model.MappingResult
 import io.github.yogevm15.grafana.dashboard.model.ValueMapping
 import kotlin.math.max
@@ -75,22 +77,37 @@ internal fun labelStyles(): LabelStyles {
     }
 }
 
-/** Series with what they add up to; and when colors come from the values, what these mean. */
-internal fun legendItems(series: List<DisplayField>, hidden: Set<String>, calcs: List<String>, isDark: Boolean, fallback: Color): List<LegendItem> {
-    val meanings = if (series.size > 6) emptyList() else series.flatMap { f -> f.config.mappings.flatMap(::meanings) }
-        .mapNotNull { (text, color) -> LegendItem(text, namedColor(color, isDark).takeIf { it != Color.Unspecified } ?: return@mapNotNull null) }.distinctBy { it.name }
-    val own = series.filter { !it.isHidden("legend") }.map { f ->
+internal fun seriesItems(series: List<DisplayField>, hidden: Set<String>, calcs: List<String>, fallback: Color): List<LegendItem> =
+    series.filter { !it.isHidden("legend") }.map { f ->
         LegendItem(f.name, f.color.orElse(fallback), calcs.map { calcName(it) to f.display(reduce(f.field, it)).full }, f.name in hidden)
     }
-    // The color of a single series says nothing then.
-    return if (meanings.isNotEmpty() && own.size == 1 && calcs.isEmpty()) meanings else own + meanings
+
+/** Series with what they add up to; and when colors come from the values, what these mean. */
+internal fun legendItems(series: List<DisplayField>, hidden: Set<String>, calcs: List<String>, isDark: Boolean, fallback: Color): List<LegendItem> {
+    val byThreshold = series.filter { it.config.color?.mode == "thresholds" }
+    val thresholds = byThreshold.distinctBy { it.config.thresholds?.steps }.flatMap { f -> thresholdMeanings(f, isDark) }.distinctBy { it.name }
+    val mapped = if (series.size > 6) emptyList() else series.flatMap { f -> f.config.mappings.flatMap(::meanings) }
+        .mapNotNull { (text, color) -> LegendItem(text, namedColor(color, isDark).takeIf { it != Color.Unspecified } ?: return@mapNotNull null) }.distinctBy { it.name }
+    val own = seriesItems(series, hidden, calcs, fallback)
+    // Where thresholds choose the colors, those of the series say nothing, nor does that of a single one with mappings.
+    val isTold = thresholds.isNotEmpty() && byThreshold.size == series.size || mapped.isNotEmpty() && own.size == 1
+    return if (isTold && calcs.isEmpty()) thresholds + mapped else own + mapped
+}
+
+/** "< 10", "10+", "20+". */
+private fun thresholdMeanings(field: DisplayField, isDark: Boolean): List<LegendItem> {
+    val steps = thresholdColors(field.config, isDark, null, null)
+    if (steps.size < 2) return emptyList()
+    val isPercentage = field.config.thresholds?.isPercentage == true
+    fun text(v: Double) = formatNumber(v, if (isPercentage) "percent" else field.config.unit, if (isPercentage) null else field.config.decimals).full
+    return steps.mapIndexed { i, (from, color) -> LegendItem(if (i == 0) "< ${text(steps[1].first)}" else "${text(from)}+", color) }
 }
 
 private fun meanings(mapping: ValueMapping): List<Pair<String, String?>> {
     fun one(what: String, result: MappingResult) = if (result.color == null) null else (result.text ?: what) to result.color
     return when (mapping) {
         is ValueMapping.Values -> mapping.results.entries.sortedBy { it.value.index }.mapNotNull { one(it.key, it.value) }
-        is ValueMapping.Range -> listOfNotNull(one(listOfNotNull(mapping.from, mapping.to).joinToString(" – ") { it.toBigDecimal().stripTrailingZeros().toPlainString() }, mapping.result))
+        is ValueMapping.Range -> listOfNotNull(one(listOfNotNull(mapping.from, mapping.to).joinToString(" – ") { formatNumber(it).full }, mapping.result))
         is ValueMapping.Regex -> listOfNotNull(one(mapping.pattern, mapping.result))
         is ValueMapping.Special -> listOfNotNull(one(mapping.match, mapping.result))
     }
@@ -146,8 +163,6 @@ internal fun Resources.describe(field: DisplayField, name: (Int) -> String): Str
     if (high == low) return "${field.name}: ${field.at(high).full} (${name(high)})"
     return getString(R.string.dash_category_range, field.name, field.at(high).full, name(high), field.at(low).full, name(low))
 }
-
-internal fun Rect.widened(by: Float) = Rect(left - by, top - by, right + by, bottom + by)
 
 /** A faint sign of where in a scrolled chart this is. */
 internal fun DrawScope.drawScrollbar(color: Color, plot: Rect, isVertical: Boolean, scroll: Float, range: Float) {

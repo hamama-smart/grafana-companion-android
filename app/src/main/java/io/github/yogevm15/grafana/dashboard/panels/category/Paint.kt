@@ -10,22 +10,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.assistant.engine.obj
 import io.github.yogevm15.grafana.dashboard.field.DisplayField
-import io.github.yogevm15.grafana.dashboard.field.namedColor
+import io.github.yogevm15.grafana.dashboard.field.thresholdColors
 import io.github.yogevm15.grafana.dashboard.model.asDouble
 import io.github.yogevm15.grafana.dashboard.model.text
 import kotlin.math.max
 import kotlin.math.min
-
-/** Black or white, whichever reads better on this color. */
-internal fun Color.ink(): Color = if (luminance() > 0.36f) Color.Black.copy(alpha = 0.87f) else Color.White
 
 /** How the bars of a series are filled. */
 internal class Fill(field: DisplayField, val color: Color) {
@@ -35,14 +30,18 @@ internal class Fill(field: DisplayField, val color: Color) {
     val outline: Float = (field.config.custom.opt("lineWidth").asDouble() ?: 1.0).toFloat().coerceIn(0f, 10f)
     private val gradient = field.config.custom.text("gradientMode") ?: "none"
     private val mode = field.config.color?.mode.orEmpty()
+    private val hasMappings = field.config.mappings.isNotEmpty()
+    private val isByValue = field.isColoredByValue()
     private val display = field.display
 
     /** Colors along the value axis from [low] to [high], or null when every bar has one color. */
     fun brush(scale: ValueScale, low: Offset, high: Offset): Brush? {
+        // Bars that get their color from a threshold or a mapping are plain.
+        if (isByValue && (hasMappings || !mode.startsWith("continuous"))) return null
         val stops: List<Color> = when (gradient) {
             "opacity" -> listOf(color.copy(alpha = 0.12f), color)
-            "hue" -> listOf(lerp(color, Color.Black, 0.22f), color, lerp(color, Color.White, 0.28f))
-            "scheme" -> if (mode == "thresholds" || mode.startsWith("continuous")) List(48) { i -> display(scale.valueAt(i / 47f)).color.orElse(color) } else return null
+            "hue" -> listOf(color.turned(-25f), color, color.turned(25f))
+            "scheme" -> if (isByValue) List(24) { i -> display(scale.valueAt(i / 23f)).color.orElse(color) } else return null
             else -> return null
         }
         return Brush.linearGradient(stops.map { it.copy(alpha = it.alpha * opacity) }, low, high)
@@ -51,10 +50,15 @@ internal class Fill(field: DisplayField, val color: Color) {
     fun solid(color: Color) = color.copy(alpha = color.alpha * opacity)
 }
 
+private fun Color.turned(degrees: Float): Color {
+    val hsv = FloatArray(3).also { android.graphics.Color.colorToHSV(toArgb(), it) }
+    return Color.hsv((hsv[0] + degrees).mod(360f), hsv[1], hsv[2])
+}
+
 internal fun Color.orElse(other: Color) = if (this == Color.Unspecified) other else this
 
-/** What's seen of a color that lies over the card. */
-internal fun Color.over(card: Color) = compositeOver(card)
+/** Whether values of this field can differ in color, by thresholds, mappings or a scale. */
+internal fun DisplayField.isColoredByValue(): Boolean = config.mappings.isNotEmpty() || display(1.0).isColorByValue
 
 /** Draws bars with round ends, without making new objects for every one of them. */
 internal class BarPainter {
@@ -83,7 +87,9 @@ internal class BarPainter {
 }
 
 /** `custom.thresholdsStyle`: lines and areas at the field's thresholds. */
-internal class ThresholdMarks(private val steps: List<Pair<Float, Color>>, private val hasLines: Boolean, private val isDashed: Boolean, private val hasAreas: Boolean) {
+internal class ThresholdMarks(
+    private val steps: List<Pair<Float, Color>>, private val hasLines: Boolean, private val isDashed: Boolean, private val hasAreas: Boolean,
+) {
     fun DrawScope.draw(plot: Rect, isVertical: Boolean) {
         fun at(f: Float) = if (isVertical) plot.bottom - plot.height * f else plot.left + plot.width * f
         if (hasAreas) steps.forEachIndexed { i, (from, color) ->
@@ -107,13 +113,8 @@ internal class ThresholdMarks(private val steps: List<Pair<Float, Color>>, priva
         fun of(field: DisplayField, scale: ValueScale, isDark: Boolean): ThresholdMarks? {
             val mode = field.config.custom.obj("thresholdsStyle")?.text("mode") ?: return null
             if (mode == "off" || mode == "series") return null
-            val thresholds = field.config.thresholds ?: return null
-            val low = field.config.min ?: scale.min
-            val high = field.config.max ?: scale.max
-            val steps = thresholds.steps.map { s ->
-                val v = if (s.value == Double.NEGATIVE_INFINITY) scale.min else if (thresholds.isPercentage) low + (high - low) * s.value / 100 else s.value
-                scale.at(v) to namedColor(s.color, isDark).orElse(field.color)
-            }
+            val steps = thresholdColors(field.config, isDark, field.config.min ?: scale.min, field.config.max ?: scale.max)
+                .map { (v, color) -> scale.at(maxOf(v, scale.min)) to color }
             return ThresholdMarks(steps, hasLines = mode != "area", isDashed = "dashed" in mode, hasAreas = "area" in mode)
         }
     }

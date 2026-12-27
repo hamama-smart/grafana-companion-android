@@ -78,7 +78,7 @@ internal fun joinByTime(frames: List<DisplayFrame>): DisplayFrame {
 }
 
 private fun DisplayField.with(values: List<Any?>, row: (Int) -> Int) =
-    DisplayField(field.copy(values = values), name, config, color, display, { r -> row(r).let { if (it < 0) emptyList() else links(it) } })
+    DisplayField(field.copy(values = values), name, config, color, display, { r -> row(r).let { if (it < 0) emptyList() else links(it) } }, origin)
 
 internal fun DisplayField.isHidden(from: String): Boolean = config.custom.obj("hideFrom")?.optBoolean(from) == true
 

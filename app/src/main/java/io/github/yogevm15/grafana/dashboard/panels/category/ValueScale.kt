@@ -1,8 +1,8 @@
 package io.github.yogevm15.grafana.dashboard.panels.category
 
 import io.github.yogevm15.grafana.assistant.engine.obj
-import io.github.yogevm15.grafana.assistant.ui.chart.axisLabels
 import io.github.yogevm15.grafana.assistant.ui.chart.valueAxis
+import io.github.yogevm15.grafana.dashboard.field.formatNumber
 import io.github.yogevm15.grafana.dashboard.model.FieldConfig
 import io.github.yogevm15.grafana.dashboard.model.asDouble
 import io.github.yogevm15.grafana.dashboard.model.text
@@ -32,7 +32,6 @@ internal data class ScaleOptions(
     val isCentered: Boolean = false,
     val logBase: Double? = null,
     val unit: String? = null,
-    val decimals: Int? = null,
 ) {
     companion object {
         /** Fields that share an axis also share their settings: the widest range wins. */
@@ -44,7 +43,7 @@ internal data class ScaleOptions(
                 customs.mapNotNull { it.opt("axisSoftMin").asDouble() }.minOrNull(), customs.mapNotNull { it.opt("axisSoftMax").asDouble() }.maxOrNull(),
                 customs.any { it.optBoolean("axisCenteredZero") },
                 log?.let { it.opt("log").asDouble()?.takeIf { b -> b > 1 } ?: 2.0 },
-                configs.firstNotNullOfOrNull { it.unit }, configs.firstNotNullOfOrNull { it.decimals },
+                configs.firstNotNullOfOrNull { it.unit },
             )
         }
     }
@@ -69,9 +68,12 @@ internal class ValueScale(val min: Double, val max: Double, val ticks: List<Doub
 /**
  * An axis for bars, so it includes zero unless someone set where it starts. [low] and [high] are the ends of the data and
  * [lowest] the smallest value above zero, where a logarithmic axis starts. [whole] is for counts, that have no halves.
+ * [text] writes a value with a number of decimals, or as many as it needs.
  */
-internal fun valueScale(low: Double, high: Double, lowest: Double, options: ScaleOptions, target: Int, whole: Boolean = false): ValueScale {
-    if (options.logBase != null && high > 0) return logScale(lowest, high, options, options.logBase, target)
+internal fun valueScale(
+    low: Double, high: Double, lowest: Double, options: ScaleOptions, target: Int, whole: Boolean = false, text: (Double, Int?) -> String,
+): ValueScale {
+    if (options.logBase != null && high > 0) return logScale(lowest, high, options, options.logBase, target, text)
     var lo = options.min ?: minOf(low.orZero(), options.softMin ?: 0.0)
     var hi = options.max ?: maxOf(high.orZero(), options.softMax ?: 0.0)
     if (options.isCentered) {
@@ -91,7 +93,7 @@ internal fun valueScale(low: Double, high: Double, lowest: Double, options: Scal
     var ticks = nice.ticks.filter { it >= from - slack && it <= to + slack }
     if (whole) ticks = ticks.filter { abs(it - Math.rint(it)) < 1e-9 }
     ticks = spread(ticks, target + 1)
-    return ValueScale(from, to, ticks, axisLabels(ticks, options.unit, options.decimals))
+    return ValueScale(from, to, ticks, tickLabels(ticks, text, options.unit))
 }
 
 /** Every second, fourth… of them, zero included, so that about [most] are left. */
@@ -102,7 +104,13 @@ private fun spread(ticks: List<Double>, most: Int): List<Double> {
     return some.firstOrNull { it.size <= most } ?: some.lastOrNull() ?: ticks
 }
 
-private fun logScale(lowest: Double, high: Double, options: ScaleOptions, base: Double, target: Int): ValueScale {
+/** With as few decimals as tell them apart. */
+private fun tickLabels(ticks: List<Double>, text: (Double, Int?) -> String, unit: String?): List<String> =
+    (sequenceOf(null) + (0..8)).map { decimals -> ticks.map { text(it, decimals) } }.firstOrNull { it.distinct().size == it.size }
+        // Mappings can give several the same text.
+        ?: ticks.map { formatNumber(it, unit).full }
+
+private fun logScale(lowest: Double, high: Double, options: ScaleOptions, base: Double, target: Int, text: (Double, Int?) -> String): ValueScale {
     fun power(v: Double) = ln(v) / ln(base)
     val from = options.min?.takeIf { it > 0 } ?: options.softMin?.takeIf { it > 0 && it <= lowest }
         // One step below the smallest, or its bar would have no height.
@@ -112,7 +120,7 @@ private fun logScale(lowest: Double, high: Double, options: ScaleOptions, base: 
     val last = floor(power(to) + 1e-9).toInt()
     val step = ceil((last - first + 1) / target.coerceAtLeast(2).toDouble()).toInt().coerceAtLeast(1)
     val ticks = (first..last step step).map { base.pow(it) }
-    return ValueScale(from, to, ticks, ticks.map { axisLabels(listOf(it), options.unit, options.decimals).first() }, base)
+    return ValueScale(from, to, ticks, ticks.map { text(it, null) }, base)
 }
 
 private fun Double.orZero() = if (isFinite()) this else 0.0

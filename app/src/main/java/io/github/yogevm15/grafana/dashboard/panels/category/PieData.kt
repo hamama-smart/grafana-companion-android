@@ -4,7 +4,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.IntSize
-import io.github.yogevm15.grafana.assistant.engine.ValueFormat
 import io.github.yogevm15.grafana.assistant.engine.arr
 import io.github.yogevm15.grafana.assistant.engine.obj
 import io.github.yogevm15.grafana.assistant.engine.strings
@@ -12,6 +11,7 @@ import io.github.yogevm15.grafana.dashboard.field.DisplayFrame
 import io.github.yogevm15.grafana.dashboard.field.ReducedValue
 import io.github.yogevm15.grafana.dashboard.field.ResolvedLink
 import io.github.yogevm15.grafana.dashboard.field.classicColor
+import io.github.yogevm15.grafana.dashboard.field.formatNumber
 import io.github.yogevm15.grafana.dashboard.field.reduceValues
 import io.github.yogevm15.grafana.dashboard.model.text
 import java.util.Locale
@@ -22,7 +22,6 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.sin
 import org.json.JSONObject
 
@@ -78,7 +77,7 @@ internal fun slices(frames: List<DisplayFrame>, options: PieOptions): List<Slice
 /** All slices together, or null when their units differ. */
 internal fun totalText(slices: List<Slice>): String? {
     if (slices.isEmpty() || slices.distinctBy { it.unit }.size > 1) return null
-    return ValueFormat(slices[0].unit, slices.mapNotNull { it.decimals }.maxOrNull()).format(slices.sumOf { it.weight })
+    return formatNumber(slices.sumOf { it.weight }, slices[0].unit, slices.mapNotNull { it.decimals }.maxOrNull()).full
 }
 
 /** A share of the whole. Without [decimals], small ones still get one, and nothing that's there reads as 0%. */
@@ -134,14 +133,17 @@ internal class OutsideLabel(val index: Int, val box: Rect, val line: List<Offset
  * Puts labels to the left and right of a pie at the height of their slices, moved apart as little as possible where they'd
  * overlap. The smallest slices go without when there's no room for all, or when the line to them would cross the pie.
  */
-internal fun outsideLabels(slices: List<Pair<Int, Pair<Float, Float>>>, sizes: Map<Int, IntSize>, radius: Float, halfHeight: Float, reach: Float, gap: Float): List<OutsideLabel> =
+internal fun outsideLabels(
+    slices: List<Pair<Int, Pair<Float, Float>>>, sizes: Map<Int, IntSize>, radius: Float, halfHeight: Float, reach: Float, gap: Float,
+): List<OutsideLabel> =
     slices.groupBy { (_, a) -> (a.first + a.second / 2) < PI }.flatMap { (isRight, side) ->
         var kept = side
         while (kept.isNotEmpty()) {
             val sorted = kept.sortedBy { (_, a) -> onCircle(a.first + a.second / 2, radius).y }
             val heights = sorted.map { sizes.getValue(it.first).height + gap }
             if (heights.sum() <= halfHeight * 2 + gap) {
-                val tops = settle(sorted.mapIndexed { i, (_, a) -> onCircle(a.first + a.second / 2, radius + reach / 2).y - (heights[i] - gap) / 2 }, heights, -halfHeight, halfHeight + gap)
+                val wanted = sorted.mapIndexed { i, (_, a) -> onCircle(a.first + a.second / 2, radius + reach / 2).y - (heights[i] - gap) / 2 }
+                val tops = settle(wanted, heights, -halfHeight, halfHeight + gap)
                 val labels = sorted.mapIndexed { i, (index, a) -> outside(index, a.first + a.second / 2, isRight, tops[i], sizes.getValue(index), radius, reach, gap) }
                 if (labels.none { crosses(it.line, radius) }) return@flatMap labels
             }

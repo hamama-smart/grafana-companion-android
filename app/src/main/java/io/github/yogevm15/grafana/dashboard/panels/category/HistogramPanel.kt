@@ -32,13 +32,13 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.R
-import io.github.yogevm15.grafana.assistant.engine.ValueFormat
 import io.github.yogevm15.grafana.assistant.engine.obj
 import io.github.yogevm15.grafana.dashboard.chart.LegendItem
 import io.github.yogevm15.grafana.dashboard.chart.LegendOptions
 import io.github.yogevm15.grafana.dashboard.chart.TooltipRow
 import io.github.yogevm15.grafana.dashboard.chart.isolate
 import io.github.yogevm15.grafana.dashboard.chart.toggle
+import io.github.yogevm15.grafana.dashboard.field.formatNumber
 import io.github.yogevm15.grafana.dashboard.model.text
 import io.github.yogevm15.grafana.dashboard.panels.PanelProps
 import kotlin.math.abs
@@ -61,9 +61,10 @@ fun HistogramPanel(props: PanelProps, modifier: Modifier = Modifier) {
     val shown = remember(data, hidden) { data.series.indices.filter { data.series[it].name !in hidden } }
     val legend = remember(props.panel) { LegendOptions.of(props.panel.options) }
     val fallback = MaterialTheme.colorScheme.primary
+    // A single count is called after its frame rather than its field.
     val items = remember(data, hidden, legend, fallback) {
-        legendItems(data.series.map { it.field }, hidden, legend.calcs, props.isDark, fallback).mapIndexed { i, item ->
-            data.series.getOrNull(i)?.takeIf { data.series.size == 1 && it.name != item.name }?.let { LegendItem(it.name, item.color, item.values, item.isHidden) } ?: item
+        data.series.filter { !it.field.isHidden("legend") }.zip(seriesItems(data.series.map { it.field }, emptySet(), legend.calcs, fallback)) { s, item ->
+            LegendItem(s.name, item.color, item.values, s.name in hidden)
         }
     }
     ChartFrame(items, legend, { chosen = isolate(it, names, hidden) }, { chosen = toggle(it, hidden) }, modifier, props.isExpanded) { m ->
@@ -89,7 +90,9 @@ private class HistogramPlan(
     }
 }
 
-private fun Density.planHistogram(data: Histogram, shown: List<Int>, stacking: Stacking, width: Float, height: Float, measurer: TextMeasurer, styles: LabelStyles, colors: List<Fill>): HistogramPlan? {
+private fun Density.planHistogram(
+    data: Histogram, shown: List<Int>, stacking: Stacking, width: Float, height: Float, measurer: TextMeasurer, styles: LabelStyles, colors: List<Fill>,
+): HistogramPlan? {
     if (shown.isEmpty() || width < 24.dp.toPx() || height < 24.dp.toPx()) return null
     val line = measurer.label("0", styles.axis).size.height.toFloat()
     val gap = 6.dp.toPx()
@@ -99,8 +102,8 @@ private fun Density.planHistogram(data: Histogram, shown: List<Int>, stacking: S
     val isPercent = stacking == Stacking.PERCENT
     val isWhole = !isPercent && shown.all { s -> data.series[s].values.all { it % 1.0 == 0.0 } }
     val target = ((height - line * 2) / 40.dp.toPx()).toInt().coerceIn(1, 6)
-    val scale = if (isPercent) valueScale(0.0, 1.0, 1.0, ScaleOptions(max = 1.0, unit = "percentunit"), target)
-    else valueScale(0.0, high, 1.0, ScaleOptions(unit = config.unit.takeIf { it == "short" }), target, isWhole)
+    val unit = if (isPercent) "percentunit" else config.unit.takeIf { it == "short" }
+    val scale = valueScale(0.0, if (isPercent) 1.0 else high, 1.0, ScaleOptions(), target, isWhole) { v, decimals -> formatNumber(v, unit, decimals).full }
     val options = AxisOptions(config)
     val axis = if (options.placement == "hidden") null
     else ValueAxisMarks(scale, scale.labels.map { measurer.label(it, styles.axis) }, options, Color.Unspecified, options.placement == "right")
@@ -165,7 +168,7 @@ private fun Density.planHistogram(data: Histogram, shown: List<Int>, stacking: S
         val offset = from - first * data.size
         val widest = max(measurer.label(data.text(from), styles.axis).size.width, measurer.label(data.text(to), styles.axis).size.width) + 14.dp.toPx()
         val every = edgeStep(count + 1, (plot.width / widest).toInt() + 1)
-        for (i in 0..count) if ((first + i) % every == 0L) (first + i).let { add(x(it * data.size + offset), data.text(Math.rint((it * data.size + offset) * 1e9) / 1e9)) }
+        for (i in first..first + count) if (i % every == 0L) (i * data.size + offset).let { add(x(it), data.text(Math.rint(it * 1e9) / 1e9)) }
     } else {
         val widest = (0..n step max(1, n / 40)).maxOf { measurer.label(data.edge(it), styles.axis).size.width } + 10.dp.toPx()
         val every = if (isOrdinal) ceil((n + 1f) / ((plot.width / widest).toInt() + 1)).toInt() else 1
@@ -187,7 +190,9 @@ private fun Buckets(props: PanelProps, data: Histogram, shown: List<Int>, modifi
     val height = constraints.maxHeight.toFloat()
     val stacking = remember(data) { Stacking.of(data.series.firstOrNull()?.field?.config?.custom?.obj("stacking")?.text("mode")) }
     val fills = remember(data, scheme) { data.series.map { Fill(it.field, it.field.color.orElse(scheme.primary)) } }
-    val plan = remember(data, shown, stacking, width, height, density, styles, fills) { density.planHistogram(data, shown, stacking, width, height, measurer, styles, fills) }
+    val plan = remember(data, shown, stacking, width, height, density, styles, fills) {
+        density.planHistogram(data, shown, stacking, width, height, measurer, styles, fills)
+    }
     if (plan == null) return@BoxWithConstraints
     val motion = rememberMotion(plan.keys, plan.starts, plan.ends)
     val tooltip = remember(props.panel) { TooltipOptions(props.panel.options) }
@@ -251,11 +256,12 @@ private fun Buckets(props: PanelProps, data: Histogram, shown: List<Int>, modifi
             val sum = shown.sumOf { data.series[it].values[b] }
             val (rows, more) = tooltip.rows(shown.filter { !data.series[it].field.isHidden("tooltip") }.map { s ->
                 val c = data.series[s]
-                val share = if (stacking == Stacking.PERCENT && sum > 0) " · " + ValueFormat("percentunit", 1).format(c.values[b] / sum) else ""
+                val share = if (stacking == Stacking.PERCENT && sum > 0) " · " + formatNumber(c.values[b] / sum, "percentunit").full else ""
                 c.values[b] to TooltipRow(c.name, c.text(c.values[b]) + share, fills[s].color, s == pick?.second)
             }, most)
             val top = plan.columns.filter { it.bucket == b }.maxOfOrNull { it.to } ?: 0f
-            Picked(data.range(b), if (tooltip.isShown) rows else emptyList(), Rect(plan.lefts[b], plan.plot.bottom - plan.plot.height * top, plan.rights[b], plan.plot.bottom), true, more)
+            val around = Rect(plan.lefts[b], plan.plot.bottom - plan.plot.height * top, plan.rights[b], plan.plot.bottom)
+            Picked(data.range(b), if (tooltip.isShown) rows else emptyList(), around, true, more)
         }
     }
     PickedCard(card, { props.host.openLinks(card?.title.orEmpty(), it) })

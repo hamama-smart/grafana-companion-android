@@ -12,8 +12,8 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.yogevm15.grafana.assistant.engine.ValueFormat
 import io.github.yogevm15.grafana.dashboard.field.DisplayField
+import io.github.yogevm15.grafana.dashboard.field.formatNumber
 import io.github.yogevm15.grafana.dashboard.frame.FieldType
 import java.time.Instant
 import java.time.ZoneId
@@ -131,7 +131,9 @@ internal fun categoryNames(category: DisplayField, zone: ZoneId, locale: Locale)
     val times = category.field.times.filter { it != 0L }.sorted()
     val step = times.zipWithNext { a, b -> b - a }.filter { it > 0 }.minOrNull() ?: 0L
     val span = if (times.isEmpty()) 0L else times.last() - times.first()
-    return { row -> category.field.values.getOrNull(row)?.let { timeName(category.field.times[row], if (step == 0L) 60_000L else step, span, zone, locale) }.orEmpty() }
+    return { row ->
+        if (category.field.values.getOrNull(row) == null) "" else timeName(category.field.times[row], if (step == 0L) 60_000L else step, span, zone, locale)
+    }
 }
 
 private const val MAX_BARS = 4000
@@ -183,11 +185,13 @@ internal fun Density.planBars(
         val configs = own.map { fields[it].config }
         var scaling = ScaleOptions.of(configs)
         if (options.stacking == Stacking.PERCENT) {
-            scaling = ScaleOptions(if (low < 0) -1.0 else 0.0, if (high > 0) 1.0 else 0.0, unit = "percentunit", decimals = scaling.decimals)
+            scaling = ScaleOptions(if (low < 0) -1.0 else 0.0, if (high > 0) 1.0 else 0.0)
         }
         val first = fields[own.first()]
         val target = (if (isVertical) (height - line * 2) / 40.dp.toPx() else width / 88.dp.toPx()).toInt().coerceIn(1, 6)
-        val scale = valueScale(low, high, lowest, scaling, target)
+        val scale = valueScale(low, high, lowest, scaling, target) { v, decimals ->
+            if (options.stacking == Stacking.PERCENT) formatNumber(v, "percentunit", decimals).full else first.tick(v, decimals)
+        }
         val axis = AxisOptions(first.config)
         val color = if (axis.isSeriesColored) first.color.orElse(fallback) else Color.Unspecified
         val isFar = if (axis.placement == "right") true else g > 0
@@ -230,7 +234,8 @@ internal fun Density.planBars(
         if (near?.options?.label != null) bottom -= captions
         if (far?.options?.label != null) top += captions
         // Half of the last label is beyond the end of the axis.
-        visible.maxOfOrNull { a -> if (a.scale.ticks.isEmpty() || a.scale.at(a.scale.ticks.last()) < 0.95f) 0 else a.labels.last().size.width / 2 }?.let { right -= it }
+        visible.maxOfOrNull { a -> if (a.scale.ticks.isEmpty() || a.scale.at(a.scale.ticks.last()) < 0.95f) 0 else a.labels.last().size.width / 2 }
+            ?.let { right -= it }
     }
 
     if (isVertical && !isTime && options.rotation != 0f && widest > (right - left) / rows.size) {
@@ -239,8 +244,12 @@ internal fun Density.planBars(
         if (options.rotation > 0) right -= beyond.coerceIn(0f, width * 0.2f) else left = max(left, beyond.coerceIn(0f, width * 0.2f))
     }
     val room = if (isVertical) right - left else bottom - top
-    val longest = if (isTime) 5.dp.toPx() else if (isVertical) max(20.dp.toPx(), beside * 10.dp.toPx() + 8.dp.toPx()) else max(30.dp.toPx(), beside * 12.dp.toPx() + 10.dp.toPx())
-    val step = if (isExpanded) max(room / rows.size, longest) else room / rows.size
+    val comfortable = when {
+        isTime -> 5.dp
+        isVertical -> maxOf(20.dp, 10.dp * beside + 8.dp)
+        else -> maxOf(30.dp, 12.dp * beside + 10.dp)
+    }
+    val step = if (isExpanded) max(room / rows.size, comfortable.toPx()) else room / rows.size
     val categories = if (!hasNames) null else if (!isVertical) {
         val lines = if (step >= line * 2.1f) 2 else 1
         val every = ceil(line * 0.95f / step).toInt().coerceAtLeast(1)
@@ -266,6 +275,7 @@ internal fun Density.planBars(
     val start = (step - groupSize) / 2
     val scaleOf = keys.map { key -> axes[groups.indexOf(key)].scale }
     val hasNamesTwice = data.rows <= 400 && (0 until data.rows).mapTo(HashSet()) { name(it) }.size < data.rows
+    val isByValue = fields.map { it.isColoredByValue() }
     val bars = ArrayList<Bar>()
     val firsts = IntArray(rows.size + 1)
     rows.forEachIndexed { g, row ->
@@ -274,10 +284,10 @@ internal fun Density.planBars(
         fun add(i: Int, place: Int, isEnd: Boolean) {
             val scale = scaleOf[i]
             val from = if (isStacked) ends[i * 2] else scale.zero
-            val color = barColor(data, shown[i], row).orElse(fallback)
+            val color = (data.colors?.at(row)?.color ?: if (isByValue[i]) fields[i].at(row).color else fields[i].color).orElse(fallback)
             // The same name can come twice, then only the row tells them apart.
             val key = fields[i].name + "\u0000" + if (hasNamesTwice) row else name(row)
-            bars += Bar(g, row, shown[i], start + place * pitch, if (isStacked) groupSize else size, scale.at(max(from, if (scale.logBase != null) scale.min else from)), scale.at(ends[i * 2 + 1]), color, isEnd, key)
+            bars += Bar(g, row, shown[i], start + place * pitch, if (isStacked) groupSize else size, scale.at(from), scale.at(ends[i * 2 + 1]), color, isEnd, key)
         }
         if (isStacked) {
             val lastUp = fields.indices.lastOrNull { ends[it * 2 + 1] > ends[it * 2] }
@@ -295,13 +305,15 @@ internal fun Density.planBars(
     if (options.showValue != "never" && bars.isNotEmpty()) {
         fun text(bar: Bar): String {
             val field = data.series[bar.series]
-            val raw = field.field.numbers[bar.row]
-            return if (options.stacking != Stacking.PERCENT) field.at(bar.row).full
-            else ValueFormat("percentunit", field.config.decimals).format(abs(bar.to - bar.from).toDouble().let { if (raw < 0) -it else it })
+            if (options.stacking != Stacking.PERCENT) return field.at(bar.row).full
+            val total = values(bar.row).sumOf { if (it.isFinite()) abs(it) else 0.0 }
+            return formatNumber(field.field.numbers[bar.row] / total.coerceAtLeast(Double.MIN_VALUE), "percentunit", field.config.decimals).full
         }
-        plot = labelBars(bars, ::text, isVertical, isStacked, plot, step, if (isStacked) groupSize else pitch, options, measurer, styles.value, axes.maxOf { a -> a.scale.at(a.scale.zero) }, if (visible.any { it.options.label != null }) captions else 0f)
+        val zero = axes.maxOf { a -> a.scale.at(a.scale.zero) }
+        val above = if (visible.any { it.options.label != null }) captions else 0f
+        plot = labelBars(bars, ::text, isVertical, isStacked, plot, step, if (isStacked) groupSize else pitch, options, measurer, styles.value, zero, above)
     }
-    val brushes = fields.indices.mapNotNull { i ->
+    val brushes = if (data.colors != null) emptyMap() else fields.indices.mapNotNull { i ->
         val color = fields[i].color.orElse(fallback)
         val ends = if (isVertical) Offset(0f, plot.bottom) to Offset(0f, plot.top) else Offset(plot.left, 0f) to Offset(plot.right, 0f)
         Fill(fields[i], color).brush(scaleOf[i], ends.first, ends.second)?.let { shown[i] to it }
@@ -359,16 +371,6 @@ private fun Density.verticalNames(
     return CategoryLabels(rows, name, measurer, style, every, phase(every), (every * step - space).toInt(), 1) to line
 }
 
-private fun barColor(data: BarData, series: Int, row: Int): Color {
-    data.colors?.let { return it.at(row).color }
-    val field = data.series[series]
-    val mode = field.config.color?.mode.orEmpty()
-    if (mode == "thresholds" || mode.startsWith("continuous") || field.config.mappings.isNotEmpty()) {
-        field.at(row).let { if (it.isColorByValue) return it.color }
-    }
-    return field.color
-}
-
 private val VALUE_SIZES = floatArrayOf(12f, 11f, 10f)
 
 /** Gives bars their values where they can be read, and returns the plot with the room they need outside the bars. */
@@ -397,13 +399,18 @@ private fun Density.labelBars(
     val up = bars.any { it.to >= it.from }
     val down = bars.any { it.to < it.from }
     if (!isVertical) {
-        val labels = sizes.map(::measured).firstOrNull { all -> all.first().size.height * 0.8f <= size && all.maxOf { it.size.width } <= plot.width * 0.32f } ?: if (isForced) measured(sizes.last()) else return plot
+        val labels = sizes.map(::measured).firstOrNull { all -> all.first().size.height * 0.8f <= size && all.maxOf { it.size.width } <= plot.width * 0.32f }
+            ?: if (isForced) measured(sizes.last()) else return plot
         bars.zip(labels).forEach { (bar, t) -> bar.label = t }
         val room = labels.maxOf { it.size.width } + gap * 2
         // The longest bar needs room for its value behind its end.
-        val overUp = bars.zip(labels).maxOf { (b, t) -> if (b.to < b.from) 0f else room(b.to, t.size.width + gap * 2, plot.width) }
-        val overDown = bars.zip(labels).maxOf { (b, t) -> if (b.to >= b.from) 0f else room(1 - b.to, t.size.width + gap * 2, plot.width) }
-        return Rect(plot.left + if (down) min(overDown, room) else 0f, plot.top, plot.right - if (up) min(overUp, room) else 0f, plot.bottom)
+        var left = 0f
+        var right = 0f
+        repeat(2) {
+            right = bars.zip(labels).maxOf { (b, t) -> if (b.to < b.from) 0f else room(b.to, t.size.width + gap * 2, plot.width - left) }.coerceAtMost(room)
+            left = bars.zip(labels).maxOf { (b, t) -> if (b.to >= b.from) 0f else room(1 - b.to, t.size.width + gap * 2, plot.width - right) }.coerceAtMost(room)
+        }
+        return Rect(plot.left + left, plot.top, plot.right - right, plot.bottom)
     }
 
     // Upright bars can have wide values: side by side as long as none hides another or a neighbor.
@@ -423,7 +430,10 @@ private fun Density.labelBars(
             if (bar.to >= bar.from) Rect(x - t.size.width / 2f, y - gap - t.size.height, x + t.size.width / 2f, y - gap)
             else Rect(x - t.size.width / 2f, y + gap, x + t.size.width / 2f, y + gap + t.size.height)
         }
-        val bodies = bars.map { b -> (inner.left + b.group * step + b.offset).let { x -> Rect(x, inner.bottom - inner.height * max(b.from, b.to), x + b.size, inner.bottom - inner.height * min(b.from, b.to)) } }
+        val bodies = bars.map { b ->
+            val x = inner.left + b.group * step + b.offset
+            Rect(x, inner.bottom - inner.height * max(b.from, b.to), x + b.size, inner.bottom - inner.height * min(b.from, b.to))
+        }
         // Digits don't fill their line, so these can touch.
         val inks = boxes.map { Rect(it.left + 0.5.dp.toPx(), it.top + it.height * 0.16f, it.right - 0.5.dp.toPx(), it.bottom - it.height * 0.16f) }
         val kept = BooleanArray(bars.size)

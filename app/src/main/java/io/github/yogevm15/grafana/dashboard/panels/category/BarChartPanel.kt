@@ -21,8 +21,9 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -39,12 +40,13 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.R
-import io.github.yogevm15.grafana.assistant.engine.ValueFormat
 import io.github.yogevm15.grafana.assistant.ui.chart.fullTime
 import io.github.yogevm15.grafana.dashboard.chart.LegendOptions
 import io.github.yogevm15.grafana.dashboard.chart.TooltipRow
 import io.github.yogevm15.grafana.dashboard.chart.isolate
 import io.github.yogevm15.grafana.dashboard.chart.toggle
+import io.github.yogevm15.grafana.dashboard.field.contrastText
+import io.github.yogevm15.grafana.dashboard.field.formatNumber
 import io.github.yogevm15.grafana.dashboard.frame.FieldType
 import io.github.yogevm15.grafana.dashboard.panels.PanelProps
 import java.util.Locale
@@ -58,8 +60,8 @@ import kotlin.math.min
 fun BarChartPanel(props: PanelProps, modifier: Modifier = Modifier) {
     val options = remember(props.panel) { BarOptions(props.panel.options) }
     val data = remember(props.frames, options) { barData(props.frames, options) }
-    if (data.category == null) return Note(stringResource(R.string.dash_category_needs_names), modifier)
-    if (data.series.isEmpty()) return Note(stringResource(R.string.dash_category_needs_numbers), modifier)
+    if (data.category == null && props.frames.any { it.rows > 0 }) return Note(stringResource(R.string.dash_category_needs_names), modifier)
+    if (data.category == null || data.series.isEmpty()) return Note(stringResource(R.string.dash_category_needs_numbers), modifier)
 
     // Null until someone uses the legend; until then the dashboard decides.
     var chosen by remember(props.id) { mutableStateOf<Set<String>?>(null) }
@@ -157,11 +159,13 @@ private fun Bars(props: PanelProps, data: BarData, shown: List<Int>, options: Ba
                         val text = measurer.label(it, styles.axis, size.width.toInt())
                         drawText(text, topLeft = Offset(plan.plot.center.x - text.size.width / 2f, size.height - text.size.height))
                     }
-                    clipRect(plan.plot.left, if (plan.isVertical) 0f else plan.plot.top, if (plan.isVertical) plan.plot.right else size.width, if (plan.isVertical) size.height else plan.plot.bottom) {
+                    // Along the values there's room for labels beyond the plot.
+                    val space = if (plan.isVertical) plan.plot.copy(top = 0f, bottom = size.height) else plan.plot.copy(left = plan.namesAt, right = size.width)
+                    clipRect(space.left, space.top, space.right, space.bottom) {
                         if (focus != null) {
-                            val group = plan.rows.indexOf(focus.row)
-                            val band = if (plan.isVertical) Rect(plan.plot.left + group * plan.step - offset, plan.plot.top, plan.plot.left + (group + 1) * plan.step - offset, plan.plot.bottom)
-                            else Rect(plan.plot.left, plan.plot.top + group * plan.step - offset, size.width, plan.plot.top + (group + 1) * plan.step - offset)
+                            val at = plan.rows.indexOf(focus.row) * plan.step - offset
+                            val band = if (plan.isVertical) plan.plot.copy(left = plan.plot.left + at, right = plan.plot.left + at + plan.step)
+                            else Rect(plan.plot.left, plan.plot.top + at, size.width, plan.plot.top + at + plan.step)
                             drawRoundRect(scheme.onSurface.copy(alpha = 0.07f), band.topLeft, band.size, CornerRadius(min(6.dp.toPx(), plan.step / 4)))
                         }
                         thresholds?.run { draw(plan.plot, plan.isVertical) }
@@ -188,7 +192,8 @@ private fun Bars(props: PanelProps, data: BarData, shown: List<Int>, options: Ba
                         }
                         for (i in plan.firsts[first] until plan.firsts[last + 1]) {
                             val bar = plan.bars[i]
-                            drawValue(plan, bar, plan.rect(bar, motion.at(i, 0), motion.at(i, 1), offset), motion.done, scheme.onSurface, scheme.surfaceContainerLow, fills[bar.series], isDim(bar))
+                            val rect = plan.rect(bar, motion.at(i, 0), motion.at(i, 1), offset)
+                            drawValue(plan, bar, rect, motion.done, scheme.onSurface, scheme.surfaceContainerLow, fills[bar.series], isDim(bar))
                         }
                     }
                     drawScrollbar(scheme.onSurfaceVariant.copy(alpha = 0.4f), plan.plot, plan.isVertical, offset, plan.scrollRange)
@@ -202,16 +207,19 @@ private fun Bars(props: PanelProps, data: BarData, shown: List<Int>, options: Ba
             val group = plan.rows.indexOf(p.row)
             val inGroup = (plan.firsts[group] until plan.firsts[group + 1]).map { plan.bars[it] }
             val near = if (tooltip.isMulti) inGroup else inGroup.filter { it.series == p.series }
-            val around = near.map { plan.rect(it, it.from, it.to, scroll.floatValue) }.reduce { a, b -> Rect(min(a.left, b.left), min(a.top, b.top), max(a.right, b.right), max(a.bottom, b.bottom)) }
+            val around = near.map { plan.rect(it, it.from, it.to, scroll.floatValue) }
+                .reduce { a, b -> Rect(min(a.left, b.left), min(a.top, b.top), max(a.right, b.right), max(a.bottom, b.bottom)) }
             val all = shown.filter { !data.series[it].isHidden("tooltip") }.map { i ->
                 val field = data.series[i]
                 val v = field.field.numbers.getOrElse(p.row) { Double.NaN }
                 v to TooltipRow(field.name, valueText(data, shown, i, p.row, options.stacking), barTint(plan, i, p.row, fills[i].color), i == p.series)
             }
             val (rows, more) = tooltip.rows(all, most)
-            val rest = data.rest.filter { !it.isHidden("tooltip") && !it.isHidden("viz") }.take(3).map { TooltipRow(it.name, it.at(p.row).full) }.filter { it.value.isNotEmpty() }
+            val rest = data.rest.filter { !it.isHidden("tooltip") && !it.isHidden("viz") }.take(3)
+                .map { TooltipRow(it.name, it.at(p.row).full) }.filter { it.value.isNotEmpty() }
             val title = if (data.category!!.type == FieldType.TIME && data.category.config.unit == null) {
-                (data.category.field.values.getOrNull(p.row) as? Number)?.let { fullTime(it.toLong(), props.window.to - props.window.from, props.zone, locale) } ?: name(p.row)
+                (data.category.field.values.getOrNull(p.row) as? Number)
+                    ?.let { fullTime(it.toLong(), props.window.to - props.window.from, props.zone, locale) } ?: name(p.row)
             } else name(p.row)
             Picked(title, if (tooltip.isShown) rows + rest else emptyList(), around, plan.isVertical, more, data.series[p.series].links(p.row))
         }
@@ -228,8 +236,10 @@ private fun Rect.shortened(by: Float, isVertical: Boolean, isUp: Boolean): Rect 
     else -> if (isUp) copy(right = right - by) else copy(left = left + by)
 }
 
-private fun barTint(plan: BarPlan, series: Int, row: Int, color: Color): Color =
-    plan.rows.indexOf(row).let { g -> (plan.firsts[g] until plan.firsts[g + 1]).firstOrNull { plan.bars[it].series == series } }?.let { plan.bars[it].color } ?: color
+private fun barTint(plan: BarPlan, series: Int, row: Int, color: Color): Color {
+    val group = plan.rows.indexOf(row)
+    return (plan.firsts[group] until plan.firsts[group + 1]).map { plan.bars[it] }.firstOrNull { it.series == series }?.color ?: color
+}
 
 /** The value, and its share where that's what the bar shows. */
 private fun valueText(data: BarData, shown: List<Int>, series: Int, row: Int, stacking: Stacking): String {
@@ -237,7 +247,7 @@ private fun valueText(data: BarData, shown: List<Int>, series: Int, row: Int, st
     if (stacking != Stacking.PERCENT) return text
     val total = shown.sumOf { data.series[it].field.numbers.getOrElse(row) { 0.0 }.let { v -> if (v.isFinite()) abs(v) else 0.0 } }
     val v = data.series[series].field.numbers.getOrElse(row) { Double.NaN }
-    return if (total > 0 && v.isFinite()) "$text · ${ValueFormat("percentunit", data.series[series].config.decimals).format(abs(v) / total)}" else text
+    return if (total > 0 && v.isFinite()) "$text · ${formatNumber(abs(v) / total, "percentunit", data.series[series].config.decimals).full}" else text
 }
 
 private fun DrawScope.drawNames(plan: BarPlan, first: Int, last: Int, scroll: Float, focus: Pick?, focusColor: Color) {
@@ -246,7 +256,8 @@ private fun DrawScope.drawNames(plan: BarPlan, first: Int, last: Int, scroll: Fl
     val gap = 6.dp.toPx()
     val isScrolled = plan.scrollRange > 0
     var free = Float.NEGATIVE_INFINITY
-    clipRect(if (plan.isVertical && isScrolled) plot.left else 0f, if (!plan.isVertical && isScrolled) plot.top else 0f, size.width, if (!plan.isVertical && isScrolled) plot.bottom else size.height) {
+    val space = if (!isScrolled) size.toRect() else if (plan.isVertical) size.toRect().copy(left = plot.left) else size.toRect().copy(top = plot.top, bottom = plot.bottom)
+    clipRect(space.left, space.top, space.right, space.bottom) {
         for (g in first..last) {
             val text = names[g] ?: continue
             val color = if (focus?.row == plan.rows[g]) focusColor else Color.Unspecified
@@ -257,7 +268,8 @@ private fun DrawScope.drawNames(plan: BarPlan, first: Int, last: Int, scroll: Fl
                 // Turned around the end that's at the bar.
                 val top = plan.namesAt + gap
                 rotate(names.rotation, Offset(middle, top)) {
-                    drawText(text, color, Offset(if (names.rotation > 0) middle else middle - text.size.width, top - if (abs(names.rotation) > 60) text.size.height / 2f else 0f))
+                    val up = if (abs(names.rotation) > 60) text.size.height / 2f else 0f
+                    drawText(text, color, Offset(if (names.rotation > 0) middle else middle - text.size.width, top - up))
                 }
             } else {
                 val x = (middle - text.size.width / 2f).let { if (isScrolled) it else it.coerceIn(0f, max(0f, size.width - text.size.width)) }
@@ -279,5 +291,6 @@ private fun DrawScope.drawValue(plan: BarPlan, bar: Bar, rect: Rect, alpha: Floa
         plan.isVertical -> Offset(rect.center.x - w / 2, if (bar.to >= bar.from) rect.top - gap - h else rect.bottom + gap)
         else -> Offset(if (bar.to >= bar.from) rect.right + gap * 1.5f else rect.left - gap * 1.5f - w, rect.center.y - h / 2)
     }
-    drawText(text, if (plan.isInside) fill.solid(bar.color).let { if (isDim) it.copy(alpha = it.alpha * DIM) else it }.over(card).ink() else color, at, alpha)
+    val behind = fill.solid(bar.color).let { if (isDim) it.copy(alpha = it.alpha * DIM) else it }.compositeOver(card)
+    drawText(text, if (plan.isInside) contrastText(behind) else color, at, alpha)
 }
