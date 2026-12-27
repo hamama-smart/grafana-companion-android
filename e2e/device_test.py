@@ -4,13 +4,13 @@
   pip install uiautomator2
   e2e/server.sh <mock-provider.mjs>
   adb reverse tcp:3000 tcp:3000
-  python3 e2e/device_test.py shots [--start-only]
+  python3 e2e/device_test.py shots [--native-only]
 
 Works on any build, also a minified one: it only sees what is on the screen.
 Every step leaves a screenshot in the given folder. A failed step doesn't stop
 the later ones, except when it leaves no way into the app; the exit code says
-whether everything passed. --start-only needs no server. It is for old Android
-versions, whose WebView can't show Grafana's own pages.
+whether everything passed. --native-only leaves out Grafana's own pages, which the
+WebView of old Android versions can't show, and what only newer versions have.
 """
 import pathlib
 import re
@@ -22,6 +22,10 @@ import uiautomator2 as u2
 
 APP = "io.github.yogevm15.grafana"
 SERVER = "http://127.0.0.1:3000"
+# The two ways to go back, as Android names them.
+GESTURES, BUTTONS = "com.android.internal.systemui.navbar.gestural", "com.android.internal.systemui.navbar.threebutton"
+# What a panel says when it can't do its work.
+PROBLEMS = ["Couldn't load the data", "No data", "only shows on Grafana's page"]
 USER, PASSWORD = "admin", "admin-dev"
 
 shots = pathlib.Path(sys.argv[1])
@@ -260,6 +264,57 @@ def grafanas_own_page():
     see("Goroutines", contains=True, timeout=30)
 
 
+def turn_a_panel():
+    tap("Goroutines")
+    gone("Memory")
+    d.orientation = "l"
+    time.sleep(3)
+    assert not on_screen("Memory").exists, "turning the phone closed the panel"
+    see("Goroutines", contains=True)
+    shot("panel-sideways")
+    d.orientation = "n"
+    time.sleep(3)
+    d.press("back")
+    see("Memory")
+
+
+def give_up_a_back_gesture():
+    """Starts to go back from a panel, but returns to the edge. The panel stays, and nothing invisible is left over the page."""
+    had_gestures = sh("settings", "get", "secure", "navigation_mode").strip() == "2"
+    if not had_gestures:
+        sh("cmd", "overlay", "enable-exclusive", "--category", GESTURES)
+        time.sleep(5)
+    try:
+        width, height = d.window_size()
+        for hold in 0.1, 0.8:
+            tap("Goroutines")
+            gone("Memory")
+            time.sleep(2)
+            d.touch.down(1, height // 2)
+            for x in 40, 120, 220:
+                d.touch.move(x, height // 2)
+                time.sleep(0.05)
+            time.sleep(hold)
+            for x in 120, 40, 1:
+                d.touch.move(x, height // 2)
+                time.sleep(0.05)
+            d.touch.up(1, height // 2)
+            time.sleep(1.5)
+            assert not on_screen("Memory").exists, "a back gesture that was given up closed the panel"
+            shot(f"gesture-given-up-{hold}")
+            d.press("back")
+            see("Memory")
+            # Taps have to arrive again.
+            tap("Last 15 minutes")
+            see("Time range")
+            d.press("back")
+            gone("Time range")
+    finally:
+        if not had_gestures:
+            sh("cmd", "overlay", "enable-exclusive", "--category", BUTTONS)
+            time.sleep(5)
+
+
 def change_the_time_range():
     tap("Last 15 minutes")
     see("Time range")
@@ -272,6 +327,31 @@ def back_from_dashboard():
     d.press("back")
     see(desc="Clear search")
     see("health")
+
+
+def one_of_each_panel():
+    if not on_screen(desc="Clear search").exists:
+        tab("Browse")
+    clear(field())
+    write(field(), "one of each")
+    hide_keyboard()
+    see("One of each").click()
+    see("Last 6 hours", timeout=40)
+    width, height = d.window_size()
+    for page in range(40):
+        time.sleep(2)
+        shot(f"each-{page:02d}")
+        assert not web_page().exists, "a panel is a web page"
+        for problem in PROBLEMS:
+            assert not on_screen(problem, contains=True).exists, f"a panel says: {problem}"
+        if on_screen("The last panel", contains=True).exists:
+            break
+        # Slowly and beside the panels, so that it neither flies past them nor touches what is in them.
+        d.swipe(width - 8, height * 0.7, width - 8, height * 0.35, 0.5)
+    see("The last panel", contains=True, timeout=5)
+    d.press("back")
+    tap(desc="Clear search")
+    hide_keyboard()
 
 
 def assistant_welcome():
@@ -458,6 +538,10 @@ def alert_rules():
 
 
 def back_leaves_the_app():
+    hide_keyboard()
+    if not on_screen("Hi, admin").exists:
+        tab("Home")
+        see("Hi, admin")
     d.press("back")
     time.sleep(2)
     assert not in_app(), "still in the app"
@@ -474,6 +558,27 @@ def sign_out():
     sign_in_form()
 
 
+def random_taps():
+    """Whatever someone does with it. The same every time, so that a crash can be looked into."""
+    sign_in()
+    # Its swipes from the top would reach the phone's own switches, such as the one for airplane mode.
+    sh("cmd", "statusbar", "send-disable-flag", "statusbar-expansion")
+    try:
+        for seed in 1, 2, 3:
+            d.app_start(APP, stop=True)
+            time.sleep(5)
+            done = subprocess.run(
+                ["adb", "shell", "monkey", "-p", APP, "-s", str(seed), "--throttle", "60", "--pct-touch", "55", "--pct-motion", "25", "--pct-nav", "0", "--pct-majornav", "0",
+                 "--pct-syskeys", "0", "--pct-appswitch", "2", "--pct-rotation", "3", "--pct-anyevent", "0", "--pct-trackball", "0", "--pct-pinchzoom", "15", "1200"],
+                capture_output=True, text=True, timeout=300,
+            )
+            shot(f"random-{seed}")
+            assert "Monkey finished" in done.stdout, f"after the random taps {seed}: {(done.stdout + done.stderr)[-600:]}"
+    finally:
+        sh("cmd", "statusbar", "send-disable-flag", "none")
+        d.orientation = "n"
+
+
 def no_crash():
     log = sh("logcat", "-d", "-b", "crash")
     (shots / "crash.log").write_text(log)
@@ -481,25 +586,24 @@ def no_crash():
     assert f"ANR in {APP}" not in sh("logcat", "-d", "-b", "main,system"), "the app stopped answering"
 
 
-def start_again():
-    d.app_start(APP, stop=True)
-    see("Server address", timeout=30)
-
-
 sh("logcat", "-c")
 sh("settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
 # Its offer to save the password would cover the app.
 sh("settings", "put", "secure", "autofill_service", "null")
 d.implicitly_wait(3)
-if "--start-only" in sys.argv:
-    STEPS = [start, refuse_plain_http_on_the_internet, start_again, no_crash]
+if "--native-only" in sys.argv:
+    STEPS = [
+        start, refuse_plain_http_on_the_internet, connect, wrong_password, sign_in, home, browse_and_search, open_dashboard, one_panel_in_full_screen, turn_a_panel,
+        change_the_time_range, back_from_dashboard, one_of_each_panel, back_leaves_the_app, sign_out, random_taps, no_crash,
+    ]
 else:
     STEPS = [
         start, refuse_plain_http_on_the_internet, connect, wrong_password, sign_in, home, browse_and_search, open_dashboard,
-        one_panel_in_full_screen, change_the_time_range, grafanas_own_page, back_from_dashboard, assistant_welcome, keyboard_does_not_cover_the_message_box,
+        one_panel_in_full_screen, turn_a_panel, give_up_a_back_gesture, change_the_time_range, grafanas_own_page, back_from_dashboard, one_of_each_panel,
+        assistant_welcome, keyboard_does_not_cover_the_message_box,
         ask_for_a_chart, steps_of_the_answer, enlarge_the_chart, ask_with_real_data, turn_the_phone, pick_a_model,
         answer_while_in_the_background, stop_an_answer, error_from_the_provider, chats_after_a_restart, hebrew, dark,
-        ask_about_an_alert, alert_rules, back_leaves_the_app, sign_out, no_crash,
+        ask_about_an_alert, alert_rules, back_leaves_the_app, sign_out, random_taps, no_crash,
     ]
 for s in STEPS:
     step(s)
