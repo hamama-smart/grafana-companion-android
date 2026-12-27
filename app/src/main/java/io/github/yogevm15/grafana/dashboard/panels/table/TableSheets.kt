@@ -187,8 +187,10 @@ private fun BigSpark(column: TableColumn, look: CellLook.Spark, row: Int, style:
 /** Which values of a column to show. None chosen means all. */
 @Composable
 internal fun FilterChoices(column: TableColumn, count: Int, selected: Set<String>, onSelect: (Set<String>) -> Unit, modifier: Modifier = Modifier) {
-    val choices by produceState(if (count <= QUICK_ROWS) filterChoices(column, count) else null, column, count) {
-        if (count > QUICK_ROWS) value = withContext(Dispatchers.Default) { filterChoices(column, count) }
+    val isQuick = count <= QUICK_ROWS
+    val quick = remember(column, count) { if (isQuick) filterChoices(column, count) else null }
+    val slow by produceState<List<Pair<String, Int>>?>(null, column, count) {
+        if (!isQuick) value = withContext(Dispatchers.Default) { filterChoices(column, count) }
     }
     val query = rememberTextFieldState()
     val colors = MaterialTheme.colorScheme
@@ -198,7 +200,7 @@ internal fun FilterChoices(column: TableColumn, count: Int, selected: Set<String
             SheetTitle(stringResource(R.string.dash_table_filter, column.title), Modifier.weight(1f))
             TextButton({ onSelect(emptySet()) }, enabled = selected.isNotEmpty()) { Text(stringResource(R.string.assistant_clear)) }
         }
-        val all = choices
+        val all = if (isQuick) quick else slow
         if (all == null) {
             Loading(Modifier.fillMaxWidth().height(240.dp))
             return@Column
