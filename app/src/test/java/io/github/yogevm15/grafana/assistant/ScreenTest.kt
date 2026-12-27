@@ -1316,4 +1316,79 @@ class ScreenTest {
         settle(12_000)
         assertTrue("still said", !shown(full))
     }
+
+    @Test
+    fun `odd Markdown`() {
+        device(phone)
+        val odd = """
+            |1. First step
+            |   - nested bullet with a **bold** word
+            |     1. deeper `code`
+            |        - deepest
+            |2. Second step
+            |
+            |   ```sql
+            |   SELECT host, avg(value) FROM metrics WHERE __timeFilter(time) GROUP BY host ORDER BY 2 DESC
+            |   ```
+            |3. שלב שלישי עם `rate(http_requests_total[5m])` ו-https://example.org/a_(b)
+            |
+            || Host | CPU | Memory | Disk | Network in | Network out | Region |
+            || :-- | --: | :-: | --- | --- | --- | --- |
+            || api-1.internal.example.com | 93.2% | 12 GiB | `/dev/nvme0n1p1` | 12 MB/s | 9 MB/s | eu-west-1 |
+            || שרת ראשי | 3% | | | | | |
+            |
+            |##### Small heading with `code` and a [link](/d/abc)
+            |
+            |A line with a hard break  
+            |and the next. ~~Gone~~ <br> *it* __bold__ snake_case_name 2 * 3 * 4
+            |
+            |> quoted
+            |> - with list
+            |
+            |```
+            |unclosed | code
+        """.trimMargin()
+        save(Exchange("Odd?", listOf(Step.Text(odd))))
+        show()
+        settle(800)
+        list[0].performScrollToIndex(0)
+        shot("odd-1")
+        list[0].performScrollToIndex(5)
+        shot("odd-2")
+        device("w320dp-h640dp-port-420dpi", fontScale = 1.8f)
+        AssistantSessions.clear(rule.activity)
+        show()
+        settle(800)
+        list[0].performScrollToIndex(0)
+        shot("odd-3", targets = false)
+        list[0].performScrollToIndex(3)
+        shot("odd-4", targets = false)
+    }
+
+    @Test
+    fun `a very long chat`() {
+        device(phone)
+        save(*Array(1000) { english.copy(user = "Question $it", steps = english.steps.map { s -> if (s is Step.Text) s.copy(text = s.text + it) else s }) })
+        show()
+        until(hasText("What happened"))
+        shot("long-chat")
+    }
+
+    @Test
+    fun `a long result on one line`() {
+        device(phone, fontScale = 2f)
+        // JSON that was cut off isn't JSON any more, so nothing breaks it into lines.
+        val line = """{"dashboard":{"panels":[""" + """{"id":1,"title":"Memory"},""".repeat(800)
+        showContent { StepDetailsContent(tool("get_current", "{}", line)) }
+        shot("long-line")
+    }
+
+    @Test
+    fun `a long line of code`() {
+        device(phone)
+        save(Exchange("Code?", listOf(Step.Text("```json\n{" + "\"some_key\": 12345, ".repeat(2500) + "}\n```"))))
+        show()
+        until(hasText("some_key", substring = true))
+        shot("long-code")
+    }
 }
