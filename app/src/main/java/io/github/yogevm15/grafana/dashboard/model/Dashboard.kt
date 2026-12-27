@@ -122,6 +122,8 @@ class PanelQuery(
     val dataSource: DataSourceRef?,
     /** What the data source gets, without the datasource, refId and hide. */
     val model: JSONObject,
+    /** Taken into account by [io.github.yogevm15.grafana.dashboard.load.arrange], which leaves out the queries that aren't wanted now. */
+    val showIf: ShowIf? = null,
 )
 
 data class QueryOptions(
@@ -172,4 +174,5 @@ data class DashboardLink(
     val keepTime: Boolean = false,
     val tooltip: String? = null,
     val icon: String? = null,
+    val targetBlank: Boolean = false,
 )
