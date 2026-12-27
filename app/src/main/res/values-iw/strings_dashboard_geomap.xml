@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dash_geomap_zoom_in">הגדלה</string>
+    <string name="dash_geomap_zoom_out">הקטנה</string>
+    <string name="dash_geomap_home">חזרה להתחלה</string>
+    <string name="dash_geomap_two_fingers">הזיזו את המפה בשתי אצבעות</string>
+    <string name="dash_geomap_offline">אי אפשר לטעון את המפה</string>
+    <string name="dash_geomap_credits">על המפה</string>
+    <string name="dash_geomap_previous">הקודם</string>
+    <string name="dash_geomap_next">הבא</string>
+    <string name="dash_geomap_position">%1$d מתוך %2$d</string>
+    <plurals name="dash_geomap_description">
+        <item quantity="one">מפה עם מקום אחד: %2$s</item>
+        <item quantity="two">מפה עם שני מקומות: %2$s</item>
+        <item quantity="other">מפה עם %1$d מקומות: %2$s</item>
+    </plurals>
+</resources>

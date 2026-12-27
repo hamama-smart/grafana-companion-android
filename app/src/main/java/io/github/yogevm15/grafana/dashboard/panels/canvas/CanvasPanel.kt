@@ -115,7 +115,8 @@ fun CanvasPanel(props: PanelProps, modifier: Modifier = Modifier) {
         val size = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
         if (size.minDimension <= 0) return@BoxWithConstraints
         val view = pictures(scene.image).let { picture -> remember(plan, picture) { plan.view(picture?.let { Size(it.width, it.height) }, scene.imageSize) } }
-        remember(view, size, density) { viewport.measure(view, size, density.density, scene.image != null) }
+        // Right here, as the texts below are laid out for its scale. It changes nothing when it has seen these before.
+        viewport.measure(view, size, density.density, scene.image != null)
         val scale by remember { derivedStateOf { viewport.steadyScale } }
         val measurer = rememberTextMeasurer(0)
         val style = MaterialTheme.typography.bodyMedium.tabular.copy(textDirection = TextDirection.Content, letterSpacing = TextUnit.Unspecified, textMotion = TextMotion.Animated, lineHeight = 1.2.em)
@@ -133,7 +134,7 @@ fun CanvasPanel(props: PanelProps, modifier: Modifier = Modifier) {
                 else measurer.write(plan.spots[i], scene.looks[i], between(before, scene.looks[i], motion.progress), scale, writes[i], density, others)
             },
         )
-        val touch = rememberTouch(viewport, props.isExpanded, { at -> current.spotAt(viewport.toCanvas(at), with(density) { 24.dp.toPx() } / viewport.scale) }) { spot, isTap ->
+        val touch = Modifier.canvasTouch(viewport, props.isExpanded, { at -> current.spotAt(viewport.toCanvas(at), with(density) { 24.dp.toPx() } / viewport.scale) }) { spot, isTap ->
             val before = picked.recent()
             when {
                 spot == null -> picked.pick(null)
@@ -235,12 +236,12 @@ private fun buttonColors(variant: String?, scheme: ColorScheme): ButtonColors = 
 
 /** On a card, the page keeps what may be scrolling. On the whole screen, one finger moves the canvas. [onPick] gets the element, and whether it was a tap. */
 @Composable
-private fun rememberTouch(viewport: Viewport, isExpanded: Boolean, find: (Offset) -> Int?, onPick: (Int?, isTap: Boolean) -> Unit): Modifier {
+private fun Modifier.canvasTouch(viewport: Viewport, isExpanded: Boolean, find: (Offset) -> Int?, onPick: (Int?, isTap: Boolean) -> Unit): Modifier {
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val findNow by rememberUpdatedState(find)
     val pick by rememberUpdatedState(onPick)
-    if (isExpanded) return Modifier.pointerInput(viewport) {
+    if (isExpanded) return pointerInput(viewport) {
         moveAround(viewport::change, { pick(findNow(it), true) }) { at -> scope.launch { viewport.toggle(at) } }
     }
     val touch = remember(viewport) {
@@ -266,7 +267,7 @@ private fun rememberTouch(viewport: Viewport, isExpanded: Boolean, find: (Offset
             }
         }
     }
-    return Modifier.chartTouch(touch)
+    return chartTouch(touch)
 }
 
 // --- what changes ------------------------------------------------------------------------------------------------------------------------

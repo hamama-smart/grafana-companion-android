@@ -4,6 +4,7 @@ import io.github.yogevm15.grafana.assistant.engine.arr
 import io.github.yogevm15.grafana.assistant.engine.obj
 import io.github.yogevm15.grafana.assistant.engine.objects
 import io.github.yogevm15.grafana.assistant.engine.strings
+import io.github.yogevm15.grafana.dashboard.field.calcName
 import io.github.yogevm15.grafana.dashboard.model.asDouble
 import io.github.yogevm15.grafana.dashboard.model.text
 import io.github.yogevm15.grafana.dashboard.panels.community.translateCommunity
@@ -32,6 +33,7 @@ internal fun renewPanel(panel: JSONObject): List<JSONObject> {
         "table" -> if (panel.arr("styles") != null && options.length() == 0) renewAngularTable(panel)
         "grafana-piechart-panel" -> renewPie(panel)
         "natel-discrete-panel" -> renewDiscrete(panel)
+        "grafana-worldmap-panel" -> if (options.arr("layers") == null) renewWorldmap(panel)
         "heatmap" -> if (options.length() == 0) renewAngularHeatmap(panel)
         "heatmap-new" -> {
             panel.put("type", "heatmap")
@@ -588,6 +590,53 @@ private val HEATMAP_SCHEMES = (
     "BrBG PiYG PRGn PuOr RdBu RdGy RdYlBu RdYlGn Spectral Blues Greens Greys Oranges Purples Reds Turbo Cividis Viridis Magma Inferno " +
         "Plasma Warm Cool Cubehelix BuGn BuPu GnBu OrRd PuBuGn PuBu PuRd RdPu YlGnBu YlGn YlOrBr YlOrRd Rainbow Sinebow"
     ).split(' ')
+
+/** The map with circles from before Grafana had one itself. Circles get their size and color from the numbers, as they used to. */
+private fun renewWorldmap(panel: JSONObject) {
+    panel.put("type", "geomap")
+    val defaults = panel.child("fieldConfig").child("defaults")
+    panel.opt("decimals").number()?.takeIf { it != 0.0 }?.let { defaults.put("decimals", it) }
+    angularThresholds(panel.text("thresholds")?.split(','), panel.arr("colors"))?.let { defaults.put("thresholds", it) }
+    defaults.put("color", JSONObject().put("mode", "thresholds"))
+
+    val calc = statistic(panel.text("valueName"))
+    val names = when (panel.text("locationData")) {
+        "countries", "countries_3letter" -> "public/gazetteer/countries.json"
+        "states" -> "public/gazetteer/usa-states.json"
+        else -> null
+    }
+    val table = panel.obj("tableQueryOptions")?.takeIf { panel.text("locationData") == "table" }
+    val hash = if (table != null) table.text("geohashField").takeIf { table.text("queryType") != "coordinates" } else panel.text("esGeoPoint")
+    val location = when {
+        names != null -> JSONObject().put("mode", "lookup").put("gazetteer", names)
+        table?.text("queryType") == "coordinates" ->
+            JSONObject().put("mode", "coords").put("latitude", table.text("latitudeField")).put("longitude", table.text("longitudeField"))
+        hash != null -> JSONObject().put("mode", "geohash").put("geohash", hash)
+        else -> JSONObject().put("mode", "auto")
+    }
+    // Series are named after the places, so each becomes one row with its name.
+    if (names != null && calc != null) panel.transform("reduce", JSONObject().put("reducers", JSONArray().put(calc)))
+    val number = if (names != null) calc?.let(::calcName) else table?.text("metricField") ?: panel.text("esMetric")
+    val style = JSONObject().put("opacity", 0.5).put("color", JSONObject().put("fixed", "dark-green").put("field", number)).put(
+        "size", JSONObject().put("fixed", 5).put("field", number).put("min", panel.opt("circleMinSize").number() ?: 2).put("max", panel.opt("circleMaxSize").number() ?: 15),
+    )
+    val layer = JSONObject().put("type", "markers").put("name", panel.text("title")).put("location", location).put("tooltip", true)
+        .put("config", JSONObject().put("showLegend", panel.optBoolean("showLegend", true)).put("style", style))
+    val view = JSONObject().put("zoom", panel.opt("initialZoom").number()?.takeIf { it > 0 } ?: 1).put(
+        "id",
+        when (val center = panel.text("mapCenter")) {
+            "North America", "Europe", "West Asia", "SE Asia" -> center.lowercase().replace(' ', '-')
+            "custom", "Last GeoHash" -> "coords"
+            else -> "zero"
+        },
+    ).put("lat", panel.opt("mapCenterLatitude").number()).put("lon", panel.opt("mapCenterLongitude").number())
+    panel.put(
+        "options",
+        JSONObject().put("view", view).put("layers", JSONArray().put(layer)).put("basemap", JSONObject().put("type", "default"))
+            .put("controls", JSONObject().put("showZoom", true).put("mouseWheelZoom", panel.optBoolean("mouseWheelZoom")))
+            .put("tooltip", JSONObject().put("mode", "details")),
+    )
+}
 
 private fun renewAngularHeatmap(panel: JSONObject) {
     if (!panel.has("color") && !panel.has("dataFormat") && !panel.has("yAxis")) return
