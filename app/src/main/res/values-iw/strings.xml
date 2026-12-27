@@ -53,6 +53,7 @@
     <string name="problem_leads_elsewhere">הוא מוביל לאתר אחר, %1$s</string>
     <string name="problem_crashed_title">הדף הפסיק לפעול</string>
     <string name="problem_crashed">ייתכן שהוא צריך יותר זיכרון ממה שפנוי בטלפון.</string>
+    <string name="problem_no_webview">הדפים של Grafana צריכים את Android System WebView. יש להפעיל או לעדכן אותו בהגדרות הטלפון ולנסות שוב.</string>
     <string name="offline_title">אין גישה אל Grafana</string>
     <string name="offline_banner">אין גישה אל Grafana. מוצג המידע השמור.</string>
     <string name="problem_banner">העדכון נכשל. מוצג המידע השמור.</string>

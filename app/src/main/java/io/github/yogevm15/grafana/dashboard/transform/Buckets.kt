@@ -171,7 +171,7 @@ private val TIME_SIZES: DoubleArray = listOf(
     8.64e7 to listOf(1, 2, 3, 4, 5, 6, 7, 10, 15, 30, 45, 60, 90, 180), 3.1536e10 to (1..10).toList(),
 ).flatMap { (unit, factors) -> factors.map { it * unit } }.toDoubleArray()
 
-private val DURATION_PART = Regex("(\\d+)\\s*(ms|[smhdwMy])")
+private val DURATION_PART = Regex("([0-9]+)\\s*(ms|[smhdwMy])")
 private val DURATION_UNITS = mapOf(
     "ms" to 1.0, "s" to 1e3, "m" to 6e4, "h" to 3.6e6, "d" to 8.64e7, "w" to 6.048e8, "M" to 2.592e9, "y" to 3.1536e10,
 )

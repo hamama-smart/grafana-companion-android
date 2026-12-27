@@ -36,6 +36,8 @@ import io.github.yogevm15.grafana.dashboard.panels.geomap.ViewOptions
 import io.github.yogevm15.grafana.dashboard.panels.geomap.placeNames
 import io.github.yogevm15.grafana.dashboard.panels.geomap.readSvg
 import io.github.yogevm15.grafana.dashboard.panels.geomap.tiles
+import io.github.yogevm15.grafana.hostile.Mutations
+import io.github.yogevm15.grafana.hostile.trouble
 import io.github.yogevm15.grafana.ui.WallpaperLight
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -125,6 +127,12 @@ class GeomapScreensTest {
         assertEquals(listOf("Longest Land", "City"), placed.map { it.name.text }.sortedDescending())
         assertTrue(runCatching { TileMap.read(byteArrayOf(26, 100, 1), "en") }.isFailure)
         assertTrue(TileMap.read(ByteArray(0), "en").ground.isEmpty())
+    }
+
+    @Test fun damagedTiles() {
+        val mutations = Mutations(3)
+        val problems = List(2000) { mutations.of(tile()) }.mapNotNull { bytes -> trouble({ it is RuntimeException }) { TileMap.read(bytes, "en") } }
+        assertEquals("", problems.distinct().joinToString("\n"))
     }
 
     @Test fun readsSimpleSvg() {

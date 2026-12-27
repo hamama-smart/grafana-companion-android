@@ -11,6 +11,7 @@ import io.github.yogevm15.grafana.dashboard.frame.FieldType
 import io.github.yogevm15.grafana.dashboard.model.FieldConfig
 import io.github.yogevm15.grafana.dashboard.model.ValueMapping
 import io.github.yogevm15.grafana.dashboard.model.asDouble
+import io.github.yogevm15.grafana.dashboard.vars.JsRegex
 
 /** What a value looks like. [key] is its name in the legend; null when a color bar explains it better. */
 internal class State(val text: String, val color: Color, val key: String?, /** Text that says little when it's cut. */ val isNumber: Boolean) {
@@ -78,7 +79,7 @@ internal fun isMapped(config: FieldConfig, value: Any?): Boolean = config.mappin
     when (m) {
         is ValueMapping.Values -> value != null && m.results.keys.any { it == value.toString() || number != null && it.trim().toDoubleOrNull() == number }
         is ValueMapping.Range -> number != null && !number.isNaN() && number >= (m.from ?: Double.NEGATIVE_INFINITY) && number <= (m.to ?: Double.POSITIVE_INFINITY)
-        is ValueMapping.Regex -> value is String && runCatching { Regex(m.pattern.removePrefix("/").substringBeforeLast('/')).containsMatchIn(value) }.getOrDefault(false)
+        is ValueMapping.Regex -> value is String && JsRegex.parseOrNull(m.pattern)?.matches(value) == true
         is ValueMapping.Special -> when (m.match) {
             "null" -> value == null
             "nan" -> number?.isNaN() == true

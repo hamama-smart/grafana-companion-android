@@ -211,7 +211,7 @@ internal class LiveBuffer {
     }
 }
 
-private val LABEL = Regex("""([^=,\s"{}]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^,]*))""")
+private val LABEL = Regex("""([^=,\s"{}]+)\s*=\s*(?:"([^"\\]*(?:\\.[^"\\]*)*)"|([^,]*))""")
 
 /** `a="b", c="d"`, `{a="b"}` or `a=b,c=d`. A text without any is the name of the series. */
 internal fun parseLabels(text: String): Map<String, String> {

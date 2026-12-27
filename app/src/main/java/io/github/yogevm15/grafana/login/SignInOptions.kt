@@ -1,5 +1,6 @@
 package io.github.yogevm15.grafana.login
 
+import io.github.yogevm15.grafana.data.word
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -37,8 +38,8 @@ data class SignInOptions(
         internal fun of(settings: JSONObject): SignInOptions {
             val oauth = settings.optJSONObject("oauth") ?: JSONObject()
             val auth = settings.optJSONObject("auth") ?: JSONObject()
-            val saml = if (settings.optBoolean("samlEnabled")) listOf(provider("saml", settings.optString("samlName"))) else emptyList()
-            val others = oauth.keys().asSequence().take(MAX_PROVIDERS).map { id -> provider(id, oauth.optJSONObject(id)?.optString("name")) }.toList()
+            val saml = if (settings.optBoolean("samlEnabled")) listOf(provider("saml", settings.word("samlName"))) else emptyList()
+            val others = oauth.keys().asSequence().take(MAX_PROVIDERS).map { id -> provider(id, oauth.optJSONObject(id)?.word("name")) }.toList()
             val hasEmailCode = auth.optBoolean("passwordlessEnabled")
             return SignInOptions(
                 hasForm = !settings.optBoolean("disableLoginForm") && !hasEmailCode,
@@ -55,7 +56,7 @@ data class SignInOptions(
         }
 
         private fun JSONObject.hint(name: String, usual: String) =
-            optString(name).trim().takeIf { it.isNotEmpty() && !it.equals(usual, ignoreCase = true) }?.short(MAX_NAME)
+            word(name).trim().takeIf { it.isNotEmpty() && !it.equals(usual, ignoreCase = true) }?.short(MAX_NAME)
 
         /** Reads the settings out of an answer in JSON (`bootdata`) or out of the sign-in page, where a script sets them. */
         internal fun settingsIn(body: String): JSONObject? = try {

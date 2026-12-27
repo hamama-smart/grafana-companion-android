@@ -13,6 +13,7 @@ import io.github.yogevm15.grafana.dashboard.model.Matcher
 import io.github.yogevm15.grafana.dashboard.model.asDouble
 import io.github.yogevm15.grafana.dashboard.model.parseMatcher
 import io.github.yogevm15.grafana.dashboard.model.text
+import io.github.yogevm15.grafana.dashboard.vars.JsRegex
 import kotlin.math.sqrt
 import org.json.JSONArray
 import org.json.JSONObject
@@ -102,7 +103,7 @@ internal fun matches(matcher: Matcher, field: DisplayField, frame: DisplayFrame)
             val names = (o?.arr("names") ?: options as? JSONArray)?.strings().orEmpty()
             names.any(::isNamed) != (o?.text("mode") == "exclude")
         }
-        "byRegexp" -> regex(options)?.let { it.containsMatchIn(field.name) || it.containsMatchIn(field.field.name) } == true
+        "byRegexp" -> options?.let { JsRegex.parseOrNull(it.toString()) }?.let { it.matches(field.name) || it.matches(field.field.name) } == true
         "byType" -> isOfType(field, options?.toString())
         "byTypes" -> ((options as? JSONArray)?.strings() ?: options?.toString()?.split(',')).orEmpty().any { isOfType(field, it.trim()) }
         "numeric" -> field.type == FieldType.NUMBER
@@ -113,14 +114,6 @@ internal fun matches(matcher: Matcher, field: DisplayField, frame: DisplayFrame)
         "anyMatch" -> true
         else -> false
     }
-}
-
-private fun regex(pattern: Any?): Regex? {
-    val text = pattern?.toString() ?: return null
-    val isWrapped = text.startsWith("/") && text.lastIndexOf('/') > 0
-    val body = if (isWrapped) text.substring(1, text.lastIndexOf('/')) else text
-    val flags = if (isWrapped && 'i' in text.substringAfterLast('/')) setOf(RegexOption.IGNORE_CASE) else emptySet()
-    return runCatching { Regex(body, flags) }.getOrNull()
 }
 
 private fun isOfType(field: DisplayField, type: String?) = when (type) {

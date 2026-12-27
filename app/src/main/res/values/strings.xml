@@ -55,6 +55,7 @@
     <string name="problem_leads_elsewhere">It leads to another site, %1$s</string>
     <string name="problem_crashed_title">This page stopped working</string>
     <string name="problem_crashed">It may need more memory than the phone has free.</string>
+    <string name="problem_no_webview">Grafana\'s own pages need Android System WebView. Turn it on or update it in the phone\'s settings, then try again.</string>
     <string name="offline_title">Can\'t reach Grafana</string>
     <string name="offline_banner">Can\'t reach Grafana. Showing what was saved.</string>
     <string name="problem_banner">Couldn\'t update. Showing what was saved.</string>
