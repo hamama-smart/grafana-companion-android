@@ -380,7 +380,7 @@ class PanelQueryRunner internal constructor(
 
     private fun indexOf(frame: Frame, queries: List<SourceQuery>): Int = (queries.firstOrNull { it.refId == frame.refId } ?: queries.last()).index
 
-    private fun Frame.from(source: DataSourceInfo) = copy(meta = meta.with(dataSource = source.type))
+    private fun Frame.from(source: DataSourceInfo) = copy(meta = meta.with(dataSource = source.type, uid = source.uid))
 
     private fun scopedOf(step: Step, isOwnTime: Boolean): Map<String, ScopedVar> {
         val interval = mapOf("__interval" to ScopedVar(intervalText(step.intervalMs)), "__interval_ms" to ScopedVar(step.intervalMs))
