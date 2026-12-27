@@ -41,8 +41,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.TextMeasurer
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -61,7 +59,6 @@ import io.github.yogevm15.grafana.dashboard.chart.isolate
 import io.github.yogevm15.grafana.dashboard.chart.toggle
 import io.github.yogevm15.grafana.dashboard.field.DisplayField
 import io.github.yogevm15.grafana.dashboard.frame.FieldType
-import io.github.yogevm15.grafana.dashboard.model.asDouble
 import io.github.yogevm15.grafana.dashboard.model.text
 import io.github.yogevm15.grafana.dashboard.panels.PanelProps
 import kotlin.math.hypot
@@ -71,7 +68,7 @@ import kotlin.math.roundToInt
 @Composable
 fun XYChartPanel(props: PanelProps, modifier: Modifier = Modifier) {
     val options = props.panel.options
-    val series = rememberPrepared(props.frames.sumOf { it.rows * it.fields.size }, props.frames, props.panel, props.isDark) { xySeries(props.frames, options, props.isDark, props.panel.fieldConfig.overrides) } ?: return
+    val series = rememberPrepared(props.frames.sumOf { it.rows * it.fields.size }, props.frames, options) { xySeries(props.frames, options) } ?: return
     if (series.isEmpty()) return
     val legend = remember(options) { LegendOptions.of(options) }
     var hidden by remember { mutableStateOf(emptySet<String>()) }

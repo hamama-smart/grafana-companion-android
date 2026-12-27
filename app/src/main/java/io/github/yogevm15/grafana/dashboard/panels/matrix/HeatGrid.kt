@@ -50,13 +50,13 @@ internal class HeatGrid(
 private const val MAX_CELLS = 4_000_000
 
 /** Finds the cells in whatever a data source gave, or counts them when the panel asks for it. Null when there are none. */
-internal fun heatGrid(frames: List<DisplayFrame>, options: JSONObject, isCumulative: Boolean = false): HeatGrid? {
+internal fun heatGrid(frames: List<DisplayFrame>, options: JSONObject): HeatGrid? {
     val filled = frames.filter { it.rows > 0 && it.fields.size > 1 }
     if (filled.isEmpty()) return null
     if (options.optBoolean("calculate")) return calculated(filled, options.obj("calculation"))
     filled.firstOrNull { it.frame.meta.type == "heatmap-cells" }?.let { return cells(it, options) }
     val rows = filled.firstOrNull { it.frame.meta.type == "heatmap-rows" }
-    return rows(if (rows != null) listOf(rows) else filled, options, isCumulative && rows == null)
+    return rows(if (rows != null) listOf(rows) else filled, options)
 }
 
 /** The number in the name of a bucket, also "+Inf". */
@@ -74,7 +74,7 @@ internal fun usualStep(sorted: DoubleArray): Double? {
 }
 
 /** A series for each bucket, in one frame or in many. */
-private fun rows(frames: List<DisplayFrame>, options: JSONObject, isCumulative: Boolean): HeatGrid? {
+private fun rows(frames: List<DisplayFrame>, options: JSONObject): HeatGrid? {
     class Source(val field: DisplayField, val x: DisplayField, val name: String, val number: Double?)
     val sources = frames.flatMap { frame ->
         val x = frame.time ?: frame.fields.first()
@@ -103,13 +103,6 @@ private fun rows(frames: List<DisplayFrame>, options: JSONObject, isCumulative: 
             val column = columnOf[at[i]] ?: continue
             values[column * n + row] = numbers[i]
             sourceRows[column] = i
-        }
-    }
-    if (isCumulative && areNumbers) {
-        // Prometheus counts everything up to a bound; what's in a bucket is the difference to the one before.
-        for (column in x.indices) for (row in n - 1 downTo 1) {
-            val i = column * n + row
-            if (!values[i].isNaN() && !values[i - 1].isNaN()) values[i] = (values[i] - values[i - 1]).coerceAtLeast(0.0)
         }
     }
 
@@ -298,9 +291,6 @@ private fun calculated(frames: List<DisplayFrame>, options: JSONObject?): HeatGr
         DoubleArray(rows, ::edge), DoubleArray(rows) { edge(it + 1) }, counts, isTime, Bound.LOWER, log = log,
     )
 }
-
-/** Whether the queries give Prometheus' own running totals instead of what is in each bucket. */
-internal fun isCumulative(formats: List<JSONObject>): Boolean = formats.isNotEmpty() && formats.all { it.text("format") == "heatmap" }
 
 /** From where to where the colors go, by the panel's options or the values that are shown. */
 internal class HeatRange(options: JSONObject, grid: HeatGrid) {

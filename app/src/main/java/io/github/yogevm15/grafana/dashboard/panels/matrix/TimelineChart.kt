@@ -49,8 +49,10 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.assistant.engine.obj
 import io.github.yogevm15.grafana.assistant.ui.chart.fullTime
@@ -349,7 +351,7 @@ private const val SMALL = 0.78f
 /** The text of a state, shortened when that still says something, or null when there's no room. */
 private fun barText(
     state: State, width: Float, height: Float, look: BarLook, measurer: TextMeasurer, texts: HashMap<Pair<String, Int>, TextLayoutResult>,
-    density: androidx.compose.ui.unit.Density,
+    density: Density,
 ): TextLayoutResult? = with(density) {
     if (look.text == null || state.text.isEmpty() || width < 8.dp.toPx()) return null
     val room = (width - (if (look.isSamples) 3 else 6).dp.toPx()).toInt()
@@ -358,7 +360,8 @@ private fun barText(
     if (whole.size.width <= room) return whole
     if (state.isNumber) return null
     // A word that is a little too long is better small than cut.
-    if (whole.size.width * SMALL <= room) return texts.getOrPut(state.text to -1) { measurer.measure(state.text, look.text.copy(fontSize = look.text.fontSize * SMALL * 0.98f), maxLines = 1) }
+    val small = texts.getOrPut(state.text to -1) { measurer.measure(state.text, look.text.copy(fontSize = look.text.fontSize * SMALL, letterSpacing = 0.sp), maxLines = 1) }
+    if (small.size.width <= room) return small
     if (room < (if (look.showValue == "always") 14 else 40).dp.toPx()) return null
     texts.getOrPut(state.text to room) { measurer.measure(state.text, look.text, TextOverflow.Ellipsis, maxLines = 1, constraints = Constraints(maxWidth = room)) }
 }

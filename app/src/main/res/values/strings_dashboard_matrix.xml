@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="dash_matrix_duration">Duration</string>
-    <string name="dash_matrix_count">Count</string>
-    <string name="dash_matrix_value">Value</string>
     <plurals name="dash_matrix_links">
         <item quantity="one">Open link</item>
         <item quantity="other">%1$d links</item>

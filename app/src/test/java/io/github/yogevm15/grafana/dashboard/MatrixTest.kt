@@ -23,7 +23,6 @@ import io.github.yogevm15.grafana.dashboard.panels.matrix.changes
 import io.github.yogevm15.grafana.dashboard.panels.matrix.durationMs
 import io.github.yogevm15.grafana.dashboard.panels.matrix.durationText
 import io.github.yogevm15.grafana.dashboard.panels.matrix.heatGrid
-import io.github.yogevm15.grafana.dashboard.panels.matrix.heatOptions
 import io.github.yogevm15.grafana.dashboard.panels.matrix.heatPalette
 import io.github.yogevm15.grafana.dashboard.panels.matrix.isMapped
 import io.github.yogevm15.grafana.dashboard.panels.matrix.pointSizes
@@ -178,14 +177,13 @@ class MatrixTest {
     fun `series as buckets, by their bound`() {
         fun bucket(le: String, vararg v: Number?) = frame(time(0, 10, 20), Field(le, FieldType.NUMBER, v.map { it?.toDouble() }, mapOf("le" to le)))
         val frames = listOf(bucket("+Inf", 9, 9, 9), bucket("0.5", 5, 6, 7), bucket("0.1", 1, 2, null))
-        val grid = heatGrid(frames, options(), isCumulative = true)!!
+        val grid = heatGrid(frames, options())!!
         assertEquals(listOf("0.1", "0.5", "+Inf"), grid.names)
         assertEquals(Bound.UPPER, grid.bound)
         assertEquals("0", grid.lowest)
-        assertEquals(listOf(1.0, 4.0, 4.0), (0..2).map { grid.value(0, it) })
+        assertEquals(listOf(1.0, 5.0, 9.0), (0..2).map { grid.value(0, it) })
         assertTrue(grid.value(2, 0).isNaN())
         assertEquals("A moment is the end of its column", -10.0, grid.lefts[0], 0.0)
-        assertEquals(9.0, heatGrid(frames, options())!!.value(0, 2), 0.0)
         assertEquals("100 ms", heatGrid(frames, options("""{"yAxis":{"unit":"s"}}"""))!!.names!![0])
     }
 
@@ -282,21 +280,6 @@ class MatrixTest {
     }
 
     @Test
-    fun `heatmaps from before version 9`() {
-        val old = heatOptions(options("""{"__angularMigration":{"autoMigrateFrom":"heatmap","originalOptions":{"color":{"mode":"spectrum","colorScheme":"interpolateGreens","min":9,"max":1},
-            "yAxis":{"logBase":2,"splitFactor":2,"format":"s"},"xBucketSize":"15s","reverseYBuckets":true,"tooltip":{"show":true,"showHistogram":true}}}}"""))
-        assertTrue(old.getBoolean("calculate"))
-        assertEquals("15s", old.getJSONObject("calculation").getJSONObject("xBuckets").getString("value"))
-        assertEquals("log", old.getJSONObject("calculation").getJSONObject("yBuckets").getJSONObject("scale").getString("type"))
-        assertEquals("Greens", old.getJSONObject("color").getString("scheme"))
-        assertTrue(old.getJSONObject("color").getBoolean("reverse"))
-        assertEquals("s", old.getJSONObject("yAxis").getString("unit"))
-        assertTrue(old.getJSONObject("tooltip").getBoolean("yHistogram"))
-        val new = options("""{"calculate":true}""")
-        assertTrue(heatOptions(new) === new)
-    }
-
-    @Test
     fun bounds() {
         assertEquals(Double.POSITIVE_INFINITY, bucketNumber("+Inf")!!, 0.0)
         assertEquals(0.5, bucketNumber("0.5")!!, 0.0)
@@ -324,14 +307,6 @@ class MatrixTest {
         assertEquals(listOf("Mine", "b", "a", "x"), listOf(s.name, s.x.name, s.y.name, s.sizeBy!!.name))
         assertArrayEquals(floatArrayOf(5f, 70.8f, 100f), pointSizes(s, 1.0, 3.0, 1f)!!, 0.01f)
         assertEquals(0, xySeries(listOf(table), options("""{"mapping":"manual","series":[{}]}""")).size)
-    }
-
-    @Test
-    fun `series from before version 11`() {
-        val old = xySeries(listOf(table), options("""{"seriesMapping":"manual","dims":{"frame":0},"series":[{"x":"x","y":"b","pointColor":{"field":"a"},"pointSize":{"fixed":9}}]}"""))
-        assertEquals(listOf("b", "a"), old.single().let { listOf(it.y.name, it.colorBy!!.name) })
-        assertEquals(9f, old.single().pointSize)
-        assertEquals(2, xySeries(listOf(table), options("""{"seriesMapping":"auto","series":[{"x":"nothing","y":"nothing"}]}""")).size)
     }
 
     @Test

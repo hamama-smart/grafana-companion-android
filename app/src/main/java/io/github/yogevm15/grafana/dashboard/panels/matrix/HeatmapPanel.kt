@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.assistant.engine.ValueFormat
 import io.github.yogevm15.grafana.assistant.engine.obj
+import io.github.yogevm15.grafana.assistant.ui.chart.axisLabels
 import io.github.yogevm15.grafana.assistant.ui.chart.fullTime
 import io.github.yogevm15.grafana.assistant.ui.chart.timeRange
 import io.github.yogevm15.grafana.dashboard.chart.TooltipRow
@@ -54,6 +55,7 @@ import io.github.yogevm15.grafana.dashboard.field.ResolvedLink
 import io.github.yogevm15.grafana.dashboard.model.asDouble
 import io.github.yogevm15.grafana.dashboard.model.text
 import io.github.yogevm15.grafana.dashboard.panels.PanelProps
+import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.ln
 import kotlin.math.pow
@@ -63,9 +65,9 @@ import org.json.JSONObject
 /** How often values fall into buckets over time, as colored cells. */
 @Composable
 fun HeatmapPanel(props: PanelProps, modifier: Modifier = Modifier) {
-    val options = remember(props.panel) { heatOptions(props.panel.options) }
+    val options = props.panel.options
     val heat = rememberPrepared(props.frames.sumOf { it.rows * it.fields.size }, props.frames, options, props.isDark) {
-        heatGrid(props.frames, options, isCumulative(props.panel.queries.filter { !it.isHidden }.map { it.model }))?.let { Heat(it, options, props.isDark) }
+        heatGrid(props.frames, options)?.let { Heat(it, options, props.isDark) }
     } ?: return
     var touched by remember(heat) { mutableStateOf<TouchedCell?>(null) }
     val isMine by remember(props.cursor, props.id) { derivedStateOf { props.cursor.source == props.id || !heat.grid.isTime } }
@@ -125,7 +127,7 @@ private fun heatAxis(grid: HeatGrid, options: JSONObject): HeatAxis {
     val to = axis?.opt("max").asDouble()
     if (grid.log > 0) {
         val base = grid.log.toDouble()
-        fun power(v: Double, up: Boolean) = base.pow((ln(v) / ln(base)).let { if (up) kotlin.math.ceil(it - 1e-9) else floor(it + 1e-9) })
+        fun power(v: Double, up: Boolean) = base.pow((ln(v) / ln(base)).let { if (up) ceil(it - 1e-9) else floor(it + 1e-9) })
         if (min <= 0) min = (grid.lows.firstOrNull { it > 0 } ?: 1.0) / base
         if (from != null && from > 0) min = power(from, false)
         if (to != null && to > 0) max = power(to, true)
@@ -181,7 +183,7 @@ private fun CacheDrawScope.layOut(heat: Heat, props: PanelProps, measurer: TextM
         val count = (plot.width / 48.dp.toPx()).toInt().coerceAtLeast(2)
         val ticks = if (grid.bound == Bound.MIDDLE && field != null && grid.columns <= count) grid.lefts.indices.map { (grid.lefts[it] + grid.rights[it]) / 2 }
         else NumberScale(from, scaled.to).ticks(count, null)
-        spread(ticks.zip(io.github.yogevm15.grafana.assistant.ui.chart.axisLabels(ticks, null, null)) { v, text -> AxisLabel(scaled.x(v), measurer.measure(text, style, maxLines = 1)) }, 6.dp.toPx())
+        spread(ticks.zip(axisLabels(ticks, null, null)) { v, text -> AxisLabel(scaled.x(v), measurer.measure(text, style, maxLines = 1)) }, 6.dp.toPx())
     }
     return HeatLayout(plot, from, scaled.to, axis, measured.map { (v, text) -> scaled.y(v) to text }.filter { it.first in plot.top - 1..plot.bottom + 1 }, xLabels, isRight)
 }

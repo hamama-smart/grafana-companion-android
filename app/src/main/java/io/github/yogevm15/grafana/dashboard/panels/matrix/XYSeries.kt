@@ -8,9 +8,7 @@ import io.github.yogevm15.grafana.assistant.engine.strings
 import io.github.yogevm15.grafana.dashboard.field.DisplayField
 import io.github.yogevm15.grafana.dashboard.field.DisplayFrame
 import io.github.yogevm15.grafana.dashboard.field.classicColor
-import io.github.yogevm15.grafana.dashboard.field.namedColor
 import io.github.yogevm15.grafana.dashboard.frame.FieldType
-import io.github.yogevm15.grafana.dashboard.model.FieldOverride
 import io.github.yogevm15.grafana.dashboard.model.Matcher
 import io.github.yogevm15.grafana.dashboard.model.asDouble
 import io.github.yogevm15.grafana.dashboard.model.parseMatcher
@@ -32,8 +30,6 @@ internal class XYSeries(
     val color: Color,
     /** Set when [colorBy] gives colors gradually. */
     val gradient: Gradient? = null,
-    /** From the format before Grafana 11, where sizes were set for a series and not for its field. */
-    private val oldSize: JSONObject? = null,
 ) {
     private val custom get() = y.config.custom
     val xs: DoubleArray = if (x.type == FieldType.TIME) DoubleArray(x.field.size) { if (x.field.values[it] == null) Double.NaN else x.field.times[it].toDouble() } else x.field.numbers
@@ -42,9 +38,9 @@ internal class XYSeries(
     val hasPoints: Boolean get() = custom.text("show") != "lines"
     val hasLine: Boolean get() = custom.text("show").let { it == "lines" || it == "points+lines" }
     val isSquare: Boolean get() = custom.text("pointShape") == "square"
-    val pointSize: Float get() = (oldSize?.opt("fixed").asDouble() ?: custom.obj("pointSize")?.opt("fixed").asDouble() ?: custom.opt("pointSize").asDouble() ?: 5.0).coerceIn(1.0, 200.0).toFloat()
-    val smallest: Double get() = (oldSize?.opt("min").asDouble() ?: sizeBy?.config?.custom?.obj("pointSize")?.opt("min").asDouble() ?: 5.0).coerceIn(1.0, 500.0)
-    val largest: Double get() = (oldSize?.opt("max").asDouble() ?: sizeBy?.config?.custom?.obj("pointSize")?.opt("max").asDouble() ?: 100.0).coerceIn(1.0, 500.0)
+    val pointSize: Float get() = (custom.obj("pointSize")?.opt("fixed").asDouble() ?: custom.opt("pointSize").asDouble() ?: 5.0).coerceIn(1.0, 200.0).toFloat()
+    val smallest: Double get() = (sizeBy?.config?.custom?.obj("pointSize")?.opt("min").asDouble() ?: 5.0).coerceIn(1.0, 500.0)
+    val largest: Double get() = (sizeBy?.config?.custom?.obj("pointSize")?.opt("max").asDouble() ?: 100.0).coerceIn(1.0, 500.0)
     val strokeWidth: Float get() = (custom.opt("pointStrokeWidth").asDouble() ?: 1.0).coerceIn(0.0, 20.0).toFloat()
     val fill: Float get() = ((custom.opt("fillOpacity").asDouble() ?: 50.0) / 100).coerceIn(0.0, 1.0).toFloat()
     val lineWidth: Float get() = (custom.opt("lineWidth").asDouble() ?: 2.0).coerceIn(0.0, 20.0).toFloat()
@@ -137,36 +133,21 @@ private fun isOfType(field: DisplayField, type: String?) = when (type) {
 
 private val ANY_NUMBER = Matcher("byType", "number")
 
-/** The settings of one series, also in the format before Grafana 11 that names fields directly. */
-private class SeriesSettings(json: JSONObject, shared: JSONObject?, isOld: Boolean, index: Int) {
-    private fun matcher(o: Any?): Matcher? = when (o) {
-        is JSONObject -> parseMatcher(o.obj("matcher"))
-        is String -> if (o.isEmpty()) null else Matcher("byName", o)
-        else -> null
-    }
-
+/** The settings of one series. */
+private class SeriesSettings(json: JSONObject) {
     val name: String? = json.obj("name")?.text("fixed")
-    val frame: Int? = if (isOld) json.opt("frame").asDouble()?.toInt() ?: index else json.obj("frame")?.obj("matcher")?.opt("options").asDouble()?.toInt()
-    val x: Matcher? = matcher(json.opt("x")) ?: matcher(shared?.opt("x"))
-    val y: Matcher? = matcher(json.opt("y"))
-    val color: Matcher? = matcher(json.opt("color")) ?: matcher(json.obj("pointColor")?.opt("field"))
-    val size: Matcher? = matcher(json.opt("size")) ?: matcher(json.obj("pointSize")?.opt("field"))
-    val exclude: Set<String> = shared?.arr("exclude")?.strings().orEmpty().toSet()
-    val oldColor: String? = json.obj("pointColor")?.takeIf { it.text("field") == null }?.text("fixed")
-    val oldSize: JSONObject? = json.obj("pointSize")
+    val frame: Int? = json.obj("frame")?.obj("matcher")?.opt("options").asDouble()?.toInt()
+    val x: Matcher? = parseMatcher(json.obj("x")?.obj("matcher"))
+    val y: Matcher? = parseMatcher(json.obj("y")?.obj("matcher"))
+    val color: Matcher? = parseMatcher(json.obj("color")?.obj("matcher"))
+    val size: Matcher? = parseMatcher(json.obj("size")?.obj("matcher"))
 }
 
 /** Which fields go against which, as the options say or simply the first number against all others. */
-internal fun xySeries(frames: List<DisplayFrame>, options: JSONObject, isDark: Boolean = false, overrides: List<FieldOverride> = emptyList()): List<XYSeries> {
-    val isManual = (options.text("mapping") ?: options.text("seriesMapping")) == "manual"
-    val shared = options.obj("dims")
-    val all = options.arr("series")?.objects().orEmpty()
-    val isOld = shared != null || options.has("seriesMapping") || all.any { it.opt("x") is String || it.opt("y") is String }
-    // What an old chart found by itself is not in its settings, whatever they say.
-    val shownFrame = (shared?.opt("frame").asDouble() ?: 0.0).toInt()
-    val settings = (if (isOld && !isManual) emptyList() else all).ifEmpty { listOf(JSONObject()) }
-        .mapIndexed { i, json -> SeriesSettings(json, shared, isOld, if (isManual) i else shownFrame) }
-    class Draft(val name: String, val x: DisplayField, val y: DisplayField, val color: DisplayField?, val size: DisplayField?, val frame: DisplayFrame, val settings: SeriesSettings)
+internal fun xySeries(frames: List<DisplayFrame>, options: JSONObject): List<XYSeries> {
+    val isManual = options.text("mapping") == "manual"
+    val settings = options.arr("series")?.objects().orEmpty().ifEmpty { listOf(JSONObject()) }.map(::SeriesSettings)
+    class Draft(val name: String, val x: DisplayField, val y: DisplayField, val color: DisplayField?, val size: DisplayField?, val frame: DisplayFrame)
 
     val drafts = settings.flatMap { s ->
         if (isManual && s.x == null && s.y == null) return@flatMap emptyList()
@@ -177,9 +158,9 @@ internal fun xySeries(frames: List<DisplayFrame>, options: JSONObject, isDark: B
             val color = s.color?.let { m -> numbers.firstOrNull { matches(m, it, frame) } }
             val size = s.size?.let { m -> numbers.firstOrNull { matches(m, it, frame) } }
             val ys = numbers.filter { y ->
-                y !== x && (isManual || y !== color && y !== size) && y.name !in s.exclude && matches(s.y ?: ANY_NUMBER, y, frame) && !y.hides("viz")
+                y !== x && (isManual || y !== color && y !== size) && matches(s.y ?: ANY_NUMBER, y, frame) && !y.hides("viz")
             }
-            (if (isManual) ys.take(1) else ys).map { y -> Draft(s.name ?: y.name, x, y, color, size, frame, s) }
+            (if (isManual) ys.take(1) else ys).map { y -> Draft(s.name ?: y.name, x, y, color, size, frame) }
         }
     }
     val names = shortNames(drafts.map { it.name })
@@ -188,9 +169,8 @@ internal fun xySeries(frames: List<DisplayFrame>, options: JSONObject, isDark: B
     return drafts.mapIndexed { i, d ->
         val used = drafts.filter { it.frame === d.frame }.flatMap { listOfNotNull(it.x, it.y, it.color, it.size) }
         val mode = d.y.config.color?.mode
-        val old = d.settings.oldColor?.takeIf { overrides.none { o -> o.matcher.id == "byName" && o.matcher.options == d.y.name && o.properties.any { it.first == "color" } } }
-        val color = if (old != null) namedColor(old, isDark).orElse(classicColor(i)).copy(alpha = 1f) else if (mode == null || mode == "palette-classic") classicColor(next++) else d.y.color.orElse(classicColor(i))
-        XYSeries(names[i], d.x, d.y, d.color, d.size, d.frame.fields.filter { f -> used.none { it === f } }, color, gradient.takeIf { d.color != null }, d.settings.oldSize)
+        val color = if (mode == null || mode == "palette-classic") classicColor(next++) else d.y.color.orElse(classicColor(i))
+        XYSeries(names[i], d.x, d.y, d.color, d.size, d.frame.fields.filter { f -> used.none { it === f } }, color, gradient.takeIf { d.color != null })
     }
 }
 
