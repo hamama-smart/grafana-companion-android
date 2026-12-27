@@ -212,8 +212,36 @@ def browse_and_search():
 def open_dashboard():
     see("Server health").click()
     see("Last 15 minutes", timeout=40)
-    see("Goroutines", contains=True, timeout=60)
+    see("Memory", contains=True, timeout=60)
+    see("Goroutines", contains=True)
+    # The legend is there once the data is.
+    see("prometheus", contains=True)
+    assert not web_page().exists, "the dashboard is a web page"
     time.sleep(3)
+
+
+def web_page():
+    return d.xpath("//android.webkit.WebView")
+
+
+def one_panel_in_full_screen():
+    tap("Goroutines")
+    gone("Memory")
+    time.sleep(2)
+    shot("panel")
+    d.press("back")
+    see("Memory")
+
+
+def grafanas_own_page():
+    tap(desc="More options")
+    tap("Open Grafana's page")
+    assert web_page().wait(timeout=60), "no web page"
+    time.sleep(8)
+    shot("web-page")
+    # The page has its own steps back before it closes.
+    wait(lambda: not web_page().exists or d.press("back"), "the web page doesn't close", timeout=30)
+    see("Goroutines", contains=True, timeout=30)
 
 
 def change_the_time_range():
@@ -429,7 +457,7 @@ if "--start-only" in sys.argv:
 else:
     STEPS = [
         start, refuse_plain_http_on_the_internet, connect, sign_in, home, browse_and_search, open_dashboard,
-        change_the_time_range, back_from_dashboard, assistant_welcome, keyboard_does_not_cover_the_message_box,
+        one_panel_in_full_screen, change_the_time_range, grafanas_own_page, back_from_dashboard, assistant_welcome, keyboard_does_not_cover_the_message_box,
         ask_for_a_chart, steps_of_the_answer, enlarge_the_chart, ask_with_real_data, turn_the_phone, pick_a_model,
         answer_while_in_the_background, stop_an_answer, error_from_the_provider, chats_after_a_restart, hebrew, dark,
         ask_about_an_alert, back_leaves_the_app, sign_out, no_crash,

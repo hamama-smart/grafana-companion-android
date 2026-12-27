@@ -326,7 +326,7 @@ class LiveDashboardTest {
     }
 
     @Test
-    fun `variables that depend on the time load with each refresh`() = runTest {
+    fun `variables that depend on the time load for another range`() = runTest {
         val source = FakeDashboards {
             dashboard(queryPanel(1, "\$host"), queryPanel(2), variables = listOf(queryVariable("host", "a", refresh = Variable.Refresh.ON_TIME_CHANGE)))
         }
@@ -335,6 +335,10 @@ class LiveDashboardTest {
         pass(500)
         source.take()
         live.refresh()
+        pass(300)
+        assertEquals(listOf("all"), source.variableLoads)
+        source.take()
+        live.setRange(TimeRange.last(1, 'h'))
         pass(50)
         assertEquals(listOf(2), source.take())
         pass(300)
@@ -489,12 +493,29 @@ class LiveDashboardTest {
         assertEquals(listOf("panel-1", "panel-2"), live.state.value.panelIds)
         assertEquals(listOf(1), source.take())
 
+        val quick = open(source)
+        quick.go("d/abc?var-x=1")
+        pass(300)
+        assertEquals(listOf("panel-1", "panel-2"), quick.state.value.panelIds)
+
         source.failLoadWith = IOException()
         val offline = open(source)
         show(offline, "panel-1")
         pass(300)
         assertTrue(offline.state.value.problem is DashboardProblem.Offline)
         assertEquals("the panels say so themselves", listOf(1), source.take())
+    }
+
+    @Test
+    fun `what is picked on a remembered dashboard counts, what was saved with it doesn't`() = runTest {
+        fun saved(host: String, zone: String) = dashboard(queryPanel(1, "\$host \$zone"), variables = listOf(queryVariable("host", host), queryVariable("zone", zone)))
+        val source = FakeDashboards { saved("new", "new") }.apply { remembered = saved("old", "old") }
+        val live = open(source)
+        live.pick("zone", Choice.of("eu"))
+        runCurrent()
+        assertFalse(live.path().contains("old"))
+        pass(500)
+        assertEquals(listOf("new", "eu"), live.state.value.variables.map { it.choice.values.single() })
     }
 
     @Test
@@ -627,7 +648,7 @@ class LiveDashboardTest {
         pass(1)
         val pane = JSONObject(URLDecoder.decode(path!!.substringAfter("panes="), "UTF-8")).getJSONObject("a")
         assertEquals("prom", pane.getString("datasource"))
-        assertEquals("up{h=\"a\"}[\$__rate_interval]", pane.getJSONArray("queries").getJSONObject(0).getString("expr"))
+        assertEquals("up{h=\"a\"}[\${__rate_interval}]", pane.getJSONArray("queries").getJSONObject(0).getString("expr"))
         assertEquals("now-6h", pane.getJSONObject("range").getString("from"))
         backgroundScope.launch { path = live.explorePath(live.placedPanel("panel-2")!!, 1) }
         pass(1)

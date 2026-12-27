@@ -97,7 +97,7 @@ class FakeDashboards(var dashboard: (uid: String) -> Dashboard) : DashboardSourc
         override suspend fun pick(name: String, choice: Choice, range: TimeRange, now: Instant, zone: ZoneId) {
             state.update { list -> list.map { if (it.name == name) it.copy(choice = choice) else it } }
             variableLoads += "$name=${choice.values.joinToString("+")}"
-            val dependents = dashboard.variables.filterIsInstance<Variable.Query>().filter { "\$$name" in it.query.toString() }.map { it.name }
+            val dependents = dependentOn(name) - name
             if (dependents.isEmpty()) return
             delay(variableDelayMs)
             state.update { list -> list.map { if (it.name in dependents) it.copy(choice = Choice.of("${it.name} of ${choice.values.first()}")) else it } }
@@ -118,6 +118,9 @@ class FakeDashboards(var dashboard: (uid: String) -> Dashboard) : DashboardSourc
         }
 
         override fun adHocFilters() = emptyMap<String, List<AdHocFilter>>()
+        override fun dependentOn(name: String): Set<String> =
+            setOf(name) + dashboard.variables.filterIsInstance<Variable.Query>().filter { "\$$name" in it.query.toString() }.map { it.name }
+
         override fun toParameters() = state.value.flatMap { v -> v.choice.values.map { "var-${v.name}" to it } }
     }
 }

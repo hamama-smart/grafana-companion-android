@@ -10,9 +10,27 @@ It talks directly to your Grafana: no Grafana Cloud, no gateway in between, no t
 
 - **Home:** firing alerts, starred and recent dashboards, and a box to ask the assistant.
 - **Browse:** search dashboards, filter by tag or star, go through folders. What was loaded before also shows offline.
-- **Dashboards:** Grafana's own pages, full width, with a native time range picker, refresh, star and full screen.
+- **Dashboards:** drawn natively, made for a phone: charts you can touch and zoom, variables, time range, auto refresh, tabs and rows, one panel in full screen. See [below](#dashboards).
 - **Assistant:** ask in your own words, by typing or speaking. It searches your dashboards, queries your data sources, and draws charts you can enlarge and read point by point. An answer goes on when you leave the app, and a notification tells you when it's ready.
 - **Material You:** colors from your wallpaper, light and dark, tablets and landscape, large text.
+
+## Dashboards
+
+The app draws dashboards itself, without a web page. It reads dashboards of every format, from old ones to those with tabs and automatic grids of Grafana 13, and looks like the web version where it counts: the same data, units, colors, thresholds, value mappings, overrides, legends, links, annotations and transformations.
+
+| | Drawn by the app |
+|---|---|
+| Over time | Time series, Trend, Candlestick, State timeline, Status history, Heatmap |
+| Values | Stat, Gauge, Bar gauge, Bar chart, Pie chart, Histogram, XY chart, Table |
+| Text and lists | Text, Logs, Dashboard list, Alert list, Annotations list |
+
+Old panel types, such as Graph and Singlestat, are shown as what replaced them.
+
+**Data sources:** every one that Grafana's server can query, such as Prometheus, Loki, InfluxDB, Elasticsearch, PostgreSQL, MySQL, CloudWatch and most plugins, also mixed and with expressions. The few that only run inside of Grafana's web page say so on the panel.
+
+**Grafana's own page** opens inside the app for the rest: for panels of other plugins (maps, canvas, node graphs, flame graphs…), for editing, for snapshots, and whenever you choose *Open Grafana's page* in the menu. Explore, alert rules and all other pages are Grafana's own too.
+
+Only what is on the screen is loaded, and nothing while the app is in the background. A dashboard that refreshes by itself catches up when you come back.
 
 ## The assistant
 

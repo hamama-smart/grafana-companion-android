@@ -8,21 +8,26 @@ import io.github.yogevm15.grafana.dashboard.model.Choice
 import io.github.yogevm15.grafana.dashboard.model.Dashboard
 import io.github.yogevm15.grafana.dashboard.model.Option
 import io.github.yogevm15.grafana.dashboard.model.Panel
+import io.github.yogevm15.grafana.dashboard.model.PanelQuery
 import io.github.yogevm15.grafana.dashboard.net.GrafanaRest
 import io.github.yogevm15.grafana.dashboard.query.Annotation
+import io.github.yogevm15.grafana.dashboard.query.DataSourceInfo
 import io.github.yogevm15.grafana.dashboard.query.DataSources
 import io.github.yogevm15.grafana.dashboard.query.PanelQueryRunner
 import io.github.yogevm15.grafana.dashboard.query.QueryContext
 import io.github.yogevm15.grafana.dashboard.query.QueryResult
 import io.github.yogevm15.grafana.dashboard.vars.Interpolator
+import io.github.yogevm15.grafana.dashboard.vars.ScopedVar
 import io.github.yogevm15.grafana.dashboard.vars.VariableState
 import io.github.yogevm15.grafana.dashboard.vars.Variables
+import io.github.yogevm15.grafana.dashboard.vars.replaceAll
 import io.github.yogevm15.grafana.util.TimeRange
 import java.time.Instant
 import java.time.ZoneId
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.json.JSONObject
 
 /** Where dashboards and their data come from: a Grafana server, or a test. */
 interface DashboardSource {
@@ -40,6 +45,15 @@ interface DashboardSource {
     /** The state of the alert rules that watch a panel, by [Panel.id]. */
     suspend fun alertStates(uid: String): Map<Int, String>
     suspend fun dataSources(): DataSources
+
+    /** A query of a panel for [target] with its variables filled in, as in Explore. Its interval stays open. */
+    fun filledIn(query: PanelQuery, target: DataSourceInfo?, interpolator: Interpolator): JSONObject =
+        interpolator.replaceAll(query.model, scoped = OPEN) as JSONObject
+
+    private companion object {
+        val OPEN = listOf("__interval", "__interval_ms", "__rate_interval", "__rate_interval_ms", "__range", "__range_s", "__range_ms", "__from", "__to", "__auto")
+            .associateWith { ScopedVar("\${$it}") }
+    }
 }
 
 /** What a dashboard needs of [Variables]. */
@@ -53,6 +67,9 @@ interface VariableValues {
     fun interpolator(range: TimeRange, now: Instant, zone: ZoneId): Interpolator
     fun adHocFilters(): Map<String, List<AdHocFilter>>
     fun toParameters(): List<Pair<String, String>>
+
+    /** A variable and all that load again when it changes. */
+    fun dependentOn(name: String): Set<String>
 }
 
 /** The dashboards of the signed-in user. */
@@ -101,6 +118,7 @@ class GrafanaDashboards(
             override fun interpolator(range: TimeRange, now: Instant, zone: ZoneId) = variables.interpolator(range, now, zone)
             override fun adHocFilters() = variables.adHocFilters()
             override fun toParameters() = variables.toParameters()
+            override fun dependentOn(name: String) = variables.dependentOn(name)
         }
     }
 

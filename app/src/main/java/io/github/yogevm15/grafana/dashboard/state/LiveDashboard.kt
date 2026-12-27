@@ -25,7 +25,6 @@ import io.github.yogevm15.grafana.dashboard.transform.applyTransformations
 import io.github.yogevm15.grafana.dashboard.vars.Interpolator
 import io.github.yogevm15.grafana.dashboard.vars.ScopedVar
 import io.github.yogevm15.grafana.dashboard.vars.VariableState
-import io.github.yogevm15.grafana.dashboard.vars.replaceAll
 import io.github.yogevm15.grafana.dashboard.vars.with
 import io.github.yogevm15.grafana.data.ConnectProblem
 import io.github.yogevm15.grafana.data.GrafanaApiException
@@ -61,8 +60,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -124,7 +121,9 @@ class LiveDashboard(
         val problem: QueryProblem?, val missing: List<String>, val notices: List<QueryNotice>, val at: Long,
     )
 
-    private class VariableWork(val key: String, val affects: Set<String>, val run: suspend (VariableValues) -> Unit)
+    private class VariableWork(val key: String, val affects: Set<String>, val run: suspend (VariableValues) -> Unit) {
+        var job: Job? = null
+    }
 
     private val job = SupervisorJob(parent.coroutineContext[Job])
     private val scope = CoroutineScope(parent.coroutineContext + job)
@@ -141,10 +140,8 @@ class LiveDashboard(
     private var variables: VariableValues? = null
     private var watchingVariables: Job? = null
 
-    /** Newest first: what the user just picked shows at once, and what it interrupted goes on after it. */
+    /** The variables that are loading, and those that wait for the user to sign in again. */
     private val work = mutableListOf<VariableWork>()
-    private var worker: Job? = null
-    private val workLock = Mutex()
 
     /** What the user picked; null while it's what the dashboard says. */
     private var pickedRange: TimeRange? = address.range
@@ -153,6 +150,12 @@ class LiveDashboard(
     /** The panel and tab of the address, until the layout is known. */
     private var wantedPanel: String? = address.panel
     private var wantedTab: String? = address.tab
+
+    /** The variables the user has changed. */
+    private val picked = mutableSetOf<String>()
+
+    /** The time range the variables were loaded for. */
+    private var timedFor: TimeRange? = null
 
     private class Step(val range: TimeRange?, val moment: Moment)
 
@@ -241,6 +244,7 @@ class LiveDashboard(
             if (problem != null && !isFresh && dashboard != null) {
                 // The panels can say for themselves what they can't load.
                 isFresh = true
+                startAgain()
                 publish()
             }
         }
@@ -261,7 +265,6 @@ class LiveDashboard(
     private fun show(loaded: Dashboard) {
         val parameters = parameters()
         dashboard = loaded
-        references = References(loaded)
         version++
         moment = newMoment()
         switches.update { set -> loaded.annotations.associate { it.name to (set[it.name] ?: it.isEnabled) } }
@@ -272,17 +275,21 @@ class LiveDashboard(
     private fun useVariables(dashboard: Dashboard, parameters: Map<String, List<String>>) {
         val values = source.variables(dashboard, parameters)
         variables = values
+        val list = values.state.value.map { it.variable }
+        references = References(dashboard, list, values::dependentOn)
+        work.forEach { it.job?.cancel() }
         work.clear()
-        val all = dashboard.variables.map { it.name }.toSet()
-        if (all.isNotEmpty()) startWork(VariableWork(ALL, all) { it.load(range, moment.now, zone, onlyTimeDependent = false) }) else publish()
+        val all = list.map { it.name }.toSet()
+        timedFor = range
+        if (all.isNotEmpty()) startWork(VariableWork(ALL, all) { it.load(range, moment.now, zone, onlyTimeDependent = false) }, isLater = !isFresh) else publish()
         watchingVariables?.cancel()
         watchingVariables = scope.launch { values.state.collect { publish() } }
     }
 
     private fun parameters(): Map<String, List<String>> {
-        // Until they were loaded once, the values of the address may not have arrived in the variables.
-        val values = variables?.takeIf { work.none { it.key == ALL } } ?: return address.variables
-        return values.toParameters().groupBy({ it.first.removePrefix("var-") }, { it.second })
+        val now = variables?.toParameters().orEmpty().groupBy({ it.first.removePrefix("var-") }, { it.second })
+        // Until they were loaded once, the saved values are only a guess that mustn't stick.
+        return if (variables == null || work.any { it.key == ALL }) address.variables + now.filterKeys { it in picked } else now
     }
 
     private val range: TimeRange get() = pickedRange ?: dashboard?.time ?: DEFAULT_RANGE
@@ -437,40 +444,38 @@ class LiveDashboard(
 
     // Variables
 
-    private fun startWork(new: VariableWork) {
-        work.removeAll { it.key == new.key }
-        work.add(0, new)
-        doWork()
-    }
-
-    private fun doWork() {
-        worker?.cancel()
-        worker = scope.launch {
-            workLock.withLock {
-                while (work.isNotEmpty()) {
-                    val next = work.first()
-                    val values = variables ?: return@withLock
-                    try {
-                        next.run(values)
-                    } catch (_: UnauthorizedException) {
-                        return@withLock expire()
-                    } catch (_: Exception) {
-                        // Why is in the variable's own state.
-                        currentCoroutineContext().ensureActive()
-                    }
-                    work.remove(next)
-                    publish()
-                }
+    /** Loads variables next to those that are loading already, but instead of an earlier load for the same reason. */
+    private fun startWork(new: VariableWork, isLater: Boolean = false) {
+        val values = variables ?: return
+        work.removeAll { old -> (old.key == new.key).also { if (it) old.job?.cancel() } }
+        work += new
+        // What is only remembered will be another dashboard in a moment.
+        if (!isLater) new.job = scope.launch {
+            try {
+                new.run(values)
+            } catch (_: UnauthorizedException) {
+                return@launch expire()
+            } catch (_: Exception) {
+                // Why is in the variable's own state.
+                currentCoroutineContext().ensureActive()
             }
+            work -= new
+            publish()
         }
         publish()
     }
 
-    override fun pick(variable: String, choice: Choice) =
-        startWork(VariableWork(variable, references?.dependents(variable).orEmpty()) { it.pick(variable, choice, range, moment.now, zone) })
+    override fun pick(variable: String, choice: Choice) {
+        picked += variable
+        startWork(VariableWork(variable, dependentsOf(variable)) { it.pick(variable, choice, range, moment.now, zone) })
+    }
 
-    override fun setFilters(variable: String, filters: List<AdHocFilter>) =
-        startWork(VariableWork(variable, references?.dependents(variable).orEmpty()) { it.setFilters(variable, filters, range, moment.now, zone) })
+    override fun setFilters(variable: String, filters: List<AdHocFilter>) {
+        picked += variable
+        startWork(VariableWork(variable, dependentsOf(variable)) { it.setFilters(variable, filters, range, moment.now, zone) })
+    }
+
+    private fun dependentsOf(name: String) = variables?.dependentOn(name).orEmpty() - name
 
     override suspend fun filterKeys(variable: String): List<Option> = offered { filterKeys(variable) }
 
@@ -493,16 +498,18 @@ class LiveDashboard(
 
     override fun refresh() = moveTo(newMoment())
 
-    /** Loads what depends on the time, for the current [range] as of [target]. */
+    /** Loads the panels for the current [range] as of [target]. */
     private fun moveTo(target: Moment) {
         moment = target
         if (loadingPanels.isEmpty()) finishedAt.value = clock()
         val timed = references?.timed.orEmpty()
-        when {
-            timed.isEmpty() -> publish()
-            // It starts again with the new time.
-            work.any { it.key == ALL } -> doWork()
-            else -> startWork(VariableWork(TIMED, timed) { it.load(range, moment.now, zone, onlyTimeDependent = true) })
+        val isOther = range != timedFor
+        timedFor = range
+        if (isOther && timed.isNotEmpty() && work.none { it.key == ALL }) {
+            startWork(VariableWork(TIMED, timed) { it.load(range, moment.now, zone, onlyTimeDependent = true) })
+        } else {
+            if (isOther) work.firstOrNull { it.key == ALL }?.let { return startWork(VariableWork(ALL, it.affects, it.run)) }
+            publish()
         }
     }
 
@@ -510,7 +517,7 @@ class LiveDashboard(
         livePanel(id).loadAgain()
         // Without data of its own, it's the other panel that has to load.
         val panel = placed[id]?.panel ?: return
-        references?.reusedBy(panel)?.let { other -> placed.values.firstOrNull { it.panel.id == other.id }?.let { livePanel(it.id).loadAgain() } }
+        references?.reusedBy(panel)?.forEach { other -> placed.values.firstOrNull { it.panel.id == other.id }?.let { livePanel(it.id).loadAgain() } }
     }
 
     override fun setRange(range: TimeRange) {
@@ -743,8 +750,7 @@ class LiveDashboard(
         val target = same.firstOrNull { it.scoped == ask.placed.scoped } ?: same.firstOrNull()
         val panel = target?.panel ?: ask.env.dashboard.panels.values.firstOrNull { it.id == panelId } ?: return null
         // Two panels that wait for each other would do so forever.
-        val chain = generateSequence(panel) { ask.env.references.reusedBy(it) }.take(ask.env.dashboard.panels.size + 1)
-        if (chain.any { it.id == ask.placed.panel.id }) return null
+        if (ask.env.references.leadsTo(panel, ask.placed.panel)) return null
         return livePanel(target?.id ?: panel.key).current()
     }
 
@@ -800,9 +806,12 @@ class LiveDashboard(
     fun resume() {
         if (!isExpired) return
         isExpired = false
-        if (!isFresh) load() else refresh()
-        if (work.isNotEmpty()) doWork()
+        if (!isFresh) return load()
+        refresh()
+        startAgain()
     }
+
+    private fun startAgain() = work.toList().forEach { startWork(VariableWork(it.key, it.affects, it.run)) }
 
     /** The phone has a connection again. */
     fun retryOffline() {
@@ -815,14 +824,14 @@ class LiveDashboard(
     /** The queries of a panel in Explore; null when it has none. */
     suspend fun explorePath(target: PlacedPanel, orgId: Long): String? {
         val env = env.value ?: return null
-        val panel = generateSequence(target.panel) { env.references.reusedBy(it) }.take(5).last()
+        val panel = generateSequence(target.panel) { env.references.reusedBy(it).firstOrNull() }.take(5).last()
         val interpolator = env.interpolator.with(target.scoped)
         val sources = quietly { source.dataSources() } ?: DataSources(emptyList())
         val queries = panel.queries.filter { !it.isHidden }.map { query ->
-            val ref = query.dataSource ?: panel.dataSource
+            val ref = panel.sourceOf(query)
             val found = sources.resolve(ref, interpolator)
-            (interpolator.replaceAll(query.model) as JSONObject).put("refId", query.refId)
-                .put("datasource", JSONObject().put("type", found?.type ?: ref?.type).put("uid", found?.uid ?: ref?.uid?.let { interpolator.replace(it) }))
+            val from = JSONObject().put("type", found?.type ?: ref?.type).put("uid", found?.uid ?: ref?.uid?.let { interpolator.replace(it) })
+            source.filledIn(query, found, interpolator).put("refId", query.refId).put("datasource", from)
         }
         val used = queries.map { it.getJSONObject("datasource").optString("uid") }.filter { it != DataSources.EXPRESSION }.distinct()
         if (queries.isEmpty()) return null
