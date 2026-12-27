@@ -584,6 +584,21 @@ class AppViewModelTest {
         waitFor("done") { vm.state.value.run { !isRefreshing && !isCheckingAssistant } }
     }
 
+    @SuppressLint("RestrictedApi")
+    @Test
+    fun `the filters of the list survive the end of the process`() {
+        val saved = SavedStateHandle()
+        AppPreferences(application).serverUrl = server.url("/").toString().trimEnd('/')
+        val first = create(saved)
+        waitFor("ready") { first.state.value.library != null }
+        first.setTags(setOf("linux"))
+        first.setStarredOnly(true)
+        val vm = create(SavedStateHandle.createHandle(saved.savedStateProvider().saveState(), null))
+        waitFor("list") { vm.browse.value.result != null }
+        assertEquals(setOf("linux"), vm.browse.value.filter.tags)
+        assertTrue(vm.browse.value.filter.starredOnly)
+    }
+
     @Test
     fun `alerts stay when one request for them fails, and are asked for again`() {
         val vm = signedIn()

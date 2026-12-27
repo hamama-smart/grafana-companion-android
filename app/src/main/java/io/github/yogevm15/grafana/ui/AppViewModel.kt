@@ -136,7 +136,12 @@ class AppViewModel(
 
     /** The search box in Browse. */
     val searchText = TextFieldState(restored?.getString("search").orEmpty())
-    private val filter = MutableStateFlow(BrowseFilter(folderUid = restored?.getString("folder"), sort = prefs.browseSort))
+    private val filter = MutableStateFlow(
+        BrowseFilter(
+            folderUid = restored?.getString("folder"), tags = restored?.getStringArrayList("tags").orEmpty().toSet(),
+            starredOnly = restored?.getBoolean("starred") == true, sort = prefs.browseSort,
+        ),
+    )
 
     val browse: StateFlow<BrowseState> = run {
         val index = _state.map { it.library }.distinctUntilChanged { a, b -> a === b }.map { it?.let(::BrowseIndex) }
@@ -173,6 +178,8 @@ class AppViewModel(
                 putString("pending_link", pendingLink)
             }
         }
+                putStringArrayList("tags", ArrayList(filter.value.tags))
+                putBoolean("starred", filter.value.starredOnly)
         viewModelScope.launch {
             _backStack.collect { stack ->
                 dashboards.retain(stack.entries.filterIsInstance<Destination.Page>().filterNot(stack::isWeb).map { it.id }.toSet())
