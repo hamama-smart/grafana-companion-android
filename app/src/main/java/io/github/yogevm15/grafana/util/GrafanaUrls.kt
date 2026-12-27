@@ -69,6 +69,13 @@ class GrafanaUrls(val base: HttpUrl) {
             .build().toString()
     }
 
+    /** The link to share for a page the app draws itself. */
+    fun pageLink(path: String, orgId: Long): String {
+        val url = resolve(path) ?: base
+        if (orgId <= 0 || url.queryParameter("orgId") != null) return url.toString()
+        return url.newBuilder().addQueryParameter("orgId", "$orgId").build().toString()
+    }
+
     /** The same page and state with another theme or with Grafana's own menu shown or hidden. */
     fun withChrome(url: String, dark: Boolean, kiosk: Boolean): String? =
         url.toHttpUrlOrNull()?.takeIf(::sameOrigin)?.let { withChrome(it, dark, kiosk).toString() }
@@ -113,6 +120,18 @@ class GrafanaUrls(val base: HttpUrl) {
             return segments.getOrNull(1)?.takeIf { segments[0] == "d" && it.isNotEmpty() }
         }
 
+        /** The title in a dashboard's path, as in `d/uid/title`. */
+        fun dashboardSlugOfPath(path: String): String? =
+            "https://x/${path.trimStart('/')}".toHttpUrlOrNull()?.pathSegments?.takeIf { it[0] == "d" }?.getOrNull(2)?.ifEmpty { null }
+
+        /** Whether the app draws the page itself. Editing a dashboard, for one, needs Grafana's own page. */
+        fun isNativeDashboard(path: String): Boolean {
+            val uid = dashboardUidOfPath(path) ?: return false
+            return uid != "new" && parametersOf(path).none { it.first in WEB_ONLY }
+        }
+
+        private val WEB_ONLY = setOf("editview", "editPanel", "inspect", "addPanel", "edit")
+
         /** The first link in shared text. */
         fun findLink(text: String): String? =
             Regex("https?://[^\\s<>\"]+").find(text)?.value?.trimEnd('.', ',', ')', ';', '!')
@@ -122,6 +141,12 @@ class GrafanaUrls(val base: HttpUrl) {
 /** Reads one query parameter of a path or address. */
 fun queryParameter(pathOrUrl: String, name: String): String? =
     "https://x/?${pathOrUrl.substringAfter('?', "").substringBefore('#')}".toHttpUrlOrNull()?.queryParameter(name)
+
+/** All query parameters of a path or address, in their order. Those with several values are there several times. */
+fun parametersOf(pathOrUrl: String): List<Pair<String, String>> {
+    val url = "https://x/?${pathOrUrl.substringAfter('?', "").substringBefore('#')}".toHttpUrlOrNull() ?: return emptyList()
+    return (0 until url.querySize).map { url.queryParameterName(it) to url.queryParameterValue(it).orEmpty() }.filter { it.first.isNotEmpty() }
+}
 
 /** Sets query parameters, removing those that are null. */
 fun withParameters(url: String, values: Map<String, String?>): String? {

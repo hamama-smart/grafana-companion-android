@@ -7,6 +7,9 @@ import androidx.test.core.app.ApplicationProvider
 import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.assistant.AssistantPageContext
 import io.github.yogevm15.grafana.assistant.AssistantSessions
+import io.github.yogevm15.grafana.dashboard.FakeDashboards
+import io.github.yogevm15.grafana.dashboard.model.Dashboard
+import io.github.yogevm15.grafana.dashboard.queryVariable
 import io.github.yogevm15.grafana.data.AppPreferences
 import io.github.yogevm15.grafana.data.AssistantStatus
 import io.github.yogevm15.grafana.data.GrafanaApiClient
@@ -27,6 +30,8 @@ import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -47,7 +52,10 @@ class AppViewModelTest {
     private val cookies = MemoryCookieStore("grafana_session=ok")
     private val scope = CoroutineScope(Dispatchers.Main + Job())
     private val notices = mutableListOf<Notice>()
-
+    private val dashboards = FakeDashboards { Dashboard(it, "Web servers", variables = listOf(queryVariable("host", "a"))) }.apply {
+        delayMs = 0
+        variableDelayMs = 0
+    }
 
     @Before
     fun setUp() {
@@ -62,7 +70,7 @@ class AppViewModelTest {
 
     private fun create(saved: SavedStateHandle = SavedStateHandle()): AppViewModel {
         val client = OkHttpClient.Builder().readTimeout(3, TimeUnit.SECONDS).build()
-        return AppViewModel(application, saved, GrafanaApiClient(SessionHttp(cookies, client))).also { vm ->
+        return AppViewModel(application, saved, GrafanaApiClient(SessionHttp(cookies, client)), { dashboards }).also { vm ->
             scope.launch { vm.notices.collect { notices += it } }
             scope.launch { vm.browse.collect {} }
         }
@@ -145,11 +153,13 @@ class AppViewModelTest {
         vm.refresh()
         waitFor("sign-in") { vm.state.value.phase == Phase.LOGIN }
         assertEquals(LoginState.Reason.SESSION_EXPIRED, vm.state.value.login.reason)
+        val live = vm.dashboard(vm.currentPage)
         grafana.isSignedIn = true
         cookies.setCookie("", "grafana_session=ok")
         vm.checkLogin(byUser = false)
         waitFor("ready") { vm.state.value.phase == Phase.READY }
-        assertEquals(stack, vm.backStack.value)
+        assertEquals(stack.entries, vm.backStack.value.entries)
+        assertSame(live, vm.dashboard(vm.currentPage))
     }
 
     @Test
@@ -224,7 +234,7 @@ class AppViewModelTest {
     fun `a page keeps where it is and names itself`() {
         val vm = signedIn()
         val base = server.url("/").toString()
-        vm.openPage("/d/a/web-servers?from=now-6h")
+        vm.openPage("/d/a/web-servers?from=now-6h", asWebPage = true)
         val page = vm.backStack.value.current as Destination.Page
         assertEquals("Web servers", vm.backStack.value.pages[page.id]?.title)
         vm.onPageMoved(page.id, "${base}d/b/orders?from=now-1h&kiosk=true&theme=dark&var-x=1", "ignored")
@@ -234,6 +244,94 @@ class AppViewModelTest {
         assertEquals(listOf("Orders", "Web servers"), vm.state.value.recents.map { it.title })
         vm.onPageMoved(page.id, "${base}explore", "Explore - Prometheus - Grafana")
         assertEquals("Explore - Prometheus", vm.backStack.value.pages[page.id]?.title)
+    }
+
+    private val AppViewModel.currentPage get() = (backStack.value.current as Destination.Page).id
+    private val AppViewModel.currentPath get() = backStack.value.pages.getValue(currentPage).path
+
+    @Test
+    fun `a dashboard lives as long as its page`() {
+        val vm = signedIn()
+        vm.openPage("d/a?from=now-1h")
+        val live = vm.dashboard(vm.currentPage)!!
+        waitFor("address") { vm.currentPath == "d/a/web-servers?from=now-1h&to=now&var-host=a" }
+        vm.selectTab(Tab.HOME)
+        settle()
+        assertNull(vm.dashboard(1))
+
+        vm.openPage("d/a?from=now-1h")
+        val second = vm.dashboard(vm.currentPage)!!
+        assertNotSame(live, second)
+        vm.askAssistant()
+        assertSame(second, vm.dashboard(2))
+        vm.back()
+        waitFor("dashboard") { second.state.value.dashboard != null }
+        val loads = dashboards.loads
+        vm.openPage(second.path(), asWebPage = true)
+        assertNull("Grafana's own page", vm.dashboard(vm.currentPage))
+        assertEquals(second.path(), vm.currentPath)
+        vm.back()
+        waitFor("what may have been edited") { dashboards.loads == loads + 1 }
+        assertSame(second, vm.dashboard(vm.currentPage))
+
+        vm.signOut {}
+        waitFor("sign-in") { vm.state.value.phase == Phase.LOGIN }
+        assertNull(vm.dashboard(2))
+    }
+
+    @Test
+    fun `links on a dashboard open where they belong`() {
+        val vm = signedIn()
+        vm.openPage("d/a")
+        val page = vm.currentPage
+        val live = vm.dashboard(page)!!
+        waitFor("dashboard") { live.state.value.dashboard != null }
+        settle()
+        val stack = vm.backStack.value.entries
+        assertTrue(vm.openLinkFrom(page, "/d/a/web?var-host=b"))
+        assertTrue(vm.openLinkFrom(page, "?from=now-5m"))
+        waitFor("in place") { vm.currentPath == "d/a/web-servers?from=now-5m&to=now&var-host=b" }
+        assertEquals(stack, vm.backStack.value.entries)
+        assertTrue(live.canGoBack.value)
+
+        assertFalse(vm.openLinkFrom(page, "https://example.com/d/a"))
+        assertFalse(vm.openLinkFrom(page, "//example.com/d/a"))
+        assertFalse(vm.openLinkFrom(page, "mailto:sam@example.com"))
+        assertEquals(stack, vm.backStack.value.entries)
+
+        assertTrue(vm.openLinkFrom(page, server.url("/d/b?var-host=x").toString()))
+        assertEquals("d/b?var-host=x", vm.currentPath)
+        assertNotNull(vm.dashboard(vm.currentPage))
+        assertTrue(vm.openLinkFrom(page, "alerting/list"))
+        assertEquals("alerting/list", vm.currentPath)
+        assertNull(vm.dashboard(vm.currentPage))
+        assertTrue(vm.openLinkFrom(page, "d/a?editPanel=1"))
+        assertNull("only Grafana can do that", vm.dashboard(vm.currentPage))
+        vm.openPage("d/a?orgId=7")
+        assertNull("another organization", vm.dashboard(vm.currentPage))
+    }
+
+    @Test
+    fun `web pages hand dashboards over to the app`() {
+        val vm = signedIn()
+        val base = server.url("/").toString()
+        vm.openPage("alerting/list")
+        assertFalse(vm.takesOver(vm.currentPage, "${base}explore"))
+        assertTrue(vm.takesOver(vm.currentPage, "${base}d/b/orders?kiosk=true&theme=dark&from=now-1h"))
+        assertEquals("d/b/orders?from=now-1h", vm.currentPath)
+        assertNotNull(vm.dashboard(vm.currentPage))
+        vm.back()
+        assertEquals("alerting/list", vm.currentPath)
+
+        vm.openPage("goto/xyz")
+        assertTrue(vm.takesOver(vm.currentPage, "${base}d/b"))
+        vm.back()
+        assertEquals("the short link is gone", "alerting/list", vm.currentPath)
+
+        vm.openPage("dashboard/new")
+        assertFalse("still being made", vm.takesOver(vm.currentPage, "${base}d/n/new"))
+        vm.openPage("d/a", asWebPage = true)
+        assertFalse(vm.takesOver(vm.currentPage, "${base}d/b"))
     }
 
     @Test

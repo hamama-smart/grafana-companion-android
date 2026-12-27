@@ -84,6 +84,7 @@ import io.github.yogevm15.grafana.ui.nav.Tab
 import io.github.yogevm15.grafana.ui.screens.BrowseActions
 import io.github.yogevm15.grafana.ui.screens.BrowseScreen
 import io.github.yogevm15.grafana.ui.screens.ConnectScreen
+import io.github.yogevm15.grafana.ui.screens.DashboardPage
 import io.github.yogevm15.grafana.ui.screens.HomeActions
 import io.github.yogevm15.grafana.ui.screens.HomeScreen
 import io.github.yogevm15.grafana.ui.screens.LOGIN_PANE
@@ -100,6 +101,7 @@ import io.github.yogevm15.grafana.util.GrafanaUrls
 import io.github.yogevm15.grafana.web.LocalWebPanes
 import io.github.yogevm15.grafana.web.ProvideWebPanes
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -113,14 +115,16 @@ fun GrafanaCompanionApp(vm: AppViewModel, state: AppState, dark: Boolean) {
     val snackbars = remember { SnackbarHostState() }
     GrafanaCompanionTheme(dark, state.wallpaperColors) {
         KeepFresh(vm)
+        // Dashboards are drawn by the app, so they need no web page.
+        val webPages = stack.entries.filterIsInstance<Destination.Page>().filter(stack::isWeb).map { it.key }.toSet()
         ShowNotices(vm, snackbars)
         UpdateShortcuts(vm)
         val livePanes = when (state.phase) {
-            Phase.READY -> stack.entries.filterIsInstance<Destination.Page>().map { it.key }.toSet() + WEB_ASSISTANT_PANE
+            Phase.READY -> webPages + WEB_ASSISTANT_PANE
             Phase.LOGIN -> setOf(LOGIN_PANE)
             // Changing the server may still be cancelled.
             Phase.CONNECT -> when (state.connect.returnTo) {
-                Phase.READY -> stack.entries.filterIsInstance<Destination.Page>().map { it.key }.toSet() + WEB_ASSISTANT_PANE
+                Phase.READY -> webPages + WEB_ASSISTANT_PANE
                 Phase.LOGIN -> setOf(LOGIN_PANE)
                 else -> emptySet()
             }
@@ -272,9 +276,23 @@ private fun Screens(
                         val path = page?.path ?: destination.path
                         val uid = GrafanaUrls.dashboardUidOfPath(path)
                         val dashboard = uid?.let { id -> state.library?.dashboards?.firstOrNull { it.uid == id } }
+                        // Kept for the way out, when the page is already gone.
+                        val live = remember(vm, destination.id) { vm.dashboard(destination.id) }
+                        val session = state.session
+                        if (live != null) {
+                            if (session != null) {
+                                DashboardPage(
+                                    vm, destination.id, live, urls, session, dashboard?.title ?: page?.title, dashboard, dark, state.offersAssistant,
+                                )
+                            }
+                            return@NavEntry
+                        }
+                        // On its way out after signing out.
+                        if (page?.isWeb == false) return@NavEntry
                         val actions = remember(vm, destination.id) {
                             PageActions(
                                 onMoved = { url, title -> vm.onPageMoved(destination.id, url, title) },
+                                takesOver = { vm.takesOver(destination.id, it) },
                                 onSessionExpired = vm::onSessionExpired,
                                 onClose = vm::back,
                                 onToggleStar = vm::toggleStar,
@@ -471,6 +489,17 @@ private fun KeepFresh(vm: AppViewModel) {
                 }.collect { vm.onNetworkAvailable() }
             }
             vm.keepFresh()
+        }
+    }
+    LaunchedEffect(vm, lifecycle) {
+        // Also while another app shows next to this one.
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            vm.isInFront.value = true
+            try {
+                awaitCancellation()
+            } finally {
+                vm.isInFront.value = false
+            }
         }
     }
 }

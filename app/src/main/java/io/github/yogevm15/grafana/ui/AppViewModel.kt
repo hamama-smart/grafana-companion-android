@@ -17,6 +17,11 @@ import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.assistant.AssistantLaunch
 import io.github.yogevm15.grafana.assistant.AssistantPageContext
 import io.github.yogevm15.grafana.assistant.AssistantSessions
+import io.github.yogevm15.grafana.dashboard.net.GrafanaRest
+import io.github.yogevm15.grafana.dashboard.state.DashboardSource
+import io.github.yogevm15.grafana.dashboard.state.GrafanaDashboards
+import io.github.yogevm15.grafana.dashboard.state.LiveDashboard
+import io.github.yogevm15.grafana.dashboard.state.OpenDashboards
 import io.github.yogevm15.grafana.data.AppPreferences
 import io.github.yogevm15.grafana.data.AssistantStatus
 import io.github.yogevm15.grafana.data.BrowseFilter
@@ -43,6 +48,7 @@ import io.github.yogevm15.grafana.ui.nav.Destination
 import io.github.yogevm15.grafana.ui.nav.PageState
 import io.github.yogevm15.grafana.ui.nav.Tab
 import io.github.yogevm15.grafana.util.GrafanaUrls
+import io.github.yogevm15.grafana.util.queryParameter
 import io.github.yogevm15.grafana.web.Downloads
 import io.github.yogevm15.grafana.web.SessionCheck
 import java.io.IOException
@@ -84,6 +90,7 @@ class AppViewModel(
     application: Application,
     saved: SavedStateHandle,
     private val api: GrafanaApiClient,
+    connectDashboards: (GrafanaRest) -> DashboardSource = { GrafanaDashboards(it) },
 ) : AndroidViewModel(application) {
     private val prefs = AppPreferences(application)
     private val cache = SessionCache(application.filesDir)
@@ -97,6 +104,10 @@ class AppViewModel(
     private val restored = saved.get<Bundle>(SAVED_KEY)
     private val _backStack = MutableStateFlow(BackStack.fromJson(restored?.getString("back_stack")))
     val backStack: StateFlow<BackStack> = _backStack.asStateFlow()
+
+    /** Whether the app is on the screen. */
+    val isInFront = MutableStateFlow(false)
+    private val dashboards = OpenDashboards(viewModelScope, isInFront, ::onMoved, ::onSessionExpired, connectDashboards)
 
     private val noticeChannel = Channel<Notice>(Channel.BUFFERED)
     val notices: Flow<Notice> = noticeChannel.receiveAsFlow()
@@ -141,6 +152,11 @@ class AppViewModel(
                 putString("search", searchText.text.toString())
                 putString("folder", filter.value.folderUid)
                 putString("pending_link", pendingLink)
+            }
+        }
+        viewModelScope.launch {
+            _backStack.collect { stack ->
+                dashboards.retain(stack.entries.filterIsInstance<Destination.Page>().filterNot(stack::isWeb).map { it.id }.toSet())
             }
         }
         start()
@@ -216,6 +232,7 @@ class AppViewModel(
                 refreshProblem = null,
             )
         }
+        dashboards.resume()
         saveCache()
         openPendingLink()
         refresh(byUser = false)
@@ -227,6 +244,7 @@ class AppViewModel(
         refreshJob?.cancel()
         // Or a running answer would go on for the wrong user or server.
         AssistantSessions.clear(getApplication())
+        dashboards.clear()
         _backStack.value = BackStack()
         _assistantLaunch.value = null
         searchText.clearText()
@@ -499,6 +517,7 @@ class AppViewModel(
             _state.value.phase == Phase.UNREACHABLE -> retryStart()
             _state.value.refreshProblem != null -> refresh(byUser = false)
         }
+        dashboards.retryOffline()
     }
 
     private suspend fun refreshAlerts() {
@@ -621,21 +640,78 @@ class AppViewModel(
 
     fun selectTab(tab: Tab) = _backStack.update { it.selectTab(tab) }
 
-    fun back() = _backStack.update { it.back() }
+    fun back() {
+        val left = _backStack.value.let { stack -> stack.pages[(stack.current as? Destination.Page)?.id]?.takeIf { it.isWeb } }
+        _backStack.update { it.back() }
+        val page = _backStack.value.current as? Destination.Page ?: return
+        // On Grafana's own page the dashboard may have been edited.
+        val uid = left?.let { GrafanaUrls.dashboardUidOfPath(it.path) } ?: return
+        dashboards[page.id]?.takeIf { it.uid == uid }?.reload()
+    }
+
+    /** The dashboard on a page of the back stack; null when that page isn't one or is gone. */
+    fun dashboard(page: Long): LiveDashboard? {
+        val session = _state.value.session ?: return null
+        val at = _backStack.value.pages[page]?.takeIf { !it.isWeb } ?: return null
+        return dashboards.getOrOpen(page, at.path, session)
+    }
 
     fun openDashboard(uid: String, title: String?) = openPage(GrafanaUrls.dashboardPath(uid), title)
 
-    /** Opens any Grafana page inside the app, given as a path or as a full link. */
-    fun openPage(pathOrUrl: String, title: String? = null) {
+    /**
+     * Opens any Grafana page inside the app, given as a path or as a full link. Dashboards are drawn by the app
+     * itself, unless [asWebPage] asks for Grafana's own page.
+     */
+    fun openPage(pathOrUrl: String, title: String? = null, asWebPage: Boolean = false) {
         val urls = _state.value.urls ?: return
         val path = urls.resolve(pathOrUrl)?.let { urls.pathOf(it.toString()) } ?: return
         if (path.substringBefore('?').trimEnd('/').let { it == "logout" || it == "login" }) return
         val uid = GrafanaUrls.dashboardUidOfPath(path)
-        _backStack.update { it.openPage(path, title ?: uid?.let(::titleOf)) }
+        // Only Grafana's own page can switch to another organization.
+        val otherOrg = queryParameter(path, "orgId")?.toLongOrNull()?.let { it != _state.value.user?.orgId } == true
+        val isWeb = asWebPage || otherOrg || !GrafanaUrls.isNativeDashboard(path)
+        _backStack.update { it.openPage(path, title ?: uid?.let(::titleOf), isWeb) }
         if (uid != null) {
             recordRecent(uid, title)
             findUnknown(uid)
         }
+    }
+
+    /**
+     * A link on the dashboard of [page]. Another view of the same dashboard opens in place, and other pages of the
+     * server open in the app. False when it leads to another site.
+     */
+    fun openLinkFrom(page: Long, link: String): Boolean {
+        val urls = _state.value.urls ?: return false
+        val dashboard = dashboards[page]
+        val target = when {
+            link.startsWith("//") -> "${urls.base.scheme}:$link"
+            link.startsWith("?") && dashboard != null -> dashboard.path().substringBefore('?') + link
+            link.startsWith("#") -> return true
+            else -> link
+        }
+        val path = urls.resolve(target)?.let { urls.pathOf(it.toString()) } ?: return false
+        if (dashboard != null && GrafanaUrls.dashboardUidOfPath(path) == dashboard.uid && GrafanaUrls.isNativeDashboard(path)) {
+            dashboard.go(path)
+        } else {
+            openPage(path)
+        }
+        return true
+    }
+
+    /**
+     * A web page is about to go to [url]. True when that is a dashboard, which opens in the app itself instead. One that
+     * was just made or imported on the page stays there, as the user is still at work on it.
+     */
+    fun takesOver(page: Long, url: String): Boolean {
+        val urls = _state.value.urls ?: return false
+        val path = urls.pathOf(urls.shareUrl(url))?.takeIf(GrafanaUrls::isNativeDashboard) ?: return false
+        val from = _backStack.value.pages[page]?.path ?: return false
+        if (GrafanaUrls.dashboardUidOfPath(from) != null || from.startsWith("dashboard/")) return false
+        // A short link is no page to go back to.
+        if (from.startsWith("goto/")) _backStack.update { it.removePage(page) }
+        openPage(path)
+        return true
     }
 
     /** A dashboard that isn't in the list may be new. The list knows its name, star and folder. */
@@ -648,13 +724,17 @@ class AppViewModel(
         val urls = _state.value.urls ?: return
         val path = urls.pathOf(urls.shareUrl(url)) ?: return
         if (urls.isLoginPage(url)) return
+        // While a dashboard loads, its page is just called "Dashboards".
+        val shown = webTitle?.let(::cleanTitle)?.takeUnless { GrafanaUrls.dashboardUidOfPath(path) != null && it == "Dashboards" }
+        onMoved(id, path, shown)
+    }
+
+    private fun onMoved(id: Long, path: String, shown: String?) {
         val before = _backStack.value.pages[id] ?: return
         val uid = GrafanaUrls.dashboardUidOfPath(path)
         val moved = uid != GrafanaUrls.dashboardUidOfPath(before.path)
-        // While a dashboard loads, its page is just called "Dashboards".
-        val shown = webTitle?.let(::cleanTitle)?.takeUnless { uid != null && it == "Dashboards" }
         val title = uid?.let(::titleOf) ?: shown ?: before.title.takeIf { !moved }
-        _backStack.update { it.updatePage(id, PageState(path, title)) }
+        _backStack.update { it.updatePage(id, before.copy(path = path, title = title)) }
         if (uid != null && (moved || title != before.title)) recordRecent(uid, title)
         if (uid != null && moved) findUnknown(uid)
     }

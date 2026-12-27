@@ -119,6 +119,30 @@ class WebPaneTest {
     }
 
     @Test
+    fun `a dashboard that the app shows itself doesn't take the place of the page`() {
+        val pane = pane("explore")
+        val before = pane.url
+        val asked = mutableListOf<String>()
+        pane.takesOver = {
+            asked += it
+            "/d/a" in it
+        }
+        fun visit(path: String) = pane.webView!!.webViewClient.doUpdateVisitedHistory(pane.webView!!, "http://nas.local:3000/$path", false)
+        visit("d/a")
+        // Grafana fills in the time range of the dashboard before the page is back.
+        visit("d/a/web?from=now-6h")
+        assertEquals(before, pane.url)
+        assertEquals(1, asked.size)
+        pane.webView!!.webViewClient.doUpdateVisitedHistory(pane.webView!!, before, false)
+        visit("d/a")
+        assertEquals("once more", 2, asked.size)
+        visit("d/b")
+        assertEquals("http://nas.local:3000/d/b", pane.url)
+        visit("d/b?from=now-1h")
+        assertEquals("http://nas.local:3000/d/b?from=now-1h", pane.url)
+    }
+
+    @Test
     fun `the way to the sign-in page keeps the address of the page`() {
         val pane = pane("d/a?from=now-1h")
         val before = pane.url

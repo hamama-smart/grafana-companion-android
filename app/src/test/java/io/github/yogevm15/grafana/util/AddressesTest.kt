@@ -72,6 +72,16 @@ class AddressesTest {
     }
 
     @Test
+    fun `makes links to share`() {
+        assertEquals("https://example.com/grafana/d/abc?from=now-1h&orgId=2", urls.pageLink("d/abc?from=now-1h", 2))
+        assertEquals("https://example.com/grafana/d/abc?orgId=1", urls.pageLink("d/abc?orgId=1", 2))
+        assertEquals(listOf("var-a" to "1", "var-a" to "x&y", "b" to ""), parametersOf("d/abc?var-a=1&var-a=x%26y&b#top"))
+        assertEquals(emptyList<Pair<String, String>>(), parametersOf("d/abc"))
+        assertEquals("web", GrafanaUrls.dashboardSlugOfPath("d/abc/web?x=1"))
+        assertNull(GrafanaUrls.dashboardSlugOfPath("d/abc"))
+    }
+
+    @Test
     fun `recognises pages`() {
         assertTrue(urls.isLoginPage("https://example.com/grafana/login?redirectTo=%2F"))
         assertTrue(urls.isLoginPage("https://example.com/grafana/login/generic_oauth"))
