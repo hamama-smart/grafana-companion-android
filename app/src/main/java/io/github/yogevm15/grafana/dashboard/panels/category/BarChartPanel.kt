@@ -51,6 +51,7 @@ import io.github.yogevm15.grafana.dashboard.field.contrastText
 import io.github.yogevm15.grafana.dashboard.field.formatNumber
 import io.github.yogevm15.grafana.dashboard.frame.FieldType
 import io.github.yogevm15.grafana.dashboard.panels.PanelProps
+import io.github.yogevm15.grafana.dashboard.panels.matrix.rememberPrepared
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.floor
@@ -61,7 +62,7 @@ import kotlin.math.min
 @Composable
 fun BarChartPanel(props: PanelProps, modifier: Modifier = Modifier) {
     val options = remember(props.panel) { BarOptions(props.panel.options) }
-    val data = remember(props.frames, options) { barData(props.frames, options) }
+    val data = rememberPrepared(props.frames.sumOf { it.rows * it.fields.size }, props.frames, options) { barData(props.frames, options) } ?: return
     if (data.category == null && props.frames.any { it.rows > 0 }) return Note(stringResource(R.string.dash_category_needs_names), modifier)
     if (data.category == null || data.series.isEmpty()) return Note(stringResource(R.string.dash_category_needs_numbers), modifier)
 
