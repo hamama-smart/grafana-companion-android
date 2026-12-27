@@ -2,7 +2,6 @@ package io.github.yogevm15.grafana.dashboard.ui
 
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceAtLeast
-import androidx.compose.ui.unit.coerceAtMost
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
@@ -12,6 +11,7 @@ import io.github.yogevm15.grafana.dashboard.load.Placed
 import io.github.yogevm15.grafana.dashboard.load.PlacedPanel
 import io.github.yogevm15.grafana.dashboard.load.PlacedSection
 import io.github.yogevm15.grafana.dashboard.load.allPanels
+import io.github.yogevm15.grafana.dashboard.model.text
 import io.github.yogevm15.grafana.dashboard.panels.PANEL_TYPES
 import io.github.yogevm15.grafana.dashboard.panels.PanelType
 
@@ -57,6 +57,9 @@ internal sealed interface Block {
         override val key get() = "variables:${section.id}"
     }
 }
+
+/** As high as its content is, instead of scrolling. */
+internal val PanelType.growsFreely: Boolean get() = hugsContent && maxHeight == Dp.Infinity
 
 internal fun PlacedSection.isOpen(collapsed: Map<String, Boolean>): Boolean = hideHeader || !(collapsed[id] ?: isCollapsed)
 
@@ -162,7 +165,7 @@ private class Packer(private val room: Room) {
         val type = type(p)
         return when {
             type.canShareRow -> 104.dp * room.fontScale
-            p.panel.type == "text" -> 120.dp
+            p.panel.type == "text" -> 160.dp
             type.isFullBleed -> 260.dp * text
             else -> 232.dp * text
         }.coerceAtMostWidth()
@@ -184,13 +187,14 @@ private class Packer(private val room: Room) {
 
     /** The proportions of the web page, only higher when something would be too low to read. */
     private fun asOnTheWeb(band: List<PlacedPanel>): Block {
-        if (band.size == 1 && type(band[0]).hugsContent) return row(band)
+        if (band.size == 1 && type(band[0]).growsFreely) return row(band)
         val top = band.minOf { it.y }
         val unit = band.maxOf { p ->
             val type = type(p)
             val least = when {
                 p.panel.type == "text" -> 0.dp
                 type.canShareRow -> (if (p.panel.title.isBlank()) 64.dp else 88.dp) * text
+                p.panel.type !in PANEL_TYPES -> 184.dp * text
                 else -> 160.dp * text
             }
             (least + gap) / p.h
@@ -243,8 +247,12 @@ private class Packer(private val room: Room) {
 
     private fun height(p: PlacedPanel): Dp {
         val type = type(p)
-        val least = type.minHeight * text
-        return (room.unit.coerceAtLeast(38.dp) * p.h - 8.dp).coerceIn(least, type.maxHeight.coerceAtLeast(least))
+        // With more width, less height will do.
+        val least = (if (room.isNarrow) type.minHeight else minOf(type.minHeight, 200.dp)) * text
+        // Only a number, without its trend.
+        val isPlain = p.panel.type == "stat" && p.panel.options.text("graphMode") == "none"
+        val most = if (isPlain) 124.dp * text else type.maxHeight
+        return (room.unit.coerceAtLeast(38.dp) * p.h - 8.dp).coerceIn(least, most.coerceAtLeast(least))
     }
 
     /** Splits a run of panels into full rows: neither squeezed, nor stretched, nor of very different heights. */
@@ -283,14 +291,13 @@ private class Packer(private val room: Room) {
     }
 
     private fun row(panels: List<PlacedPanel>): Block {
-        if (panels.size == 1 && type(panels[0]).hugsContent) return block(listOf(Cell(panels[0], 0.dp, 0.dp, room.width, Dp.Unspecified)))
+        if (panels.size == 1 && type(panels[0]).growsFreely) return block(listOf(Cell(panels[0], 0.dp, 0.dp, room.width, Dp.Unspecified)))
         val space = room.width - gap * (panels.size - 1)
         // What is narrow isn't tall either, or a gauge would hang in an empty tower.
-        val height = panels.maxOf { height(it) }.let {
-            if (panels.size > 1 && room.isNarrow) it.coerceAtMost(
-                max(panels.maxOf { p -> type(p).minHeight * text }, space / panels.size * 1.2f),
-            ) else it
-        }
+        val most = if (panels.size > 1 && room.isNarrow) maxOf(
+            panels.maxOf { type(it).minHeight * text }, 110.dp * text + space / panels.size * 0.3f,
+        ) else Dp.Infinity
+        val height = minOf(panels.maxOf { height(it) }, most)
         // Side by side on a phone, all are as wide as each other: it looks calmer.
         val shares = panels.map { if (room.isNarrow) 1f else share(it) }
         val sum = shares.sum()
@@ -308,6 +315,6 @@ private class Packer(private val room: Room) {
 
     private companion object {
         /** For panels that only Grafana's own page can show. */
-        val UNKNOWN = PanelType(minHeight = 160.dp, maxHeight = 160.dp) { _, _ -> }
+        val UNKNOWN = PanelType(minHeight = 184.dp, maxHeight = 184.dp) { _, _ -> }
     }
 }

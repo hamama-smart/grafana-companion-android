@@ -153,7 +153,7 @@ internal fun SheetTitle(
     text: String, modifier: Modifier = Modifier, supporting: String? = null, below: Dp = 12.dp,
 ) = Column(modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = below)) {
     Text(
-        text, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 3,
+        text.isolated(), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 3,
         overflow = TextOverflow.Ellipsis,
     )
     if (supporting != null) Text(
@@ -196,7 +196,7 @@ internal fun ActionGroup(actions: List<Action>, modifier: Modifier = Modifier) {
 @Composable
 private fun PanelMenu(placed: PlacedPanel, env: PanelEnv, close: Closer) = SheetBody {
     val actions = env.actions
-    SheetTitle(env.title(placed).ifEmpty { stringResource(R.string.dash_shell_panel_untitled) })
+    SheetTitle(panelName(placed, env))
     // As it was when the menu opened, or its entries would change while it closes.
     val isOpen = remember(placed) { env.controller.state.value.openPanel != null }
     ActionGroup(
@@ -247,7 +247,7 @@ private fun Label(text: String) = Text(
 private fun PanelInfo(placed: PlacedPanel, env: PanelEnv, close: Closer) = SheetBody {
     val state by remember(placed.id) { env.controller.panel(placed.id) }.collectAsStateWithLifecycle()
     val colors = MaterialTheme.colorScheme
-    SheetTitle(env.title(placed).ifEmpty { stringResource(R.string.dash_shell_panel_untitled) })
+    SheetTitle(panelName(placed, env))
     Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
         state.problem?.let { problem ->
             Notice(Icons.Rounded.ErrorOutline, colors.error, problemTitle(problem), problemDetails(problem)) {

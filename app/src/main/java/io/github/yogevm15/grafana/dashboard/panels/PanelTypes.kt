@@ -1,5 +1,6 @@
 package io.github.yogevm15.grafana.dashboard.panels
 
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.dashboard.panels.category.BarChartPanel
 import io.github.yogevm15.grafana.dashboard.panels.category.HistogramPanel
@@ -30,7 +31,7 @@ val PANEL_TYPES: Map<String, PanelType> = mapOf(
     "stat" to PanelType(canShareRow = true, minHeight = 104.dp, maxHeight = 200.dp, isFullBleed = true) { p, m -> StatPanel(p, m) },
     "gauge" to PanelType(canShareRow = true, minHeight = 148.dp, maxHeight = 280.dp) { p, m -> GaugePanel(p, m) },
     "bargauge" to PanelType(minHeight = 120.dp) { p, m -> BarGaugePanel(p, m) },
-    "table" to PanelType(minHeight = 240.dp, maxHeight = 560.dp, isFullBleed = true, shrinks = true) { p, m -> TablePanel(p, m) },
+    "table" to PanelType(minHeight = 360.dp, maxHeight = 560.dp, isFullBleed = true, hugsContent = true) { p, m -> TablePanel(p, m) },
     "barchart" to PanelType(minHeight = 240.dp, maxHeight = 400.dp) { p, m -> BarChartPanel(p, m) },
     "piechart" to PanelType(minHeight = 240.dp) { p, m -> PieChartPanel(p, m) },
     "histogram" to PanelType(minHeight = 240.dp, maxHeight = 400.dp) { p, m -> HistogramPanel(p, m) },
@@ -40,7 +41,7 @@ val PANEL_TYPES: Map<String, PanelType> = mapOf(
     "xychart" to PanelType(minHeight = 260.dp) { p, m -> XYChartPanel(p, m) },
     "logs" to PanelType(minHeight = 320.dp, maxHeight = 560.dp, isFullBleed = true) { p, m -> LogsPanel(p, m) },
     "logstable" to PanelType(minHeight = 320.dp, maxHeight = 560.dp, isFullBleed = true) { p, m -> LogsPanel(p, m) },
-    "text" to PanelType(minHeight = 56.dp, needsNoData = true, hugsContent = true) { p, m -> TextPanel(p, m) },
+    "text" to PanelType(minHeight = 56.dp, maxHeight = Dp.Infinity, needsNoData = true, hugsContent = true) { p, m -> TextPanel(p, m) },
     "dashlist" to PanelType(minHeight = 200.dp, needsNoData = true, isFullBleed = true, hugsContent = true) { p, m -> DashboardListPanel(p, m) },
     "alertlist" to PanelType(minHeight = 200.dp, needsNoData = true, isFullBleed = true, hugsContent = true) { p, m -> AlertListPanel(p, m) },
     "annolist" to PanelType(minHeight = 200.dp, needsNoData = true, isFullBleed = true, hugsContent = true) { p, m -> AnnotationListPanel(p, m) },

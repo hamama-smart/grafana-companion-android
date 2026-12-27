@@ -89,7 +89,7 @@ internal fun ColumnScope.Inspect(placed: PlacedPanel, env: PanelEnv) {
     val state by remember(placed.id) { env.controller.panel(placed.id) }.collectAsStateWithLifecycle()
     val frames = pictureOf(placed, state, env)?.let { if (it.isMissing) emptyList() else it.frames }
     var page by rememberSaveable { mutableIntStateOf(0) }
-    val title = env.title(placed).ifEmpty { stringResource(R.string.dash_shell_panel_untitled) }
+    val title = panelName(placed, env)
     Column(Modifier.fillMaxHeight(0.95f)) {
         Row(Modifier.padding(end = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             SheetTitle(title, Modifier.weight(1f), below = 0.dp)

@@ -1,6 +1,7 @@
 package io.github.yogevm15.grafana.dashboard.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -52,6 +53,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -72,8 +74,7 @@ internal fun DashboardBar(
     val sides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
     Column {
         TopAppBar(
-            title = { BarTitle(title, if (folder == null) 2 else 1) },
-            subtitle = { if (folder != null) Text(folder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            title = { BarTitle(title, folder) },
             navigationIcon = { BackButton(actions.onClose) },
             actions = {
                 if (isOneLine) controls?.invoke(this)
@@ -95,16 +96,33 @@ internal fun DashboardBar(
     }
 }
 
-/** Gets smaller before it's cut off: names of dashboards are often long, and differ at the end. */
+/**
+ * Names of dashboards are often long, and differ at the end. So a long one gets smaller first, and then takes the line of its [folder].
+ * Whatever is [important] keeps its line.
+ */
 @Composable
-internal fun BarTitle(title: String, maxLines: Int) {
+internal fun BarTitle(title: String, folder: String?, important: Boolean = false) = BoxWithConstraints {
     val style = MaterialTheme.typography.titleLarge
-    Text(
-        title, Modifier.semantics { heading() }, autoSize = TextAutoSize.StepBased(16.sp, style.fontSize, 1.sp), maxLines = maxLines, overflow = TextOverflow.Ellipsis,
-        // Fits two lines into the bar.
-        style = if (maxLines > 1) style.copy(lineHeight = TextUnit.Unspecified) else style,
-    )
+    val measurer = rememberTextMeasurer()
+    val room = constraints.maxWidth
+    val fits = remember(title, room, style, measurer) {
+        measurer.measure(title, style.copy(fontSize = SMALL_TITLE), softWrap = false, maxLines = 1).size.width <= room
+    }
+    val isOneLine = folder != null && (fits || important)
+    Column {
+        Text(
+            title.isolated(), Modifier.semantics { heading() }, overflow = TextOverflow.Ellipsis, maxLines = if (isOneLine) 1 else 2,
+            autoSize = TextAutoSize.StepBased(if (fits) SMALL_TITLE else 14.sp, if (fits) style.fontSize else SMALL_TITLE, 1.sp),
+            // Two lines have to fit into the bar.
+            style = if (isOneLine) style else style.copy(lineHeight = TextUnit.Unspecified),
+        )
+        if (isOneLine) Text(
+            folder.isolated(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
+
+private val SMALL_TITLE = 18.sp
 
 @Composable
 internal fun BackButton(onClick: () -> Unit) = IconButton(onClick = onClick) {

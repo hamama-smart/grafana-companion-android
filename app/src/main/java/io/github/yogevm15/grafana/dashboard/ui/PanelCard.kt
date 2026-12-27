@@ -1,5 +1,6 @@
 package io.github.yogevm15.grafana.dashboard.ui
 
+import android.text.BidiFormatter
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -10,6 +11,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -42,7 +44,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,6 +55,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -63,6 +65,8 @@ import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.yogevm15.grafana.R
@@ -91,15 +95,29 @@ internal fun contentOf(type: PanelType?, state: PanelState, picture: Picture?): 
     else -> Content.LOADING
 }
 
-/** One panel among the others. A tap on its title fills the screen with it, holding it offers more. */
+/** More rows than this always fill what a table is offered. */
+private const val FEW_ROWS = 12
+
+/** Whether a panel takes only the height it needs, when it has the choice. */
+private fun Content.isLow(type: PanelType?, picture: Picture?): Boolean = when (this) {
+    Content.LOADING -> false
+    Content.DATA -> type?.hugsContent == true && (type.growsFreely || picture?.frames.orEmpty().all { it.rows <= FEW_ROWS })
+    Content.NOTHING, Content.PROBLEM, Content.ELSEWHERE -> true
+}
+
+/**
+ * One panel among the others. A tap on its title fills the screen with it, holding it offers more. With [most] it may be lower than
+ * that, else [modifier] says how high it is.
+ */
 @Composable
-internal fun PanelCard(placed: PlacedPanel, env: PanelEnv, isSmall: Boolean, modifier: Modifier = Modifier, inside: Modifier = Modifier) {
+internal fun PanelCard(
+    placed: PlacedPanel, env: PanelEnv, isSmall: Boolean, modifier: Modifier = Modifier, inside: Modifier = Modifier, most: Dp? = null,
+) {
     val panel = placed.panel
     val type = PANEL_TYPES[panel.type]
-    val state by remember(env.controller, placed.id) { env.controller.panel(placed.id) }.collectAsStateWithLifecycle()
+    val state = panelState(placed, env)
     val picture = pictureOf(placed, state, env)
     val content = contentOf(type, state, picture)
-    if (content != Content.LOADING) SideEffect { env.pictures.note(placed.id, isNothing = content == Content.NOTHING) }
     val title = remember(env.interpolator, placed) { env.title(placed) }
     val haptics = LocalHapticFeedback.current
     val open = { env.controller.openPanel(placed.id) }
@@ -111,8 +129,11 @@ internal fun PanelCard(placed: PlacedPanel, env: PanelEnv, isSmall: Boolean, mod
     val isButton = isSmall || title.isEmpty() && type?.hugsContent == true
     val shape = MaterialTheme.shapes.large
     val isTransparent = panel.isTransparent && content == Content.DATA
+    val isMessage = content == Content.PROBLEM || content == Content.ELSEWHERE
+    // A message with its buttons needs more than some bars would.
+    val height = if (most == null) Modifier else Modifier.heightIn(max = if (isMessage) maxOf(most, 280.dp) else most)
     Surface(
-        modifier.semantics { isTraversalGroup = true }.clip(shape).then(if (isButton) Modifier.openOrMenu(open, menu) else Modifier),
+        modifier.then(height).semantics { isTraversalGroup = true }.clip(shape).then(if (isButton) Modifier.openOrMenu(open, menu) else Modifier),
         shape = shape,
         color = if (isTransparent) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
@@ -120,11 +141,30 @@ internal fun PanelCard(placed: PlacedPanel, env: PanelEnv, isSmall: Boolean, mod
             Column {
                 if (isSmall) SmallTitle(title, panel.queryOptions, state, content)
                 else if (!isButton) PanelTitle(title, placed, state, content, env, Modifier.openOrMenu(open, menu), onMenu = menu)
-                PanelContent(placed, env, type, state, picture, content, isSmall)
+                PanelContent(placed, env, type, state, picture, content, isSmall, canBeLow = most != null)
             }
             LoadingLine(state.isLoading && content != Content.LOADING && type?.needsNoData != true, Modifier.align(Alignment.TopCenter))
         }
     }
+}
+
+/** "N/A" or "I/O", which would otherwise break after the slash. */
+private val SHORT_PAIR = Regex("(?<!\\S)([\\p{L}\\p{N}]{1,3})/([\\p{L}\\p{N}]{1,3})(?!\\S)")
+
+/** Names come from the dashboard, in whatever language they are: "1. Traffic" keeps its number in front on a Hebrew phone. */
+internal fun String.isolated(): String = BidiFormatter.getInstance().unicodeWrap(replace(SHORT_PAIR, "$1\u2060/\u2060$2"))
+
+/** What to call a panel, also one without a title. */
+@Composable
+internal fun panelName(placed: PlacedPanel, env: PanelEnv): String =
+    env.title(placed).ifEmpty { placed.panel.fieldConfig.defaults.displayName?.let { env.scoped(placed).replace(it) }.orEmpty() }
+        .ifEmpty { stringResource(R.string.dash_shell_panel_untitled) }
+
+/** What is known of a panel. A text doesn't care about queries that were left behind in it. */
+@Composable
+internal fun panelState(placed: PlacedPanel, env: PanelEnv): PanelState {
+    val state by remember(env.controller, placed.id) { env.controller.panel(placed.id) }.collectAsStateWithLifecycle()
+    return if (state.problem != null && PANEL_TYPES[placed.panel.type]?.needsNoData == true) state.copy(problem = null) else state
 }
 
 @Composable
@@ -137,18 +177,20 @@ private fun Modifier.openOrMenu(open: () -> Unit, menu: () -> Unit) = combinedCl
 @Composable
 internal fun ColumnScope.PanelContent(
     placed: PlacedPanel, env: PanelEnv, type: PanelType?, state: PanelState, picture: Picture?, content: Content,
-    isSmall: Boolean, isExpanded: Boolean = false,
+    isSmall: Boolean, isExpanded: Boolean = false, canBeLow: Boolean = false,
 ) {
-    val shrinks = type?.shrinks == true && content == Content.DATA && !isExpanded
-    val hugs = shrinks || type?.hugsContent == true && content == Content.DATA && !isExpanded
+    fun isLow(content: Content) = canBeLow && content.isLow(type, picture)
     val fades = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
-    val fill = if (hugs && !shrinks) Modifier else Modifier.weight(1f, fill = !shrinks)
+    val sizes = MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()
+    val fill = if (canBeLow && type?.growsFreely == true) Modifier else Modifier.weight(1f, fill = !isLow(content))
     // The number of points to ask for depends on the width.
     val measured = fill.fillMaxWidth().onSizeChanged { if (it.width > 0) env.controller.setPanelWidth(placed.id, it.width) }
     AnimatedContent(
-        content, measured, transitionSpec = { fadeIn(fades) togetherWith fadeOut(fades) using SizeTransform(clip = false) }, label = "panel",
+        content, measured, transitionSpec = {
+            fadeIn(fades) togetherWith fadeOut(fades) using SizeTransform(clip = false) { _, _ -> sizes }
+        }, label = "panel",
     ) { shown ->
-        val space = if (hugs) Modifier.fillMaxWidth() else Modifier.fillMaxSize()
+        val space = if (isLow(shown)) Modifier.fillMaxWidth() else Modifier.fillMaxSize()
         when (shown) {
             Content.DATA -> if (type != null) {
                 val padding = when {
@@ -168,7 +210,10 @@ internal fun ColumnScope.PanelContent(
             }
             Content.NOTHING -> {
                 val text = missingText(placed.panel.fieldConfig.defaults) ?: stringResource(R.string.dash_shell_no_data)
-                Box(space.padding(horizontal = 12.dp).padding(bottom = 12.dp), Alignment.Center) {
+                Box(
+                    space.padding(horizontal = 12.dp).padding(top = if (isLow(shown)) 12.dp else 0.dp, bottom = if (isLow(shown)) 28.dp else 12.dp),
+                    Alignment.Center,
+                ) {
                     Text(
                         text, style = if (isSmall) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -187,8 +232,8 @@ internal fun ColumnScope.PanelContent(
             Content.ELSEWHERE -> {
                 val problem = state.problem as? QueryProblem.NeedsBrowser
                 val text = when {
-                    problem != null -> problemTitle(problem)
                     placed.panel.type == "library-panel" -> stringResource(R.string.dash_shell_library_missing)
+                    type != null && problem != null -> problemTitle(problem)
                     else -> stringResource(R.string.dash_shell_type_missing, placed.panel.type)
                 }
                 PanelMessage(Icons.Rounded.Language, text, null, isSmall, space) {
@@ -217,20 +262,23 @@ private fun PanelMessage(
     actions: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    Column(modifier.padding(horizontal = if (isSmall) 8.dp else 24.dp).padding(bottom = 8.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-        Icon(icon, null, Modifier.size(if (isSmall) 20.dp else 24.dp), tint = if (isError) colors.error else colors.onSurfaceVariant)
-        Text(
-            title, Modifier.padding(top = 6.dp).widthIn(max = 420.dp), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            style = if (isSmall) MaterialTheme.typography.labelMedium else MaterialTheme.typography.titleSmall,
-        )
-        if (isSmall) return@Column
-        if (text != null) {
-            Text(
-                text, Modifier.padding(top = 2.dp).widthIn(max = 420.dp).weight(1f, fill = false), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+    BoxWithConstraints(modifier.padding(horizontal = if (isSmall) 8.dp else 24.dp).padding(bottom = if (isSmall) 8.dp else 12.dp), Alignment.Center) {
+        // The words and buttons say it all when there's no room for more.
+        val isTight = !isSmall && maxHeight < 132.dp * LocalDensity.current.fontScale
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (!isTight) Icon(
+                icon, null, Modifier.padding(bottom = 6.dp).size(if (isSmall) 20.dp else 24.dp), tint = if (isError) colors.error else colors.onSurfaceVariant,
             )
+            Text(
+                title, Modifier.widthIn(max = 420.dp), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                style = if (isSmall) MaterialTheme.typography.labelMedium else MaterialTheme.typography.titleSmall,
+            )
+            if (text != null && !isSmall && !isTight) Text(
+                text, Modifier.padding(top = 2.dp).widthIn(max = 420.dp).weight(1f, fill = false), textAlign = TextAlign.Center, maxLines = 2,
+                overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+            )
+            if (!isSmall) Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp)) { actions() }
         }
-        Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp)) { actions() }
     }
 }
 
@@ -238,7 +286,7 @@ private fun PanelMessage(
 internal fun problemTitle(problem: QueryProblem): String = when (problem) {
     is QueryProblem.Failed -> stringResource(knownFailure(problem.message) ?: R.string.dash_shell_failed)
     is QueryProblem.DataSourceMissing -> stringResource(R.string.dash_shell_no_data_source, problem.name)
-    is QueryProblem.NeedsBrowser -> stringResource(R.string.dash_shell_needs_browser, problem.dataSource)
+    is QueryProblem.NeedsBrowser -> stringResource(R.string.dash_shell_needs_browser, problem.dataSource.trim(' ', '-'))
     is QueryProblem.NotAllowed -> stringResource(R.string.dash_shell_not_allowed)
     QueryProblem.Offline -> stringResource(R.string.offline_title)
 }
@@ -291,7 +339,7 @@ internal fun PanelTitle(
         Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
             if (title.isNotEmpty()) {
                 Text(
-                    title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall, maxLines = 2,
+                    title.isolated(), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall, maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -323,7 +371,7 @@ private fun SmallTitle(title: String, options: QueryOptions, state: PanelState, 
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 2.dp), Arrangement.spacedBy(4.dp)) {
         Column(Modifier.weight(1f)) {
             Text(
-                title, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                title.isolated(), style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             OwnTime(options)

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -56,12 +58,14 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.dashboard.load.PlacedSection
+import io.github.yogevm15.grafana.dashboard.model.text
 import io.github.yogevm15.grafana.dashboard.panels.PANEL_TYPES
 import io.github.yogevm15.grafana.dashboard.vars.VariableState
 import io.github.yogevm15.grafana.dashboard.vars.with
@@ -71,9 +75,9 @@ import io.github.yogevm15.grafana.ui.components.rowShapes
 @OptIn(ExperimentalSharedTransitionApi::class)
 internal class Morph(private val shared: SharedTransitionScope, private val visibility: AnimatedVisibilityScope) {
     @Composable
-    fun modifier(panel: String, shape: Shape): Modifier = with(shared) {
+    fun Modifier.growing(panel: String, shape: Shape): Modifier = with(shared) {
         val spec = MaterialTheme.motionScheme.defaultSpatialSpec<Rect>()
-        Modifier.sharedBounds(
+        sharedBounds(
             rememberSharedContentState("panel-$panel"), visibility,
             // The new one covers the old one, which stays that long, or the list would shine through both.
             enter = fadeIn(tween(150)), exit = ExitTransition.None,
@@ -131,29 +135,49 @@ internal fun PanelList(
     }
 }
 
-/** Of a card that only says that there is no data. */
-private val EMPTY_HEIGHT = 96.dp
+/** What [count] numbers need to be read on a phone, in a cell this wide. The dashboard was made for more columns and less height. */
+private fun heightFor(cell: Cell, count: Int): Dp {
+    if (count < 2) return 0.dp
+    val shown = minOf(count, MOST_NUMBERS)
+    val panel = cell.placed.panel
+    fun rows(columns: Int) = (shown + columns - 1) / columns
+    return when (panel.type) {
+        "bargauge" -> 60.dp + 38.dp * minOf(shown, 10)
+        "gauge" -> 48.dp + 98.dp * rows((cell.width / 96.dp).toInt().coerceAtLeast(1))
+        else -> if (cell.width < 150.dp || cell.width < 232.dp && count <= 4) 48.dp + 48.dp * shown else 48.dp + 62.dp * rows((cell.width / 100.dp).toInt())
+    }
+}
+
+/** For panels next to each other: one with many numbers mustn't make a tower of the other. */
+private const val MOST_SHARED = 340
+
+/** More than these are scrolled to. */
+private const val MOST_NUMBERS = 18
 
 @Composable
 private fun Panels(block: Block.Panels, env: PanelEnv, room: Room, list: LazyListState, morph: Morph?, modifier: Modifier) {
     @Composable
-    fun Card(cell: Cell, size: Modifier) {
+    fun Card(cell: Cell, size: Modifier, most: Dp? = null) {
         val isSmall = PANEL_TYPES[cell.placed.panel.type]?.canShareRow == true && (cell.width < 232.dp || cell.height < 180.dp)
+        val card = if (morph == null) Modifier else with(morph) { Modifier.growing(cell.placed.id, MaterialTheme.shapes.large) }
         PanelCard(
-            cell.placed, env, isSmall, inside = morph?.run { Modifier.content() } ?: Modifier,
-            modifier = (morph?.modifier(cell.placed.id, MaterialTheme.shapes.large) ?: Modifier).then(size),
+            cell.placed, env, isSmall, card.then(size), inside = if (morph == null) Modifier else with(morph) { Modifier.content() },
+            most = most,
         )
     }
-    if (!block.height.isSpecified) return Box(modifier.fillMaxWidth()) { Card(block.cells.first(), Modifier.fillMaxWidth()) }
     val only = block.cells.singleOrNull()
-    if (only != null && room.isNarrow && PANEL_TYPES[only.placed.panel.type]?.canShareRow == false) {
-        // An empty chart doesn't need the room of a full one.
-        val height = if (env.pictures.isNothing(only.placed.id)) minOf(
-            EMPTY_HEIGHT * room.fontScale.coerceAtLeast(1f), block.height,
-        ) else block.height
+    val text = room.fontScale.coerceIn(1f, 1.6f)
+    if (only != null && (only.width >= room.width - 1.dp || !block.height.isSpecified) && PANEL_TYPES[only.placed.panel.type]?.canShareRow != true) {
+        val most = if (block.height.isSpecified) maxOf(block.height, heightFor(only, env.pictures.values(only.placed.id)) * text) else Dp.Infinity
+        return Box(modifier.fillMaxWidth()) { Card(only, Modifier.fillMaxWidth(), most) }
+    }
+    if (room.isNarrow) {
+        val wanted = block.cells.map { heightFor(it, env.pictures.values(it.placed.id)) }
+        val height = maxOf(block.height, minOf(wanted.max(), maxOf(wanted.min(), MOST_SHARED.dp)) * text)
         val shown by animateDpAsState(height, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "height")
-        val space = if (PANEL_TYPES[only.placed.panel.type]?.shrinks == true) Modifier.heightIn(max = shown) else Modifier.height(shown)
-        return Box(modifier.fillMaxWidth()) { Card(only, Modifier.fillMaxWidth().then(space)) }
+        return Box(modifier.fillMaxWidth().height(shown)) {
+            block.cells.forEach { cell -> key(cell.placed.id) { Card(cell, Modifier.offset(cell.x).width(cell.width).fillMaxHeight()) } }
+        }
     }
     // Panels of different heights can make one long block of a whole dashboard. Only a part of it is drawn then.
     val isLong = block.height > 1200.dp
@@ -186,7 +210,7 @@ private fun isNear(block: String, cell: Cell, list: LazyListState): Boolean {
 
 @Composable
 internal fun sectionTitle(section: PlacedSection, env: PanelEnv): String =
-    remember(section, env.interpolator) { env.interpolator.with(section.scoped).replace(section.title).trim() }
+    remember(section, env.interpolator) { env.interpolator.with(section.scoped).replace(section.title).trim().isolated() }
 
 /** At least what is free beside the list. */
 private val SIDES = 48.dp
