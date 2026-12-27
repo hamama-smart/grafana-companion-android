@@ -241,6 +241,11 @@ class CommunityDataTest {
     private fun words(node: Element): String =
         node.children.joinToString("") { if (it is TextNode) it.text else words(it as Element) }
 
+    @Test fun wholePagesLeaveNoTraceOfTheirHead() {
+        val page = "<!DOCTYPE html>\\n<html lang=\\\"en\\\">\\n\\n<head>\\n  <title>Page</title>\\n</head>\\n\\n<body>\\n  <div>{{host}}</div>\\n</body>\\n\\n</html>"
+        assertEquals("a", words(text("""{"renderMode":"everyRow","content":"$page"}""", listOf(Frame(fields = listOf(texts("host", "a")))))).trim())
+    }
+
     @Test fun textsAreFilledForEachRow() {
         val table = Frame(fields = listOf(texts("host", "a", "<b>"), numbers("load", 1, 2)))
         assertEquals("a1<b>2", words(text("""{"renderMode":"everyRow","content":"<div>{{host}}{{load}}</div>"}""", listOf(table))).replace(Regex("\\s"), ""))
