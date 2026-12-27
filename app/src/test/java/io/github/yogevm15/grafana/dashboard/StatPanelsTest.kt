@@ -114,6 +114,15 @@ class StatPanelsTest {
         rule.onNodeWithContentDescription("cpu: 40.0%, on a scale from 0.0% to 100.0%").assertExists()
     }
 
+    @Test fun gaugesHaveTheDefaultsOfTheirTime() {
+        fun options(json: String) = GaugeOptions.of(panel("gauge", json))
+        options("{}").run { assertTrue(hasGraph && hasGradient && showsThresholdMarkers); assertEquals("none", endMark) }
+        options("""{"effects":{"barGlow":true}}""").run { assertTrue(hasGradient && hasBarGlow) }
+        options("""{"sparkline":false,"effects":{"gradient":false}}""").run { assertTrue(!hasGraph && !hasGradient) }
+        assertEquals("point", options("""{"barShape":"rounded"}""").endMark)
+        assertEquals("none", options("""{"barShape":"rounded","endpointMarker":"none"}""").endMark)
+    }
+
     @Test fun percentagesFillTheWholeGauge() {
         rule.setContent {
             Themed(Look.LIGHT) { PANEL_TYPES.getValue("gauge").view(props(panel("gauge", fieldConfig = """{"defaults":{"unit":"percent"}}"""), series("a" to listOf(20.0, 30.0))), Modifier.size(200.dp)) }

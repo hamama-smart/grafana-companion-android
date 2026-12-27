@@ -99,16 +99,13 @@ internal class GaugeOptions(
 ) {
     companion object {
         fun of(panel: Panel): GaugeOptions = panel.options.let { o ->
-            // Gauges from before Grafana 13 have none of the newer options.
-            val isNew = o.text("shape") != null
             val isManual = o.text("sizing") == "manual"
             val effects = o.obj("effects")
-            val mode = panel.fieldConfig.defaults.color?.mode
             val textMode = o.text("textMode") ?: "auto"
             GaugeOptions(
                 isCircle = o.text("shape") == "circle",
                 showsThresholdLabels = o.optBoolean("showThresholdLabels", false),
-                showsThresholdMarkers = o.optBoolean("showThresholdMarkers", true) && (isNew || mode == null || mode == "thresholds"),
+                showsThresholdMarkers = o.optBoolean("showThresholdMarkers", true),
                 neutral = o.opt("neutral").asDouble(),
                 orientation = o.text("orientation") ?: "auto",
                 textMode = if (textMode == "auto" && panel.fieldConfig.defaults.displayName != null) "value_and_name" else textMode,
@@ -118,11 +115,13 @@ internal class GaugeOptions(
                 isRounded = o.text("barShape") != "flat",
                 segments = o.opt("segmentCount").asDouble()?.toInt() ?: 1,
                 segmentSpacing = (o.opt("segmentSpacing").asDouble()?.toFloat() ?: 0.3f).coerceIn(0f, 1f),
-                hasGraph = o.optBoolean("sparkline", isNew),
-                hasGradient = effects?.optBoolean("gradient") == true,
+                // Both are written as off in gauges from before Grafana 13, which didn't have them.
+                hasGraph = o.optBoolean("sparkline", true),
+                hasGradient = effects?.optBoolean("gradient", true) != false,
                 hasBarGlow = effects?.optBoolean("barGlow") == true,
                 hasCenterGlow = effects?.optBoolean("centerGlow") == true,
-                endMark = if (isNew) o.text("endpointMarker") ?: "point" else "none",
+                // Grafana only marks the end of bars that were chosen to be round.
+                endMark = o.text("endpointMarker") ?: if (o.text("barShape") == "rounded") "point" else "none",
                 sizes = TextSizes.of(o),
             )
         }
