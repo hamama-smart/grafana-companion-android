@@ -39,5 +39,9 @@ class AlertWordsTest {
         words(*all),
     )
 
-    @Test @Config(qualifiers = "iw") fun hebrew() = assertEquals(listOf("הערך האחרון של A", "B מעל 5"), words(*all).subList(1, 3))
+    @Test @Config(qualifiers = "iw") fun hebrew() = {
+        assertEquals("הערך האחרון של A", words(*all)[1])
+        // The mark keeps the minus in front of the number.
+        assertEquals("B מתחת ל־\u200E-5", words(all[0], threshold("lt", -5))[1])
+    }
 }
