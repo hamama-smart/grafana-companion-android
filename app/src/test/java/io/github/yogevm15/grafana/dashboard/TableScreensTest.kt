@@ -50,12 +50,15 @@ import io.github.yogevm15.grafana.assistant.engine.ValueFormat
 import io.github.yogevm15.grafana.dashboard.field.DisplayField
 import io.github.yogevm15.grafana.dashboard.field.DisplayFrame
 import io.github.yogevm15.grafana.dashboard.field.DisplayValue
+import io.github.yogevm15.grafana.dashboard.field.FieldEnv
 import io.github.yogevm15.grafana.dashboard.field.ResolvedLink
+import io.github.yogevm15.grafana.dashboard.field.processFields
 import io.github.yogevm15.grafana.dashboard.frame.Field
 import io.github.yogevm15.grafana.dashboard.frame.FieldType
 import io.github.yogevm15.grafana.dashboard.frame.Frame
 import io.github.yogevm15.grafana.dashboard.frame.FrameMeta
 import io.github.yogevm15.grafana.dashboard.model.FieldConfig
+import io.github.yogevm15.grafana.dashboard.model.FieldConfigSource
 import io.github.yogevm15.grafana.dashboard.model.ValueMapping
 import io.github.yogevm15.grafana.dashboard.net.GrafanaRest
 import io.github.yogevm15.grafana.dashboard.panels.PanelHost
@@ -224,14 +227,13 @@ class TableScreensTest {
         column(Field("Up", FieldType.BOOLEAN, listOf(true, false))),
     )
 
-    private val nested = frame(
-        column(texts("State", "Down", "Up"), cell("color-text"), byValue = { v -> if (v == "Up") GREEN else RED }),
-        column(numbers("Hosts", 2, 3)),
-        column(Field("__nestedFrames", FieldType.FRAMES, listOf(
+    private val nested = processFields(listOf(Frame(fields = listOf(
+        texts("State", "Down", "Up"), numbers("Hosts", 2, 3),
+        Field("__nestedFrames", FieldType.FRAMES, listOf(
             listOf(Frame(fields = listOf(texts("Host", "web-1", "web-2"), numbers("Load", 0.5, 0.7), texts("Where", "Rack 12, second floor on the left", "Rack 1")))),
             listOf(Frame(fields = listOf(texts("Host", "db-1", "db-2", "db-3"), numbers("Load", 0.5, 0.7, 3.0)))),
-        ))),
-    )
+        )),
+    ))), FieldConfigSource(), FieldEnv(false, UTC)).single()
 
     private val footers = frame(
         column(texts("Host", *Array(20) { "node-$it" })),
@@ -345,7 +347,7 @@ class TableScreensTest {
             val measurer = TextMeasurer(LocalFontFamilyResolver.current, LocalDensity.current, LayoutDirection.Ltr)
             TableType(measurer, LocalDensity.current, t.bodyMedium, t.bodySmall, t.labelMedium, t.labelMedium)
         },
-        MaterialTheme.colorScheme, look.isDark, TimeWindow(NOW - 6 * HOUR, NOW), host::openLinks,
+        MaterialTheme.colorScheme, look.isDark, TimeWindow(NOW - 6 * HOUR, NOW), host,
     )
 
     @Test fun details() {
@@ -456,7 +458,8 @@ class TableScreensTest {
 
     @Test fun filtersByAColumn() {
         show(Look.LIGHT, one("Services", 500, overview()))
-        rule.onNodeWithContentDescription("Filter State").performClick()
+        rule.onNode(hasText("State") and isHeading()).performClick()
+        rule.onNodeWithText("Filter").performClick()
         rule.onNode(isToggleable() and hasAnyDescendant(hasText("down")) or isToggleable() and hasText("down")).performClick()
         rule.onNodeWithText("1 of 8 rows").assertExists()
         rule.onNodeWithText("Clear").performClick()

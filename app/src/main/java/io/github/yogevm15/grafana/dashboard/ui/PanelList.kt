@@ -152,7 +152,8 @@ private fun Panels(block: Block.Panels, env: PanelEnv, room: Room, list: LazyLis
             EMPTY_HEIGHT * room.fontScale.coerceAtLeast(1f), block.height,
         ) else block.height
         val shown by animateDpAsState(height, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "height")
-        return Box(modifier.fillMaxWidth()) { Card(only, Modifier.fillMaxWidth().height(shown)) }
+        val space = if (PANEL_TYPES[only.placed.panel.type]?.shrinks == true) Modifier.heightIn(max = shown) else Modifier.height(shown)
+        return Box(modifier.fillMaxWidth()) { Card(only, Modifier.fillMaxWidth().then(space)) }
     }
     // Panels of different heights can make one long block of a whole dashboard. Only a part of it is drawn then.
     val isLong = block.height > 1200.dp

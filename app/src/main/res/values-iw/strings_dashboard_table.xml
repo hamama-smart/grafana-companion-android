@@ -4,6 +4,15 @@
     <string name="dash_table_not_sorted">לא ממוין</string>
     <string name="dash_table_sorted_up">ממוין, מהנמוך לגבוה</string>
     <string name="dash_table_sorted_down">ממוין, מהגבוה לנמוך</string>
+    <string name="dash_table_sort_filter">מיון או סינון</string>
+    <string name="dash_table_lowest">מהנמוך לגבוה</string>
+    <string name="dash_table_highest">מהגבוה לנמוך</string>
+    <string name="dash_table_a_to_z">בסדר אלפביתי</string>
+    <string name="dash_table_z_to_a">בסדר אלפביתי הפוך</string>
+    <string name="dash_table_oldest">מהישן לחדש</string>
+    <string name="dash_table_newest">מהחדש לישן</string>
+    <string name="dash_table_filter_action">סינון</string>
+    <string name="dash_table_filtered">מסונן</string>
     <string name="dash_table_filter">סינון לפי %1$s</string>
     <string name="dash_table_filter_search">חיפוש, או השוואה כמו &gt; 80</string>
     <string name="dash_table_select_found">בחירת כל מה שנמצא</string>
