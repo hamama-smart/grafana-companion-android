@@ -282,6 +282,11 @@ class SessionHttpTest {
                         if ("connect" in text) webSocket.send("""{"id":$id,"connect":{"ping":25,"pong":true}}""")
                         else webSocket.send("""{"id":$id,"subscribe":{}}""" + "\n" + """{"push":{"channel":"1/a/b/c","pub":{"data":{"x":1}}}}""")
                     }
+
+                    // As servers do. Without an answer, the connection would stay for a while.
+                    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                        webSocket.close(code, null)
+                    }
                 })
             }
         }
