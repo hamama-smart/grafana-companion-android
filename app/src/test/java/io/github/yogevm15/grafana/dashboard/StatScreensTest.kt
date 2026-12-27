@@ -164,20 +164,22 @@ class StatScreensTest {
         ),
     )
 
+    /** As the parser hands over gauges from before Grafana 13. */
+    private val old = """"sparkline":false,"effects":{"gradient":false}"""
     private val new = """"shape":"gauge","barShape":"rounded","endpointMarker":"point""""
 
     private fun gauges(name: String, look: Look) = draw(
         name, look,
-        listOf(card("gauge", "CPU busy", lines("cpu" to ending(17.0)), 160), card("gauge", "Memory", lines("cpu" to ending(94.0)), 160)),
+        listOf(card("gauge", "CPU busy", lines("cpu" to ending(17.0)), 160, "{$old}"), card("gauge", "Memory", lines("cpu" to ending(94.0)), 160, "{$old}")),
         listOf(
-            card("gauge", "Labels", lines("cpu" to ending(70.0)), 180, """{"showThresholdLabels":true}""", defaults(TEMPERATURE, "none")),
+            card("gauge", "Labels", lines("cpu" to ending(70.0)), 180, """{$old,"showThresholdLabels":true}""", defaults(TEMPERATURE, "none")),
             card("gauge", "New, gradient", lines("cpu" to ending(70.0)), 180, """{$new,"sparkline":true,"effects":{"gradient":true,"barGlow":true,"centerGlow":true}}""", defaults(TEMPERATURE, "celsius")),
         ),
         listOf(
             card("gauge", "Circle", lines("cpu" to ending(31.9)), 180, """{"shape":"circle","barShape":"rounded","endpointMarker":"glow","sparkline":true,"showThresholdMarkers":false}""", defaults(""""color":{"mode":"palette-classic"}""", "none")),
-            card("gauge", "Segments", lines("cpu" to ending(72.0)), 180, """{"shape":"gauge","barShape":"flat","segmentCount":30,"barWidthFactor":0.8,"sparkline":false}"""),
+            card("gauge", "Segments", lines("cpu" to ending(72.0)), 180, """{"shape":"gauge","barShape":"flat","segmentCount":30,"barWidthFactor":0.8,$old}"""),
         ),
-        listOf(card("gauge", "Several", several(20.5, 40.5, 60.5, 95.5, names = hosts), 190, "{}", defaults(TEMPERATURE))),
+        listOf(card("gauge", "Several", several(20.5, 40.5, 60.5, 95.5, names = hosts), 190, "{$old}", defaults(TEMPERATURE))),
     )
 
     @Test fun gaugesLight() = gauges("gauge-light", Look.LIGHT)
@@ -188,12 +190,12 @@ class StatScreensTest {
     @Test fun moreGauges() = draw(
         "gauge-more", Look.DARK,
         listOf(
-            card("gauge", "Neutral", lines("cpu" to ending(-40.0)), 160, """{$new,"neutral":0,"showThresholdLabels":true,"sparkline":false}""", """{"defaults":{"min":-100,"max":100,"color":{"mode":"thresholds"},"thresholds":{"mode":"absolute","steps":[{"value":null,"color":"blue"},{"value":0,"color":"green"}]}}}"""),
+            card("gauge", "Neutral", lines("cpu" to ending(-40.0)), 160, """{$new,"neutral":0,"showThresholdLabels":true,$old}""", """{"defaults":{"min":-100,"max":100,"color":{"mode":"thresholds"},"thresholds":{"mode":"absolute","steps":[{"value":null,"color":"blue"},{"value":0,"color":"green"}]}}}"""),
             card("gauge", "Circle labels", lines("cpu" to ending(66.0)), 160, """{"shape":"circle","barShape":"flat","showThresholdLabels":true,"sparkline":false,"effects":{"gradient":true}}""", defaults(TEMPERATURE)),
         ),
         listOf(
-            card("gauge", "Over the top", lines("cpu" to ending(166.0)), 160, "{}", defaults(TEMPERATURE)),
-            card("gauge", "Empty", lines("cpu" to listOf(null)), 160),
+            card("gauge", "Over the top", lines("cpu" to ending(166.0)), 160, "{$old}", defaults(TEMPERATURE)),
+            card("gauge", "Newer, all defaults", lines("cpu" to ending(66.0)), 160, "{}", defaults(TEMPERATURE)),
         ),
         listOf(card("gauge", "Continuous", several(72.3, 48.5, 48.6, 51.7, 37.0), 240, """{$new,"sparkline":true,"effects":{"gradient":true}}""", """{"defaults":{"unit":"percent","min":0,"max":100,"color":{"mode":"continuous-GrYlRd"}}}""")),
         listOf(card("gauge", "Many", several(*DoubleArray(16) { it * 6.5 }), 230)),
