@@ -372,6 +372,8 @@ class ChartDataTest {
         assertEquals(1.5 to 5.0, ends(0.0, 4.0))
         ends(2.0, 5.5).let { (low, high) -> assertTrue("$low $high", low in 1.5..2.0 && high in 5.5..6.0) }
         assertEquals(1.5 to 6.0, ends(3.4, 3.5, ScaleOptions(min = 1.5, max = 6.0)))
+        assertEquals("a soft limit beyond the hard ones", 5.0 to 10.0, ends(50.0, 60.0, ScaleOptions(min = 5.0, max = 10.0, softMin = 40.0)))
+        assertEquals(5.0 to 10.0, ends(1.0, 2.0, ScaleOptions(min = 5.0, max = 10.0, softMax = 3.0)))
         val log = ScaleOptions(ScaleKind.LOG, min = 0.01, max = 1e6, softMin = 1.0, softMax = 100.0)
         assertEquals(1.0, ends(3.0, 30.0, log).first, 1e-9)
         assertEquals(100.0, ends(3.0, 30.0, log).second, 1e-6)
