@@ -569,7 +569,8 @@ def random_taps():
             time.sleep(5)
             done = subprocess.run(
                 ["adb", "shell", "monkey", "-p", APP, "-s", str(seed), "--throttle", "60", "--pct-touch", "55", "--pct-motion", "25", "--pct-nav", "0", "--pct-majornav", "0",
-                 "--pct-syskeys", "0", "--pct-appswitch", "2", "--pct-rotation", "3", "--pct-anyevent", "0", "--pct-trackball", "0", "--pct-pinchzoom", "15", "1200"],
+                 # Another app that is slow to answer ends it otherwise; no_crash looks at this one.
+                 "--ignore-timeouts", "--pct-syskeys", "0", "--pct-appswitch", "2", "--pct-rotation", "3", "--pct-anyevent", "0", "--pct-trackball", "0", "--pct-pinchzoom", "15", "1200"],
                 capture_output=True, text=True, timeout=300,
             )
             shot(f"random-{seed}")

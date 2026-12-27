@@ -1297,7 +1297,7 @@ class ScreenTest {
         device(phone)
         show()
         until(hasContentDescription("Example Large", substring = true))
-        grafana.replies += Reply.error(502, "Busy (429)", 429, 1.0)
+        grafana.replies += Reply.error(502, "Busy (429)", 429, 3.0)
         grafana.replies += Reply.late(20_000, Reply.text("Here"))
         rule.onNode(hasSetTextAction()).performTextInput("Hello")
         click(hasContentDescription("Send"))

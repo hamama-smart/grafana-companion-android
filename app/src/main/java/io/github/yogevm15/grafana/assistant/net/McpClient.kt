@@ -9,6 +9,7 @@ import io.github.yogevm15.grafana.assistant.engine.objects
 import io.github.yogevm15.grafana.assistant.engine.parseObject
 import io.github.yogevm15.grafana.assistant.engine.str
 import io.github.yogevm15.grafana.data.GrafanaSession
+import io.github.yogevm15.grafana.data.text
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -124,7 +125,7 @@ class McpClient(private val session: () -> GrafanaSession) {
             .build()
         s.open(request).use { res ->
             if (!res.isSuccessful) {
-                val text = res.body.string()
+                val text = res.body.text()
                 val reason = parseObject(text)?.let { it.str("message") ?: it.obj("error")?.str("message") }
                 throw McpException(reason ?: "Grafana's tools answered ${res.code}.", res.code == 404 || res.code == 502 || res.code == 503)
             }
@@ -142,7 +143,7 @@ class McpClient(private val session: () -> GrafanaSession) {
                 @Suppress("UNREACHABLE_CODE")
                 null
             } else {
-                parseObject(res.body.string())
+                parseObject(res.body.text())
             }
         }
     }
