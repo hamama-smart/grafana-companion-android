@@ -99,6 +99,7 @@ class PhoneTest {
         cookies.setCookie("http://a.local/", "grafana_session=abc; Path=/; HttpOnly")
         cookies.flush()
         assertEquals("grafana_session=abc", cookies.getCookieHeader("http://a.local/api/user"))
+        assertNull("nobody else's", cookies.getCookieHeader("http://b.local/api/health"))
         CoroutineScope(Dispatchers.Main).launch { cookies.clearAll() }
         ShadowLooper.idleMainLooper()
         assertNull(cookies.getCookieHeader("http://a.local/"))

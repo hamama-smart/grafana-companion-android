@@ -1,10 +1,12 @@
 package io.github.yogevm15.grafana.data
 
 import android.webkit.CookieManager
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrl
 
 /**
  * Where the session cookies live. In the app this is WebView's cookie store, so
@@ -32,12 +34,15 @@ class WebViewCookieStore : SessionCookieStore {
     }
 
     /** Takes over where there is no WebView. The app draws nearly everything itself, so it still works, but has to sign in again after a restart. */
-    private val memory = MemoryCookieStore()
+    private val memory = ConcurrentHashMap<String, MemoryCookieStore>()
 
-    override fun getCookieHeader(url: String): String? = cookieManager.let { if (it == null) memory.getCookieHeader(url) else it.getCookie(url) }
+    /** Every server has its own: the one that someone is just trying out must not get the session of another. */
+    private fun memoryOf(url: String) = memory.getOrPut(url.toHttpUrl().run { "$scheme://$host:$port" }) { MemoryCookieStore() }
+
+    override fun getCookieHeader(url: String): String? = cookieManager.let { if (it == null) memoryOf(url).getCookieHeader(url) else it.getCookie(url) }
 
     override fun setCookie(url: String, setCookieHeader: String) {
-        cookieManager?.setCookie(url, setCookieHeader) ?: memory.setCookie(url, setCookieHeader)
+        cookieManager?.setCookie(url, setCookieHeader) ?: memoryOf(url).setCookie(url, setCookieHeader)
     }
 
     override fun flush() {
@@ -45,7 +50,7 @@ class WebViewCookieStore : SessionCookieStore {
     }
 
     override suspend fun clearAll() = withContext(Dispatchers.Main) {
-        val manager = cookieManager ?: return@withContext memory.clearAll()
+        val manager = cookieManager ?: return@withContext memory.clear()
         suspendCancellableCoroutine { cont ->
             manager.removeAllCookies { if (cont.isActive) cont.resume(Unit) }
         }
