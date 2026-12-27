@@ -4,6 +4,7 @@ import io.github.yogevm15.grafana.assistant.engine.obj
 import io.github.yogevm15.grafana.assistant.engine.parseObject
 import io.github.yogevm15.grafana.assistant.engine.str
 import io.github.yogevm15.grafana.data.GrafanaSession
+import io.github.yogevm15.grafana.data.UnauthorizedException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import org.json.JSONException
@@ -58,12 +59,26 @@ data class GrafanaInfo(
         }
 
         /** The user's own choice, else the default of their team, organization or server. */
-        internal suspend fun timezone(session: GrafanaSession): String? {
-            val own = session.get("api/user/preferences").takeIf { it.ok }?.let { parseObject(it.body)?.str("timezone") }
-            if (!own.isNullOrEmpty()) return own
-            // Only what the web app starts from has the defaults applied.
-            return session.get("bootdata").takeIf { it.ok }?.let { parseObject(it.body)?.obj("user")?.str("timezone") }
+        private suspend fun timezone(session: GrafanaSession): String? =
+            ownPreferences(session)?.str("timezone")?.ifEmpty { null } ?: preferences(session)?.str("timezone")
+
+        internal suspend fun ownPreferences(session: GrafanaSession): JSONObject? = session.get("api/user/preferences").takeIf { it.ok }?.let { parseObject(it.body) }
+
+        /** Only what the web app starts from has the defaults applied. */
+        internal suspend fun preferences(session: GrafanaSession): JSONObject? {
+            val start = session.get("bootdata")
+            if (start.ok) return parseObject(start.body)?.obj("user")
+            // Before Grafana 12.2 it was only written into the page.
+            val page = try {
+                session.get("")
+            } catch (_: UnauthorizedException) {
+                // A proxy may send this address elsewhere.
+                return null
+            }
+            return USER_IN_PAGE.find(page.body)?.let { parseObject(it.groupValues[1]) }
         }
+
+        private val USER_IN_PAGE = Regex("""\buser: (\{.*\}),?\s*\n""")
 
         private fun json(body: String): JSONObject = parseObject(body) ?: throw JSONException("Grafana's answer could not be read.")
 

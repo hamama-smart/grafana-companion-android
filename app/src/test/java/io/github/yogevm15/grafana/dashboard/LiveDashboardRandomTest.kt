@@ -111,6 +111,7 @@ class LiveDashboardRandomTest {
             { step("goBack") { live.goBack() } },
             { visible().randomOrNull(random)?.let { step("open $it") { live.openPanel(it) } } },
             { step("close") { live.openPanel(null) } },
+            { step("release") { live.release() } },
             {
                 (live.state.value.layout as? Placed.Tabs)?.tabs?.let { tabs ->
                     tabs.random(random).let { step("tab ${it.title}") { live.selectTab(tabs.first().id, it.id) } }
