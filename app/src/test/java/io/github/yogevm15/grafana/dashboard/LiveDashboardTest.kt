@@ -1,7 +1,9 @@
 package io.github.yogevm15.grafana.dashboard
 
 import io.github.yogevm15.grafana.assistant.net.HttpStatusException
+import io.github.yogevm15.grafana.dashboard.load.Placed
 import io.github.yogevm15.grafana.dashboard.load.arrange as arrangeAsGrafana
+import io.github.yogevm15.grafana.dashboard.load.parseClassic
 import io.github.yogevm15.grafana.dashboard.model.AnnotationQuery
 import io.github.yogevm15.grafana.dashboard.model.Choice
 import io.github.yogevm15.grafana.dashboard.model.Condition
@@ -13,6 +15,7 @@ import io.github.yogevm15.grafana.dashboard.model.Panel
 import io.github.yogevm15.grafana.dashboard.model.PanelQuery
 import io.github.yogevm15.grafana.dashboard.model.QueryOptions
 import io.github.yogevm15.grafana.dashboard.model.Repeat
+import io.github.yogevm15.grafana.dashboard.model.Section
 import io.github.yogevm15.grafana.dashboard.model.ShowIf
 import io.github.yogevm15.grafana.dashboard.model.Transformation
 import io.github.yogevm15.grafana.dashboard.model.Variable
@@ -23,11 +26,13 @@ import io.github.yogevm15.grafana.dashboard.query.TimeWindow
 import io.github.yogevm15.grafana.dashboard.state.DashboardAddress
 import io.github.yogevm15.grafana.dashboard.state.DashboardProblem
 import io.github.yogevm15.grafana.dashboard.state.LiveDashboard
+import io.github.yogevm15.grafana.dashboard.ui.selectedTab
 import io.github.yogevm15.grafana.data.UnauthorizedException
 import io.github.yogevm15.grafana.util.GrafanaUrls
 import io.github.yogevm15.grafana.util.TimeRange
 import java.io.IOException
 import java.net.URLDecoder
+import java.time.Instant
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -57,10 +62,10 @@ class LiveDashboardTest {
 
     private fun dashboard(
         vararg panels: Panel, variables: List<Variable> = emptyList(), refresh: String? = null, time: TimeRange = TimeRange("now-6h", "now"),
-        annotations: List<AnnotationQuery> = emptyList(), repeat: String? = null,
+        annotations: List<AnnotationQuery> = emptyList(), repeat: String? = null, layout: Layout? = null,
     ) = Dashboard(
         "abc", "Web servers", variables = variables, refresh = refresh, time = time, panels = panels.associateBy { it.key }, annotations = annotations,
-        layout = Layout.Grid(panels.map { GridItem(it.key, 0, 0, 24, 8, repeat?.takeIf { r -> "\$$r" in it.title }?.let(::Repeat)) }),
+        layout = layout ?: Layout.Grid(panels.map { GridItem(it.key, 0, 0, 24, 8, repeat?.takeIf { r -> "\$$r" in it.title }?.let(::Repeat)) }),
     )
 
     private fun TestScope.open(source: FakeDashboards, path: String = "d/abc") = LiveDashboard(
@@ -665,6 +670,17 @@ class LiveDashboardTest {
         assertFalse(live.canGoBack.value)
         assertEquals(TimeRange("now-6h", "now"), live.state.value.range)
         assertEquals(listOf("a", "x"), live.state.value.variables.map { it.choice.values.single() })
+    }
+
+    @Test
+    fun `a week starts on Sunday, or as the dashboard says`() = runTest {
+        // NOW is a Sunday.
+        mapOf("" to "2026-12-27", ""","weekStart":"browser" """ to "2026-12-27", ""","weekStart":"monday" """ to "2026-12-21").forEach { (setting, start) ->
+            val json = JSONObject("""{"title":"T","timezone":"utc","time":{"from":"now/w","to":"now"}$setting}""")
+            val live = open(FakeDashboards { parseClassic("abc", json) })
+            pass(500)
+            assertEquals("${start}T00:00:00Z", Instant.ofEpochMilli(live.state.value.window.from).toString())
+        }
     }
 
     @Test

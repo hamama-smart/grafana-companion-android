@@ -1,6 +1,7 @@
 package io.github.yogevm15.grafana.dashboard.model
 
 import io.github.yogevm15.grafana.util.TimeRange
+import java.time.DayOfWeek
 import org.json.JSONObject
 
 /**
@@ -15,6 +16,7 @@ class Dashboard(
     /** "browser", "utc" or a zone's name; null means the user's own setting. */
     val timezone: String? = null,
     val time: TimeRange = TimeRange("now-6h", "now"),
+    val weekStart: DayOfWeek = DayOfWeek.SUNDAY,
     /** How often it reloads on its own, such as "30s"; null when it doesn't. */
     val refresh: String? = null,
     val refreshIntervals: List<String> = emptyList(),

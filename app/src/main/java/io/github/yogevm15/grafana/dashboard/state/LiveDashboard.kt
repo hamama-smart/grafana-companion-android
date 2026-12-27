@@ -36,6 +36,7 @@ import io.github.yogevm15.grafana.data.ServerProbe
 import io.github.yogevm15.grafana.data.UnauthorizedException
 import io.github.yogevm15.grafana.util.TimeRange
 import java.io.IOException
+import java.time.DayOfWeek
 import java.time.DateTimeException
 import java.time.Instant
 import java.time.ZoneId
@@ -320,8 +321,9 @@ class LiveDashboard(
 
     private fun window(): TimeWindow {
         val now = moment.now
-        val to = parseTime(range.to, now, zone, roundUp = true) ?: now.toEpochMilli()
-        val from = parseTime(range.from, now, zone, roundUp = false) ?: (to - 6 * HOUR_MS)
+        val weekStart = dashboard?.weekStart ?: DayOfWeek.SUNDAY
+        val to = parseTime(range.to, now, zone, roundUp = true, weekStart) ?: now.toEpochMilli()
+        val from = parseTime(range.from, now, zone, roundUp = false, weekStart) ?: (to - 6 * HOUR_MS)
         return TimeWindow(minOf(from, to), maxOf(from, to))
     }
 

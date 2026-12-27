@@ -3,6 +3,7 @@ package io.github.yogevm15.grafana.assistant.engine
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.DateTimeException
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -14,8 +15,11 @@ import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import kotlin.math.max
 
-/** "now-6h", "now-1d/d", epoch ms or an ISO time, as Grafana reads them; null when it's none of them. */
-fun parseTime(text: String, now: Instant, zone: ZoneId, roundUp: Boolean): Long? {
+/**
+ * "now-6h", "now-1d/d", epoch ms or an ISO time, as Grafana reads them; null when it's none of them. Like there, a week
+ * starts on Sunday unless a dashboard says otherwise, and the fiscal year ("now/fy") is the calendar year.
+ */
+fun parseTime(text: String, now: Instant, zone: ZoneId, roundUp: Boolean, weekStart: DayOfWeek = DayOfWeek.SUNDAY): Long? {
     val t = text.trim()
     if (Regex("\\d{12,}").matches(t)) return t.toLongOrNull()
     if (!t.startsWith("now")) {
@@ -24,12 +28,12 @@ fun parseTime(text: String, now: Instant, zone: ZoneId, roundUp: Boolean): Long?
             ?: tryParse { LocalDate.parse(t).atStartOfDay(zone).toInstant() }
     }
     val math = t.removePrefix("now")
-    if (!Regex("([+-]\\d+[smhdwMQy]|/[smhdwMQy])*").matches(math)) return null
+    if (!Regex("([+-]\\d+[smhdwMQy]|/f?[smhdwMQy])*").matches(math)) return null
     var time = now.atZone(zone)
-    for (m in Regex("([+-])(\\d+)([smhdwMQy])|/([smhdwMQy])").findAll(math)) {
+    for (m in Regex("([+-])(\\d+)([smhdwMQy])|/f?([smhdwMQy])").findAll(math)) {
         val (sign, n, unit, round) = m.destructured
         time = try {
-            if (round.isNotEmpty()) startOf(time, round).let { if (roundUp) plus(it, 1, round).minus(1, ChronoUnit.MILLIS) else it }
+            if (round.isNotEmpty()) startOf(time, round, weekStart).let { if (roundUp) plus(it, 1, round).minus(1, ChronoUnit.MILLIS) else it }
             else plus(time, if (sign == "-") -n.toLong() else n.toLong(), unit)
         } catch (_: RuntimeException) {
             return null
@@ -57,13 +61,13 @@ private fun plus(t: ZonedDateTime, n: Long, unit: String): ZonedDateTime = when 
     else -> t.plusYears(n)
 }
 
-private fun startOf(t: ZonedDateTime, unit: String): ZonedDateTime = when (unit) {
+private fun startOf(t: ZonedDateTime, unit: String, weekStart: DayOfWeek): ZonedDateTime = when (unit) {
     "s" -> t.truncatedTo(ChronoUnit.SECONDS)
     "m" -> t.truncatedTo(ChronoUnit.MINUTES)
     "h" -> t.truncatedTo(ChronoUnit.HOURS)
     else -> t.truncatedTo(ChronoUnit.DAYS).let {
         when (unit) {
-            "w" -> it.with(TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
+            "w" -> it.with(TemporalAdjusters.previousOrSame(weekStart))
             "M" -> it.withDayOfMonth(1)
             "Q" -> it.withMonth((it.monthValue - 1) / 3 * 3 + 1).withDayOfMonth(1)
             "y" -> it.withDayOfYear(1)
