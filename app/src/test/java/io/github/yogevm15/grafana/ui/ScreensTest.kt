@@ -147,7 +147,7 @@ class ScreensTest {
     @Test
     fun `only a check the user asked for covers the sign-in page`() {
         var login by mutableStateOf(LoginState(isChecking = true))
-        show { LoginFrame("https://grafana.example.com/login", login, {}, {}, {}, {}, {}) { Box(Modifier.fillMaxSize()) } }
+        show { LoginFrame("Sign in", "https://grafana.example.com/login", login, false, {}, {}, {}, {}, {}) { Box(Modifier.fillMaxSize()) } }
         rule.onNodeWithContentDescription("Checking").assertDoesNotExist()
         login = login.copy(byUser = true)
         rule.onNodeWithContentDescription("Checking").assertExists()

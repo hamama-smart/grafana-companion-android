@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -29,14 +30,25 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.data.AssistantStatus
 import io.github.yogevm15.grafana.data.BrowseFilter
 import io.github.yogevm15.grafana.data.BrowseIndex
 import io.github.yogevm15.grafana.data.ConnectProblem
+import io.github.yogevm15.grafana.login.Offer
+import io.github.yogevm15.grafana.login.SignInActions
+import io.github.yogevm15.grafana.login.SignInOptions
+import io.github.yogevm15.grafana.login.SignInProblem
+import io.github.yogevm15.grafana.login.SignInProvider
+import io.github.yogevm15.grafana.login.SignInScreen
+import io.github.yogevm15.grafana.login.SignInState
 import io.github.yogevm15.grafana.ui.nav.Tab
 import io.github.yogevm15.grafana.ui.screens.BrowseActions
 import io.github.yogevm15.grafana.ui.screens.BrowseScreen
@@ -53,6 +65,7 @@ import io.github.yogevm15.grafana.ui.screens.TimeRangeOptions
 import io.github.yogevm15.grafana.ui.screens.UnreachableScreen
 import io.github.yogevm15.grafana.ui.components.PageProblem
 import io.github.yogevm15.grafana.ui.theme.GrafanaCompanionTheme
+import io.github.yogevm15.grafana.util.GrafanaUrls
 import io.github.yogevm15.grafana.util.TimeRange
 import io.github.yogevm15.grafana.web.PageFailure
 import java.io.File
@@ -206,12 +219,89 @@ class ScreenshotTest {
         show(Look.BLUE_LIGHT) { UnreachableScreen("grafana.example.com didn't answer. Does it need a VPN?", {}, {}) }
         save("unreachable")
     }
-    @Test fun login() {
-        show(Look.BLUE_LIGHT) {
-            LoginFrame("https://grafana.example.com/login", LoginState(reason = LoginState.Reason.SESSION_EXPIRED), {}, {}, {}, {}, {}) { FakePage() }
-        }
-        save("login")
+    private fun loginPage(name: String, look: Look, title: String, url: String, state: LoginState = LoginState(), isClosing: Boolean = true) {
+        show(look) { LoginFrame(title, url, state, isClosing, {}, {}, {}, {}, {}) { FakePage() } }
+        save(name)
     }
+
+    @Test fun loginWebPage() = loginPage(
+        "login-web", Look.BLUE_LIGHT, "Sign in", "https://grafana.example.com/login", LoginState(reason = LoginState.Reason.NOT_SIGNED_IN_YET), isClosing = false,
+    )
+    @Test fun loginProvider() = loginPage("login-provider", Look.DARK, "Google", "https://accounts.google.com/v3/signin")
+    @Test @Config(qualifiers = "+iw-ldrtl") fun loginProviderHebrew() =
+        loginPage("login-provider-hebrew", Look.LIGHT, "Keycloak", "https://id.example.com/realms/main/protocol/openid-connect/auth")
+
+    private val twoWays = Offer.Known(SignInOptions(providers = listOf(SignInProvider("github", "GitHub"), SignInProvider("generic_oauth", "Keycloak"))))
+
+    private fun signIn(
+        name: String, look: Look, state: SignInState, login: LoginState = LoginState(), user: String = "", password: String = "",
+        server: String = "https://grafana.example.com", interact: () -> Unit = {},
+    ) {
+        show(look) { SignInScreen(GrafanaUrls.of(server)!!, state, login, rememberTextFieldState(user), SignInActions()) }
+        if (password.isNotEmpty()) rule.onNodeWithText("Password").performTextInput(password)
+        interact()
+        save("sign-in-$name")
+    }
+
+    @Test fun signInLight() = signIn("light", Look.LIGHT, SignInState(Offer.Known(SignInOptions())))
+    @Test fun signInDark() = signIn("dark", Look.DARK, SignInState(twoWays))
+    @Test fun signInBlue() = signIn("blue-light", Look.BLUE_LIGHT, SignInState(twoWays), LoginState(reason = LoginState.Reason.SESSION_EXPIRED), user = "sam")
+    @Test fun signInTyping() = signIn("typing", Look.BLUE_DARK, SignInState(twoWays), user = "sam@example.com", password = "something")
+    @Test fun signInVisible() = signIn("visible", Look.LIGHT, SignInState(twoWays), user = "sam", password = "something long") {
+        rule.onNodeWithContentDescription("Show password").performClick()
+    }
+    @Test fun signInHint() = signIn(
+        "hint", Look.LIGHT, SignInState(Offer.Known(SignInOptions(userHint = "your staff number", canSignUp = true))), server = "http://nas.local:3000",
+    ) { rule.onNodeWithText("Email or username").performClick() }
+    @Test fun signInUnencrypted() = signIn("http", Look.BLUE_DARK, SignInState(Offer.Known(SignInOptions())), server = "http://192.168.1.20:3000/grafana")
+    @Test fun signInWrong() = signIn(
+        "wrong", Look.LIGHT, SignInState(twoWays, problem = SignInProblem.WrongPassword(1, false)), user = "sam", password = "x",
+    )
+    @Test fun signInWrongOften() = signIn(
+        "wrong-often", Look.DARK, SignInState(twoWays, problem = SignInProblem.WrongPassword(5, true)), user = "sam",
+    )
+    @Test fun signInDisabled() = signIn("disabled", Look.BLUE_LIGHT, SignInState(twoWays, problem = SignInProblem.Disabled), user = "sam")
+    @Test fun signInOffline() = signIn(
+        "offline", Look.LIGHT, SignInState(twoWays, problem = SignInProblem.Unreachable(ConnectProblem.TimedOut("grafana.example.com"))), user = "sam",
+    )
+    @Test fun signInUnreachable() = signIn("unreachable", Look.DARK, SignInState(Offer.Unreachable(ConnectProblem.Refused("grafana.example.com"))))
+    @Test fun signInBusy() = signIn("busy", Look.BLUE_LIGHT, SignInState(twoWays, isBusy = true), user = "sam")
+    @Test fun signInMissing() = signIn("missing", Look.LIGHT, SignInState(twoWays)) { 
+        rule.onAllNodesWithText("Sign in").onLast().performClick()
+    }
+    @Test fun signInOneService() = signIn(
+        "one-service", Look.BLUE_LIGHT, SignInState(Offer.Known(SignInOptions(hasForm = false, providers = listOf(SignInProvider("generic_oauth", "Keycloak"))))),
+    )
+    private val everyService = listOf(
+        "saml" to "Example Inc. single sign-on", "google" to "Google", "azuread" to "Microsoft Entra ID", "github" to "GitHub", "gitlab" to "GitLab",
+        "grafana_com" to "Grafana.com", "okta" to "Okta", "generic_oauth" to "The company's own identity service for people and partners",
+    ).map { (id, name) -> SignInProvider(id, name) }
+    @Test fun signInServices() = signIn("services", Look.DARK, SignInState(Offer.Known(SignInOptions(hasForm = false, providers = everyService))))
+    @Test fun signInProviderProblem() = signIn(
+        "service-problem", Look.LIGHT,
+        SignInState(
+            Offer.Known(SignInOptions(hasForm = false, providers = everyService.take(3))),
+            problem = SignInProblem.Provider("Google", "User not a member of one of the required organizations"),
+        ),
+    )
+    @Test fun signInUnknown() = signIn("unknown", Look.BLUE_DARK, SignInState(Offer.Unknown))
+    @Test @Config(qualifiers = "+iw-ldrtl") fun signInHebrew() = signIn(
+        "hebrew", Look.LIGHT, SignInState(twoWays, problem = SignInProblem.WrongPassword(1, false)), user = "sam@example.com", server = "http://nas.local:3000",
+    )
+    @Test @Config(qualifiers = PHONE_SIDEWAYS) fun signInSideways() = signIn("sideways", Look.BLUE_LIGHT, SignInState(twoWays), user = "sam")
+    @Test @Config(qualifiers = "w891dp-h200dp-land-xhdpi") fun signInSidewaysTyping() =
+        signIn("sideways-keyboard", Look.DARK, SignInState(twoWays), user = "sam", password = "something")
+    @Test @Config(qualifiers = TABLET) fun signInTablet() = signIn("tablet", Look.LIGHT, SignInState(twoWays))
+    @Test fun signInLargeText() {
+        RuntimeEnvironment.setFontScale(1.8f)
+        signIn("large-text", Look.LIGHT, SignInState(twoWays), LoginState(reason = LoginState.Reason.SESSION_EXPIRED), user = "sam@example.com")
+    }
+    @Test fun signInReset() = signIn("reset", Look.LIGHT, SignInState(twoWays, SignInState.Step.RESET), user = "sam")
+    @Test fun signInResetNoMail() = signIn("reset-no-mail", Look.BLUE_DARK, SignInState(twoWays, SignInState.Step.RESET, problem = SignInProblem.NoMail), user = "sam")
+    @Test fun signInResetSent() = signIn("reset-sent", Look.BLUE_LIGHT, SignInState(twoWays, SignInState.Step.RESET_SENT), user = "sam@example.com")
+    @Test fun signInNewPassword() = signIn("new-password", Look.DARK, SignInState(twoWays, SignInState.Step.NEW_PASSWORD), user = "admin")
+    @Test @Config(qualifiers = "+iw-ldrtl") fun signInNewPasswordHebrew() =
+        signIn("new-password-hebrew", Look.BLUE_LIGHT, SignInState(twoWays, SignInState.Step.NEW_PASSWORD, problem = SignInProblem.PasswordTooWeak), user = "admin")
 
     /** Stands in for the web page. */
     @Composable

@@ -90,7 +90,7 @@ import io.github.yogevm15.grafana.ui.screens.ConnectScreen
 import io.github.yogevm15.grafana.ui.screens.DashboardPage
 import io.github.yogevm15.grafana.ui.screens.HomeActions
 import io.github.yogevm15.grafana.ui.screens.HomeScreen
-import io.github.yogevm15.grafana.ui.screens.LOGIN_PANE
+import io.github.yogevm15.grafana.ui.screens.LoginActions
 import io.github.yogevm15.grafana.ui.screens.LoginScreen
 import io.github.yogevm15.grafana.ui.screens.PageActions
 import io.github.yogevm15.grafana.ui.screens.PageScreen
@@ -122,13 +122,15 @@ fun GrafanaCompanionApp(vm: AppViewModel, state: AppState, dark: Boolean) {
         val webPages = stack.entries.filterIsInstance<Destination.Page>().filter(stack::isWeb).map { it.key }.toSet()
         ShowNotices(vm, snackbars)
         UpdateShortcuts(vm)
+        val signIn by vm.signIn.state.collectAsStateWithLifecycle()
+        val loginPages = setOfNotNull(signIn.web?.key)
         val livePanes = when (state.phase) {
             Phase.READY -> webPages + WEB_ASSISTANT_PANE
-            Phase.LOGIN -> setOf(LOGIN_PANE)
+            Phase.LOGIN -> loginPages
             // Changing the server may still be cancelled.
             Phase.CONNECT -> when (state.connect.returnTo) {
                 Phase.READY -> webPages + WEB_ASSISTANT_PANE
-                Phase.LOGIN -> setOf(LOGIN_PANE)
+                Phase.LOGIN -> loginPages
                 else -> emptySet()
             }
             else -> emptySet()
@@ -148,7 +150,8 @@ fun GrafanaCompanionApp(vm: AppViewModel, state: AppState, dark: Boolean) {
                             )
                         }
                         Phase.LOGIN -> state.urls?.let { urls ->
-                            WithSnackbars(snackbars) { LoginScreen(urls, state.login, dark, vm::openConnect, vm::checkLogin) }
+                            val actions = remember(vm) { LoginActions(vm.signIn, vm::openConnect, vm::checkLogin, vm::cancelSignIn) }
+                            WithSnackbars(snackbars) { LoginScreen(urls, state.login, signIn, state.user?.login, dark, actions) }
                         }
                         Phase.UNREACHABLE -> UnreachableScreen(
                             message = state.refreshProblem?.let { problemText(it) }.orEmpty(),

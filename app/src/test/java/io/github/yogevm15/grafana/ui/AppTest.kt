@@ -59,7 +59,8 @@ import org.robolectric.shadows.ShadowLooper
 class AppTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private val server = MockWebServer().apply { dispatcher = FakeGrafana() }
+    private val grafana = FakeGrafana()
+    private val server = MockWebServer().apply { dispatcher = grafana }
     private lateinit var vm: AppViewModel
     private val alerts = FakeAlerts()
     private val dashboards = FakeDashboards { Dashboard(it, if (it == "a") "Web servers" else "Orders") }
@@ -216,6 +217,30 @@ class AppTest {
         rule.waitForIdle()
         pressBack()
         assertEquals(Phase.LOGIN, vm.state.value.phase)
+    }
+
+    @Test
+    fun `a sign-in service opens in a frame that leads back to the form`() {
+        grafana.loginSettings = """{"oauth":{"github":{"name":"GitHub"}}}"""
+        vm.onSessionExpired()
+        waitFor { rule.onAllNodesWithText("Continue with GitHub").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals("the app has its own form", emptyList<WebView>(), webViews())
+        rule.onNode(hasSetTextAction() and hasText("sam")).assertExists()
+        rule.onNodeWithText("Continue with GitHub").performClick()
+        waitFor { webViews().isNotEmpty() }
+        val page = webViews().single()
+        assertEquals(server.url("/login/github").toString(), shadowOf(page).lastLoadedUrl)
+        pressBack()
+        rule.mainClock.advanceTimeBy(1_000)
+        waitFor { shadowOf(page).wasDestroyCalled() }
+        rule.onNodeWithText("Continue with GitHub").performClick()
+        waitFor { webViews().any { it !== page } }
+        rule.onNodeWithContentDescription("Back to sign-in").performClick()
+        waitFor { rule.onNodeWithText("Continue with GitHub").isDisplayed() }
+
+        rule.onNode(hasSetTextAction() and hasText("Password")).performTextInput("right")
+        rule.onNode(hasSetTextAction() and hasText("Password")).performImeAction()
+        waitFor { vm.state.value.phase == Phase.READY }
     }
 
     @Test

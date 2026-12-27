@@ -26,7 +26,12 @@ data class LoginState(
     val byUser: Boolean = false,
     val reason: Reason? = null,
 ) {
-    enum class Reason { SESSION_EXPIRED, NOT_SIGNED_IN_YET, UNREACHABLE, SIGN_OUT_INCOMPLETE }
+    enum class Reason {
+        SESSION_EXPIRED, NOT_SIGNED_IN_YET, UNREACHABLE, SIGN_OUT_INCOMPLETE,
+
+        /** Grafana took the password, but the session it gave isn't there: a cookie only for https, for one. */
+        SESSION_NOT_KEPT,
+    }
 }
 
 data class AppState(

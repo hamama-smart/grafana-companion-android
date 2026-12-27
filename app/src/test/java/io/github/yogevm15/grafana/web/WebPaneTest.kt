@@ -151,4 +151,35 @@ class WebPaneTest {
         assertEquals(1, logins)
         assertEquals(before, pane.url)
     }
+
+    private fun loginPane(path: String): WebPane = WebPane(
+        host, GrafanaUrls.of("http://nas.local:3000")!!, WebPane.Kind.LOGIN, "http://nas.local:3000/$path", dark = false,
+    ).also { it.onLoginRequired = { logins++ } }
+
+    @Test
+    fun `a sign-in service ends where Grafana's own form would begin`() {
+        val pane = loginPane("login/github")
+        assertFalse(pane.redirect("https://github.com/login/oauth/authorize?client_id=x"))
+        assertFalse("back with the answer", pane.redirect("http://nas.local:3000/login/github?code=abc"))
+        assertFalse("signed in", pane.redirect("http://nas.local:3000/"))
+        assertEquals(0, logins)
+        assertTrue("before the page uses up the explanation", pane.redirect("http://nas.local:3000/login"))
+        assertEquals(1, logins)
+    }
+
+    @Test
+    fun `also when the page of a new account leads there by itself`() {
+        val pane = loginPane("signup")
+        pane.webView!!.webViewClient.doUpdateVisitedHistory(pane.webView!!, "http://nas.local:3000/login", false)
+        assertEquals(1, logins)
+        assertEquals("http://nas.local:3000/signup", pane.url)
+    }
+
+    @Test
+    fun `Grafana's form shows for those who asked for it`() {
+        val pane = loginPane("login")
+        assertFalse(pane.redirect("http://nas.local:3000/login?redirectTo=%2F"))
+        pane.webView!!.webViewClient.doUpdateVisitedHistory(pane.webView!!, "http://nas.local:3000/login", false)
+        assertEquals(0, logins)
+    }
 }

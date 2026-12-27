@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="login_user">Email or username</string>
+    <string name="login_user_missing">Enter your email or username</string>
+    <string name="login_password">Password</string>
+    <string name="login_password_missing">Enter your password</string>
+    <string name="login_password_show">Show password</string>
+    <string name="login_password_hide">Hide password</string>
+    <string name="login_busy">Signing in</string>
+    <string name="login_or">or</string>
+    <!-- %1$s is the name of a sign-in service, such as GitHub -->
+    <string name="login_with">Continue with %1$s</string>
+    <string name="login_email_code">Get a code by email</string>
+    <string name="login_sign_up">Create an account</string>
+    <string name="login_use_web_page">Use the web page instead</string>
+    <string name="login_back_to_form">Back to sign-in</string>
+    <string name="login_unencrypted_hint">Not encrypted. Others on this network could read your password.</string>
+    <string name="login_unknown">The app couldn\'t find out how this Grafana wants you to sign in.</string>
+
+    <!-- Problems -->
+    <string name="login_wrong_password">Wrong username or password</string>
+    <string name="login_wrong_password_often">Wrong username or password. After several wrong tries, Grafana refuses even the right one for 5 minutes. Wait a little, then try again.</string>
+    <string name="login_blocked">Too many tries. Wait 5 minutes, then try again.</string>
+    <string name="login_disabled">This account is disabled. Ask whoever runs this Grafana.</string>
+    <string name="login_no_passwords">This Grafana doesn\'t accept passwords. Sign in another way, or use the web page.</string>
+    <string name="login_session_not_kept">Grafana accepted you, but its session didn\'t reach the app. If it only allows secure cookies, connect with https://</string>
+    <string name="login_provider_unfinished">The sign-in with %1$s wasn\'t completed. Try again.</string>
+    <string name="login_provider_denied">%1$s refused the sign-in. Try again, or use another account.</string>
+    <!-- %2$s is a sentence from the server, in English -->
+    <string name="login_provider_refused">The sign-in with %1$s didn\'t work. Grafana answered: %2$s</string>
+
+    <!-- Forgotten password -->
+    <string name="login_forgot">Forgot password?</string>
+    <string name="login_reset_title">Reset password</string>
+    <string name="login_reset_text">Grafana can mail you a link to choose a new one.</string>
+    <string name="login_reset_send">Send link</string>
+    <string name="login_reset_sending">Sending</string>
+    <string name="login_reset_sent_title">Check your mail</string>
+    <string name="login_reset_sent_text">If Grafana knows “%1$s”, a link is on its way. It opens in your browser. Then come back and sign in with the new password.</string>
+    <string name="login_reset_no_mail">This Grafana can\'t send mail. Ask whoever runs it for a new password.</string>
+    <string name="login_reset_foreign">Is it your company\'s password? That one can\'t be changed here, only where you got it.</string>
+
+    <!-- After signing in with admin and admin -->
+    <string name="login_new_password_title">Choose a new password</string>
+    <string name="login_new_password_text">You\'re using the password that every new Grafana starts with. Anyone could guess it.</string>
+    <string name="login_new_password">New password</string>
+    <string name="login_new_password_again">New password again</string>
+    <string name="login_new_password_different">The two passwords are different</string>
+    <string name="login_new_password_short">Too short. Use 4 characters or more.</string>
+    <string name="login_new_password_weak">This Grafana wants 12 characters or more, with capital and small letters, a number and a symbol.</string>
+    <string name="login_new_password_save">Save</string>
+    <string name="login_new_password_skip">Not now</string>
+</resources>
