@@ -2,6 +2,7 @@ package io.github.yogevm15.grafana.alerts.ui.list
 
 import io.github.yogevm15.grafana.alerts.Rule
 import io.github.yogevm15.grafana.alerts.RuleState
+import java.text.Normalizer
 
 /** What a rule counts as in the list: its state, except that a silenced one is already taken care of. Worst first. */
 enum class RuleStatus {
@@ -25,7 +26,7 @@ val Rule.status: RuleStatus
 /** What was typed: plain words, and Grafana's search words such as `state:firing` or `label:team=ops`. */
 class RuleSearch(text: String) {
     private val terms = termsOf(text)
-    private val words = terms.filter { it.key == null }.map { it.value.lowercase() }
+    private val words = terms.filter { it.key == null }.map { folded(it.value) }
     // Several values of one kind widen the search, different kinds narrow it down.
     private val byKey = terms.filter { it.key != null && it.key != "label" }.groupBy({ it.key!! }, { it.value })
     private val labels = terms.filter { it.key == "label" }.mapNotNull { LabelTerm.of(it.value) }
@@ -36,7 +37,7 @@ class RuleSearch(text: String) {
     fun matches(rule: Rule): Boolean =
         byKey.all { (key, values) -> values.any { matches(rule, key, it) } } &&
             labels.all { (name, terms) -> if (name == null) terms.all { it.matches(rule) } else terms.any { it.matches(rule) } } &&
-            words.all { word -> rule.texts().any { word in it.lowercase() } }
+            words.all { word -> rule.texts().any { word in folded(it) } }
 
     private fun Rule.texts(): Sequence<String> = sequence {
         yield(name)
@@ -97,6 +98,12 @@ class RuleSearch(text: String) {
     }
 
     companion object {
+        private val MARKS = Regex("\\p{Mn}+")
+
+        /** In lower case and without accents or vowel points, as in the search for dashboards. */
+        private fun folded(text: String): String =
+            if (text.all { it.code < 128 }) text.lowercase() else Normalizer.normalize(text, Normalizer.Form.NFD).replace(MARKS, "").lowercase()
+
         private val KEYS = setOf(
             "state", "health", "type", "label", "folder", "namespace", "group", "rule", "datasource", "severity", "dashboard",
         )

@@ -151,6 +151,14 @@ class RuleListTest {
     }
 
     @Test
+    fun `finds words without their accents`() {
+        val cafe = rules.first().copy(name = "Café résumé")
+        assertTrue(RuleSearch("cafe resume").matches(cafe))
+        assertTrue(RuleSearch("CAFÉ").matches(cafe))
+        assertTrue(RuleSearch("café").matches(cafe.copy(name = "Cafe")))
+    }
+
+    @Test
     fun `thousands of rules are arranged quickly`() {
         val many = List(5000) { i -> rules[i % rules.size].let { it.copy(id = it.id.copy(uid = "r$i"), folder = "Folder ${i % 200}", group = "g${i % 7}") } }
         RuleList.of(many, RuleFilter(), RuleSearch(""))
