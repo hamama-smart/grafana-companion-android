@@ -55,7 +55,7 @@ data class GrafanaInfo(
         }
 
         /** The user's own choice, else the default of their team, organization or server. */
-        private suspend fun timezone(session: GrafanaSession): String? {
+        internal suspend fun timezone(session: GrafanaSession): String? {
             val own = session.get("api/user/preferences").takeIf { it.ok }?.let { parseObject(it.body)?.str("timezone") }
             if (!own.isNullOrEmpty()) return own
             // Only what the web app starts from has the defaults applied.

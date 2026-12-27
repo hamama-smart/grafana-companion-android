@@ -28,6 +28,7 @@ import io.github.yogevm15.grafana.util.GrafanaUrls
 import io.github.yogevm15.grafana.util.TimeRange
 import java.io.IOException
 import java.net.URLDecoder
+import java.time.ZoneId
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -118,6 +119,17 @@ class LiveDashboardTest {
         assertEquals(listOf(2), source.take())
         // As of the same moment as the first one.
         assertEquals(live.panel("panel-1").value.window, live.panel("panel-2").value.window)
+    }
+
+    @Test
+    fun `goes by the time zone the user prefers, unless the dashboard has one`() = runTest {
+        fun zone(own: String?): String {
+            val source = FakeDashboards { Dashboard("abc", "Web servers", timezone = own) }.apply { timezone = "Asia/Tokyo" }
+            val live = open(source)
+            pass(500)
+            return live.state.value.zone.id
+        }
+        assertEquals(listOf("Asia/Tokyo", ZoneId.systemDefault().id, "UTC"), listOf(null, "browser", "utc").map(::zone))
     }
 
     @Test

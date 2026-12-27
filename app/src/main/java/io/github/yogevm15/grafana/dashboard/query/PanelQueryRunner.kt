@@ -269,7 +269,7 @@ class PanelQueryRunner internal constructor(
 
     /** Of the end of the range, as in Grafana: a fixed range in the time of the browser counts as UTC. */
     private fun utcOffset(context: QueryContext, window: TimeWindow): Int {
-        val isLocal = context.dashboard.timezone.let { it.isNullOrEmpty() || it == "browser" }
+        val isLocal = context.dashboard.timezone.let { it == "browser" || it.isNullOrEmpty() && context.zone == ZoneId.systemDefault() }
         return if (isLocal && !context.range.isRelative) 0 else context.zone.rules.getOffset(Instant.ofEpochMilli(window.to)).totalSeconds
     }
 

@@ -306,7 +306,7 @@ class LiveDashboard(
     private val range: TimeRange get() = pickedRange ?: dashboard?.time ?: DEFAULT_RANGE
 
     private val zone: ZoneId
-        get() = when (val name = address.timezone ?: dashboard?.timezone) {
+        get() = when (val name = address.timezone ?: dashboard?.timezone ?: source.timezone) {
             null, "", "browser" -> ZoneId.systemDefault()
             "utc" -> ZoneId.of("UTC")
             else -> try {
