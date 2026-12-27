@@ -351,6 +351,21 @@ class ChartDataTest {
         assertTrue(LegendOptions.of(JSONObject()).isShown)
     }
 
+    @Test fun `an axis with soft and hard limits only grows as far as it has to`() {
+        val options = ScaleOptions(min = 1.5, max = 6.0, softMin = 2.5, softMax = 5.0)
+        fun ends(low: Double, high: Double, o: ScaleOptions = options) = valueScale(low, high, o).let { it.min to it.max }
+        assertEquals(2.5 to 5.0, ends(3.4, 3.5))
+        assertEquals(1.5 to 6.0, ends(0.0, 10.0))
+        assertEquals(1.5 to 5.0, ends(0.0, 4.0))
+        ends(2.0, 5.5).let { (low, high) -> assertTrue("$low $high", low in 1.5..2.0 && high in 5.5..6.0) }
+        assertEquals(1.5 to 6.0, ends(3.4, 3.5, ScaleOptions(min = 1.5, max = 6.0)))
+        val log = ScaleOptions(ScaleKind.LOG, min = 0.01, max = 1e6, softMin = 1.0, softMax = 100.0)
+        assertEquals(1.0, ends(3.0, 30.0, log).first, 1e-9)
+        assertEquals(100.0, ends(3.0, 30.0, log).second, 1e-6)
+        assertEquals(0.01, ends(0.0001, 1e9, log).first, 1e-9)
+        assertEquals(1e6, ends(0.0001, 1e9, log).second, 1e-3)
+    }
+
     @Test fun `trends need one table with ascending numbers`() {
         val rising = Frame(fields = listOf(numbers("x", 1, 2, 2, null, 5), numbers("y", 1, 2, 3, 4, 5)))
         assertEquals(listOf(1.0, 2.0, 2.0, 5.0), trendSource(show(listOf(rising)), null).series.single().points.x.toList())

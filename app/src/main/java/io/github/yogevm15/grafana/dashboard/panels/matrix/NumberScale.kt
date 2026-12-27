@@ -83,8 +83,11 @@ internal class NumberScale(
             if (custom.optBoolean("axisCenteredZero")) { hi = maxOf(abs(lo), abs(hi)); lo = -hi }
             val room = if (hi > lo) (hi - lo) * margin else if (hi == 0.0) 1.0 else abs(hi) * 0.1
             // Room below zero would look like there could be negative values.
-            val from = config.min ?: if (lo >= 0 && margin <= 0.06) (lo - room).coerceAtLeast(0.0) else lo - room
-            val to = config.max ?: if (hi <= 0 && margin <= 0.06) (hi + room).coerceAtMost(0.0) else hi + room
+            // Next to soft limits, the hard ones only say how far it may go.
+            val least = config.min.takeIf { custom.opt("axisSoftMin").asDouble() == null }
+            val most = config.max.takeIf { custom.opt("axisSoftMax").asDouble() == null }
+            val from = least ?: (if (lo >= 0 && margin <= 0.06) (lo - room).coerceAtLeast(0.0) else lo - room).coerceAtLeast(config.min ?: -Double.MAX_VALUE)
+            val to = most ?: (if (hi <= 0 && margin <= 0.06) (hi + room).coerceAtMost(0.0) else hi + room).coerceAtMost(config.max ?: Double.MAX_VALUE)
             val linear = if (type == "symlog") distribution.opt("linearThreshold").asDouble()?.takeIf { it > 0 } ?: 1.0 else 0.0
             return if (to > from) NumberScale(from, to, log, linear) else NumberScale(from, from + 1, log, linear)
         }
