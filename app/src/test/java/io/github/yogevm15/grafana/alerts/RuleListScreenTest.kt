@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import io.github.yogevm15.grafana.LeaveNothingBehind
 import io.github.yogevm15.grafana.alerts.ui.LocalAlertClock
 import io.github.yogevm15.grafana.dashboard.NOW
 import io.github.yogevm15.grafana.ui.theme.GrafanaCompanionTheme
@@ -28,7 +29,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-xhdpi")
 class RuleListScreenTest {
-    @get:TestRule val rule = createAndroidComposeRule<ComponentActivity>()
+    @get:TestRule(order = 0) val leaveNothingBehind = LeaveNothingBehind()
+    @get:TestRule(order = 1) val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val alerts = FakeAlerts()
     private val log = mutableListOf<String>()
