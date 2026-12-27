@@ -26,7 +26,10 @@ import androidx.core.view.children
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.core.app.ApplicationProvider
+import io.github.yogevm15.grafana.alerts.FakeAlerts
 import io.github.yogevm15.grafana.assistant.AssistantSessions
+import io.github.yogevm15.grafana.dashboard.FakeDashboards
+import io.github.yogevm15.grafana.dashboard.model.Dashboard
 import io.github.yogevm15.grafana.data.AppPreferences
 import io.github.yogevm15.grafana.data.GrafanaApiClient
 import io.github.yogevm15.grafana.data.MemoryCookieStore
@@ -56,8 +59,11 @@ import org.robolectric.shadows.ShadowLooper
 class AppTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private val server = MockWebServer().apply { dispatcher = FakeGrafana() }
+    private val grafana = FakeGrafana()
+    private val server = MockWebServer().apply { dispatcher = grafana }
     private lateinit var vm: AppViewModel
+    private val alerts = FakeAlerts()
+    private val dashboards = FakeDashboards { Dashboard(it, if (it == "a") "Web servers" else "Orders") }
 
     @Before
     fun setUp() {
@@ -65,7 +71,7 @@ class AppTest {
         val application = ApplicationProvider.getApplicationContext<Application>()
         AppPreferences(application).serverUrl = server.url("/").toString().trimEnd('/')
         val api = GrafanaApiClient(SessionHttp(MemoryCookieStore("grafana_session=ok"), OkHttpClient()))
-        vm = AppViewModel(application, SavedStateHandle(), api)
+        vm = AppViewModel(application, SavedStateHandle(), api, { dashboards }, { _, _, _, _, _ -> alerts })
         rule.setContent {
             val state = vm.state.collectAsStateWithLifecycle().value
             GrafanaCompanionApp(vm, state, dark = false)
@@ -101,10 +107,12 @@ class AppTest {
         tab("Browse").performClick()
         waitFor { vm.browse.value.result != null }
         rule.onNodeWithText("Ops").performClick()
+        waitFor { rule.onAllNodes(hasText("Web servers")).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("Web servers").performClick()
         rule.waitForIdle()
         assertTrue(vm.backStack.value.current is Destination.Page)
-        rule.onNodeWithContentDescription("More options").assertIsDisplayed()
+        waitFor { vm.backStack.value.pages.values.single().path.startsWith("d/a/web-servers?from=") }
+        assertEquals("the app draws it itself", emptyList<WebView>(), webViews())
 
         pressBack()
         tab("Browse").assertIsSelected()
@@ -138,6 +146,41 @@ class AppTest {
     }
 
     @Test
+    fun `home leads to the alert rules and back`() {
+        waitFor { rule.onAllNodesWithText("Disk full").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("See all rules").performClick()
+        waitFor { rule.onAllNodesWithText("Needs attention").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("KubePodCrashLooping").performClick()
+        rule.waitForIdle()
+        assertEquals("KubePodCrashLooping", (vm.backStack.value.current as Destination.AlertRule).id.name)
+        pressBack()
+        rule.onNodeWithText("Needs attention").assertIsDisplayed()
+        // First out of a search, then out of the list.
+        rule.onNode(hasSetTextAction()).performTextInput("nodata")
+        rule.waitForIdle()
+        pressBack()
+        assertEquals(Destination.AlertRules(), vm.backStack.value.current)
+        pressBack()
+        tab("Home").assertIsSelected()
+    }
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
+    fun `on a tablet the list stays next to the rule`() {
+        rule.runOnUiThread { vm.openAlertRules() }
+        waitFor { rule.onAllNodesWithText("Pick a rule").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("KubePodCrashLooping").performClick()
+        waitFor { rule.onAllNodesWithText("Pick a rule").fetchSemanticsNodes().isEmpty() }
+        rule.onNodeWithText("Checkout latency above 500 ms").assertIsDisplayed().performClick()
+        rule.waitForIdle()
+        assertEquals(3, vm.backStack.value.entries.size)
+        assertEquals("latency", (vm.backStack.value.current as Destination.AlertRule).id.uid)
+        rule.onNodeWithText("KubePodCrashLooping").assertIsDisplayed()
+        pressBack()
+        rule.onNodeWithText("Pick a rule").assertIsDisplayed()
+    }
+
+    @Test
     fun `an open screen follows what changes`() {
         tab("Settings").performClick()
         rule.onNodeWithText("Dark").performClick()
@@ -145,8 +188,8 @@ class AppTest {
         rule.onNodeWithText("Dark").assertIsOn()
 
         tab("Browse").performClick()
-        rule.onNodeWithText("Orders").performClick()
-        rule.waitForIdle()
+        rule.runOnUiThread { vm.openPage("d/b", asWebPage = true) }
+        waitFor { webViews().isNotEmpty() }
         val star = rule.onNodeWithContentDescription("Star Orders")
         star.assertIsOff().performClick()
         waitFor { vm.state.value.library!!.dashboards.any { it.uid == "b" && it.isStarred } }
@@ -174,6 +217,30 @@ class AppTest {
         rule.waitForIdle()
         pressBack()
         assertEquals(Phase.LOGIN, vm.state.value.phase)
+    }
+
+    @Test
+    fun `a sign-in service opens in a frame that leads back to the form`() {
+        grafana.loginSettings = """{"oauth":{"github":{"name":"GitHub"}}}"""
+        vm.onSessionExpired()
+        waitFor { rule.onAllNodesWithText("Continue with GitHub").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals("the app has its own form", emptyList<WebView>(), webViews())
+        rule.onNode(hasSetTextAction() and hasText("sam")).assertExists()
+        rule.onNodeWithText("Continue with GitHub").performClick()
+        waitFor { webViews().isNotEmpty() }
+        val page = webViews().single()
+        assertEquals(server.url("/login/github").toString(), shadowOf(page).lastLoadedUrl)
+        pressBack()
+        rule.mainClock.advanceTimeBy(1_000)
+        waitFor { shadowOf(page).wasDestroyCalled() }
+        rule.onNodeWithText("Continue with GitHub").performClick()
+        waitFor { webViews().any { it !== page } }
+        rule.onNodeWithContentDescription("Back to sign-in").performClick()
+        waitFor { rule.onNodeWithText("Continue with GitHub").isDisplayed() }
+
+        rule.onNode(hasSetTextAction() and hasText("Password")).performTextInput("right")
+        rule.onNode(hasSetTextAction() and hasText("Password")).performImeAction()
+        waitFor { vm.state.value.phase == Phase.READY }
     }
 
     @Test

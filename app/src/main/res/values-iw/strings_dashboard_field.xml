@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Names of calculations, as in Grafana. "*" says that empty values are skipped. -->
+    <string name="dash_field_calc_last_not_null">אחרון *</string>
+    <string name="dash_field_calc_last">אחרון</string>
+    <string name="dash_field_calc_first_not_null">ראשון *</string>
+    <string name="dash_field_calc_first">ראשון</string>
+    <string name="dash_field_calc_min">מינימום</string>
+    <string name="dash_field_calc_max">מקסימום</string>
+    <string name="dash_field_calc_mean">ממוצע</string>
+    <string name="dash_field_calc_median">חציון</string>
+    <string name="dash_field_calc_variance">שונות</string>
+    <string name="dash_field_calc_std_dev">סטיית תקן</string>
+    <string name="dash_field_calc_sum">סה״כ</string>
+    <string name="dash_field_calc_count">מספר ערכים</string>
+    <string name="dash_field_calc_count_all">מספר ערכים כולל ריקים</string>
+    <string name="dash_field_calc_range">טווח</string>
+    <string name="dash_field_calc_delta">גידול מצטבר</string>
+    <string name="dash_field_calc_step">מרווח</string>
+    <string name="dash_field_calc_diff">הפרש</string>
+    <string name="dash_field_calc_diff_percent">הפרש באחוזים</string>
+    <string name="dash_field_calc_min_above_zero">מינימום (מעל אפס)</string>
+    <string name="dash_field_calc_all_zeros">הכול אפסים</string>
+    <string name="dash_field_calc_all_nulls">הכול ריק</string>
+    <string name="dash_field_calc_change_count">מספר שינויים</string>
+    <string name="dash_field_calc_distinct_count">מספר ערכים שונים</string>
+    <string name="dash_field_calc_all_values">כל הערכים</string>
+    <string name="dash_field_calc_unique_values">כל הערכים השונים</string>
+</resources>

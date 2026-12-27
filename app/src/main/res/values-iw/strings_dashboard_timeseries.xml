@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="dash_timeseries_more">
+        <item quantity="one">+%d נוספת</item>
+        <item quantity="two">+%d נוספות</item>
+        <item quantity="other">+%d נוספות</item>
+    </plurals>
+    <plurals name="dash_timeseries_series">
+        <item quantity="one">סדרה %d</item>
+        <item quantity="two">%d סדרות</item>
+        <item quantity="other">%d סדרות</item>
+    </plurals>
+    <string name="dash_timeseries_all_values">כל הערכים</string>
+    <string name="dash_timeseries_name">שם</string>
+    <string name="dash_timeseries_sort">מיון</string>
+    <string name="dash_timeseries_isolate">להציג רק את זו</string>
+    <string name="dash_timeseries_show">הצגה</string>
+    <string name="dash_timeseries_hide">הסתרה</string>
+    <string name="dash_timeseries_hidden">מוסתרת</string>
+    <string name="dash_timeseries_show_all">הצגת הכול</string>
+    <string name="dash_timeseries_legend_hint">הקשה מציגה רק סדרה אחת. לחיצה ארוכה מסתירה אותה.</string>
+    <string name="dash_timeseries_no_time">אין זמנים בנתונים האלה, ולכן אי אפשר לצייר אותם לאורך זמן.</string>
+    <string name="dash_timeseries_no_numbers">אין בנתונים האלה מספרים לצייר.</string>
+    <string name="dash_timeseries_one_table">התרשים הזה צריך את כל הנתונים בטבלה אחת.</string>
+    <string name="dash_timeseries_unsorted">הערכים של %s צריכים לעלות כדי להציג מגמה.</string>
+    <string name="dash_timeseries_no_values">אין ערכים בטווח הזמן הזה</string>
+    <string name="dash_timeseries_outside">כל הנתונים מחוץ לטווח הזמן הזה</string>
+    <string name="dash_timeseries_zoom_to_data">מעבר לנתונים</string>
+    <string name="dash_timeseries_apply">שימוש בטווח הזמן הזה</string>
+    <string name="dash_timeseries_reset">חזרה לתרשים המלא</string>
+    <string name="dash_timeseries_links">פתיחת קישור</string>
+    <string name="dash_timeseries_summary">תרשים עם %1$s. %2$s</string>
+    <string name="dash_timeseries_summary_item">%1$s: אחרון %2$s, נמוך ביותר %3$s, גבוה ביותר %4$s.</string>
+    <string name="dash_timeseries_open">פתיחה</string>
+    <string name="dash_timeseries_high">גבוה</string>
+    <string name="dash_timeseries_low">נמוך</string>
+    <string name="dash_timeseries_close">סגירה</string>
+    <string name="dash_timeseries_volume">נפח</string>
+    <string name="dash_timeseries_change">שינוי</string>
+    <string name="dash_timeseries_compared">בהשוואה ל־%1$s</string>
+    <string name="dash_timeseries_previous">התקופה הקודמת</string>
+</resources>

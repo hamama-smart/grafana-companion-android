@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="login_user">אימייל או שם משתמש</string>
+    <string name="login_user_missing">יש להזין אימייל או שם משתמש</string>
+    <string name="login_password">סיסמה</string>
+    <string name="login_password_missing">יש להזין סיסמה</string>
+    <string name="login_password_show">הצגת הסיסמה</string>
+    <string name="login_password_hide">הסתרת הסיסמה</string>
+    <string name="login_busy">מתחבר</string>
+    <string name="login_or">או</string>
+    <!-- %1$s is the name of a sign-in service, such as GitHub -->
+    <string name="login_with">המשך עם %1$s</string>
+    <string name="login_email_code">קבלת קוד באימייל</string>
+    <string name="login_sign_up">יצירת חשבון</string>
+    <string name="login_use_web_page">כניסה דרך דף האינטרנט</string>
+    <string name="login_back_to_form">חזרה לכניסה</string>
+    <string name="login_unencrypted_hint">ללא הצפנה. אחרים ברשת הזאת יוכלו לקרוא את הסיסמה.</string>
+    <string name="login_unknown">האפליקציה לא הצליחה לברר איך נכנסים אל Grafana הזאת.</string>
+
+    <!-- Problems -->
+    <string name="login_wrong_password">שם המשתמש או הסיסמה שגויים</string>
+    <string name="login_wrong_password_often">שם המשתמש או הסיסמה שגויים. אחרי כמה ניסיונות שגויים Grafana דוחה גם את הסיסמה הנכונה למשך 5 דקות. כדאי לחכות קצת ולנסות שוב.</string>
+    <string name="login_blocked">יותר מדי ניסיונות. יש לחכות 5 דקות ולנסות שוב.</string>
+    <string name="login_disabled">החשבון הזה מושבת. כדאי לפנות למי שמנהל את Grafana.</string>
+    <string name="login_no_passwords">Grafana הזאת לא מקבלת סיסמאות. אפשר להיכנס בדרך אחרת או דרך דף האינטרנט.</string>
+    <string name="login_session_not_kept">Grafana אישרה את הכניסה, אבל החיבור לא הגיע אל האפליקציה. אם היא מתירה רק עוגיות מאובטחות, צריך להתחבר עם https://</string>
+    <string name="login_provider_unfinished">הכניסה עם %1$s לא הושלמה. אפשר לנסות שוב.</string>
+    <string name="login_provider_denied">%1$s דחה את הכניסה. אפשר לנסות שוב או להשתמש בחשבון אחר.</string>
+    <!-- %2$s is a sentence from the server, in English -->
+    <string name="login_provider_refused">הכניסה עם %1$s נכשלה. התשובה של Grafana: %2$s</string>
+
+    <!-- Forgotten password -->
+    <string name="login_forgot">שכחת את הסיסמה?</string>
+    <string name="login_reset_title">איפוס הסיסמה</string>
+    <string name="login_reset_text">Grafana יכולה לשלוח באימייל קישור לבחירת סיסמה חדשה.</string>
+    <string name="login_reset_send">שליחת קישור</string>
+    <string name="login_reset_sending">שולח</string>
+    <string name="login_reset_sent_title">כדאי לבדוק את האימייל</string>
+    <string name="login_reset_sent_text">אם Grafana מכירה את ”%1$s“, קישור כבר בדרך. הוא נפתח בדפדפן. אחר כך אפשר לחזור לכאן ולהיכנס עם הסיסמה החדשה.</string>
+    <string name="login_reset_no_mail">Grafana הזאת לא יכולה לשלוח אימייל. כדאי לבקש סיסמה חדשה ממי שמנהל אותה.</string>
+    <string name="login_reset_foreign">זאת הסיסמה של מקום העבודה? אותה אי אפשר לשנות כאן, רק במקום שבו היא נוצרה.</string>
+
+    <!-- After signing in with admin and admin -->
+    <string name="login_new_password_title">בחירת סיסמה חדשה</string>
+    <string name="login_new_password_text">זאת הסיסמה שכל Grafana חדשה מתחילה איתה. כל אחד יכול לנחש אותה.</string>
+    <string name="login_new_password">סיסמה חדשה</string>
+    <string name="login_new_password_again">הסיסמה החדשה שוב</string>
+    <string name="login_new_password_different">שתי הסיסמאות שונות</string>
+    <string name="login_new_password_short">קצרה מדי. צריך לפחות 4 תווים.</string>
+    <string name="login_new_password_weak">Grafana הזאת דורשת לפחות 12 תווים, עם אותיות גדולות וקטנות, ספרה וסימן.</string>
+    <string name="login_new_password_save">שמירה</string>
+    <string name="login_new_password_skip">לא עכשיו</string>
+</resources>

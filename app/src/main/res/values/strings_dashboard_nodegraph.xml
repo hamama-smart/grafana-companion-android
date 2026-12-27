@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Nodes of a graph (such as services) and the connections between them. -->
+    <plurals name="dash_nodegraph_nodes">
+        <item quantity="one">%1$d node</item>
+        <item quantity="other">%1$d nodes</item>
+    </plurals>
+    <plurals name="dash_nodegraph_connections">
+        <item quantity="one">%1$d connection</item>
+        <item quantity="other">%1$d connections</item>
+    </plurals>
+    <!-- Read aloud by screen readers: the numbers of nodes and connections, then some names. -->
+    <string name="dash_nodegraph_description">Node graph, %1$s, %2$s. Most connected: %3$s</string>
+    <!-- Nodes that aren't shown because there are too many. A tap shows more of them. -->
+    <plurals name="dash_nodegraph_more">
+        <item quantity="one">%1$d more node</item>
+        <item quantity="other">%1$d more nodes</item>
+    </plurals>
+    <plurals name="dash_nodegraph_neighbours">
+        <item quantity="one">Show %1$d neighbour</item>
+        <item quantity="other">Show %1$d neighbours</item>
+    </plurals>
+    <string name="dash_nodegraph_fit">Show the whole graph</string>
+    <!-- How the nodes are placed. -->
+    <string name="dash_nodegraph_layout">Layout</string>
+    <string name="dash_nodegraph_layered">Layers</string>
+    <string name="dash_nodegraph_force">Free</string>
+    <string name="dash_nodegraph_grid">Grid</string>
+    <!-- A service that sends no data itself, and is only known from those that call it. -->
+    <string name="dash_nodegraph_uninstrumented">Sends no data itself</string>
+    <string name="dash_nodegraph_nothing">This data has no nodes. A node graph needs a table with an id for each node, or one with a source and a target for each connection.</string>
+    <string name="dash_nodegraph_close">Close</string>
+</resources>

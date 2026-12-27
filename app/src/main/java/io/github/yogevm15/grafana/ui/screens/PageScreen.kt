@@ -1,8 +1,6 @@
 package io.github.yogevm15.grafana.ui.screens
 
-import android.content.ClipData
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -54,43 +52,38 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.assistant.AssistantPageContext
 import io.github.yogevm15.grafana.data.DashboardSummary
 import io.github.yogevm15.grafana.ui.Notice
+import io.github.yogevm15.grafana.ui.components.HideSystemBars
 import io.github.yogevm15.grafana.ui.components.StarButton
 import io.github.yogevm15.grafana.ui.components.StateAction
 import io.github.yogevm15.grafana.ui.components.WebContent
 import io.github.yogevm15.grafana.ui.components.intervalLabel
 import io.github.yogevm15.grafana.ui.components.isLowWindow
+import io.github.yogevm15.grafana.ui.components.rememberLinkActions
 import io.github.yogevm15.grafana.ui.components.timeRangeLabel
-import io.github.yogevm15.grafana.util.ExternalLinks
 import io.github.yogevm15.grafana.util.GrafanaUrls
 import io.github.yogevm15.grafana.util.TimeRange
 import io.github.yogevm15.grafana.util.queryParameter
 import io.github.yogevm15.grafana.util.withParameters
 import io.github.yogevm15.grafana.web.LocalWebPanes
 import io.github.yogevm15.grafana.web.WebPane
-import kotlinx.coroutines.launch
 
 class PageActions(
     val onMoved: (url: String, title: String?) -> Unit = { _, _ -> },
+    /** Whether the app shows the dashboard at [url][WebPane.url] itself, instead of this page going there. */
+    val takesOver: (url: String) -> Boolean = { false },
     val onSessionExpired: () -> Unit = {},
     val onClose: () -> Unit = {},
     val onToggleStar: (uid: String) -> Unit = {},
@@ -99,7 +92,7 @@ class PageActions(
     val onNotice: (Notice) -> Unit = {},
 )
 
-/** Any Grafana page: a dashboard, Explore, an alert rule. Dashboards get their own controls. */
+/** Grafana's own page for anything: Explore, an alert rule, or a dashboard, which gets its own controls. */
 @Composable
 fun PageScreen(
     paneKey: String,
@@ -115,16 +108,17 @@ fun PageScreen(
 ) {
     val panes = LocalWebPanes.current
     val pane = remember(panes, paneKey, urls) {
-        panes?.get(paneKey, urls, WebPane.Kind.PAGE, dark) { urls.pageUrl(path, dark, kiosk = true, orgId) ?: urls.base.toString() }
+        // A whole dashboard opens here for what the app can't do, such as editing. Those buttons are in Grafana's menu.
+        val isWholeDashboard = GrafanaUrls.dashboardUidOfPath(path) != null && queryParameter(path, "viewPanel") == null
+        panes?.get(paneKey, urls, WebPane.Kind.PAGE, dark) { urls.pageUrl(path, dark, kiosk = !isWholeDashboard, orgId) ?: urls.base.toString() }
     }
     DisposableEffect(pane, actions) {
         pane?.onMoved = { actions.onMoved(pane.url, pane.title) }
+        pane?.takesOver = actions.takesOver
         pane?.onLoginRequired = actions.onSessionExpired
         onDispose {}
     }
-    val context = LocalContext.current
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
+    val links = rememberLinkActions(actions.onNotice)
     var isFullScreen by rememberSaveable { mutableStateOf(false) }
     var isPickingTime by rememberSaveable { mutableStateOf(false) }
     val url = pane?.url ?: urls.resolve(path).toString()
@@ -156,15 +150,9 @@ fun PageScreen(
         onPickTime = { isPickingTime = true },
         onSetFullScreen = { isFullScreen = it },
         menu = PageMenu(
-            onShare = { ExternalLinks.share(context, title, link) },
-            onCopyLink = {
-                scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(title, link))) }
-                // Android 13 shows its own message.
-                if (android.os.Build.VERSION.SDK_INT < 33) actions.onNotice(Notice(R.string.notice_link_copied))
-            },
-            onOpenInBrowser = {
-                if (!ExternalLinks.open(context, link)) actions.onNotice(Notice(R.string.notice_no_app))
-            },
+            onShare = { links.share(title, link) },
+            onCopyLink = { links.copy(title, link) },
+            onOpenInBrowser = { links.open(link) },
             // The home screen keeps the name, so it has to be the right one.
             onPin = dashboard?.let { { actions.onPin(it.uid, it.title) } },
             onToggleMenu = { pane?.showMenu(pane.isKiosk) },
@@ -175,7 +163,7 @@ fun PageScreen(
         if (pane != null) {
             WebContent(
                 pane, Modifier.fillMaxSize(),
-                StateAction(stringResource(R.string.action_open_in_browser)) { ExternalLinks.open(context, link) },
+                StateAction(stringResource(R.string.action_open_in_browser)) { links.open(link) },
             )
         }
     }
@@ -345,16 +333,5 @@ private fun MoreMenu(menu: PageMenu, isMenuHidden: Boolean, onFullScreen: () -> 
             Item(Icons.Rounded.Refresh, R.string.action_reload, menu.onReload)
             menu.onPin?.let { Item(Icons.AutoMirrored.Rounded.AddToHomeScreen, R.string.page_pin, it) }
         }
-    }
-}
-
-@Composable
-private fun HideSystemBars() {
-    val window = LocalActivity.current?.window ?: return
-    DisposableEffect(window) {
-        val controller = WindowCompat.getInsetsController(window, window.decorView)
-        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        controller.hide(WindowInsetsCompat.Type.systemBars())
-        onDispose { controller.show(WindowInsetsCompat.Type.systemBars()) }
     }
 }

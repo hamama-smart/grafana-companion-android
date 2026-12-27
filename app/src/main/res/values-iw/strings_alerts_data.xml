@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- How an alert rule works. The first value is the letter of a query, such as "A", or one of these texts. -->
+    <string name="alerts_data_last">הערך האחרון של %1$s</string>
+    <string name="alerts_data_mean">הממוצע של %1$s</string>
+    <string name="alerts_data_min">הערך הנמוך ביותר של %1$s</string>
+    <string name="alerts_data_max">הערך הגבוה ביותר של %1$s</string>
+    <string name="alerts_data_sum">הסכום של %1$s</string>
+    <string name="alerts_data_count">מספר הערכים של %1$s</string>
+    <string name="alerts_data_median">החציון של %1$s</string>
+    <string name="alerts_data_diff">השינוי של %1$s</string>
+    <string name="alerts_data_resampled">%1$s, ערך אחד בכל %2$s</string>
+    <string name="alerts_data_above">%1$s מעל %2$s</string>
+    <string name="alerts_data_at_least">%1$s לפחות %2$s</string>
+    <string name="alerts_data_below">%1$s מתחת ל-%2$s</string>
+    <string name="alerts_data_at_most">%1$s לכל היותר %2$s</string>
+    <string name="alerts_data_equal">%1$s שווה ל-%2$s</string>
+    <string name="alerts_data_not_equal">%1$s שונה מ-%2$s</string>
+    <string name="alerts_data_within">%1$s בין %2$s ל-%3$s</string>
+    <string name="alerts_data_outside">%1$s לא בין %2$s ל-%3$s</string>
+    <string name="alerts_data_no_value">אין ערך: %1$s</string>
+    <!-- Between two conditions. -->
+    <string name="alerts_data_and">וגם</string>
+    <string name="alerts_data_or">או</string>
+</resources>

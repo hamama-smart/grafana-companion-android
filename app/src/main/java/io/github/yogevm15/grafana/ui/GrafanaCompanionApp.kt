@@ -81,12 +81,16 @@ import io.github.yogevm15.grafana.ui.components.problemText
 import io.github.yogevm15.grafana.ui.nav.Destination
 import io.github.yogevm15.grafana.ui.nav.Motion
 import io.github.yogevm15.grafana.ui.nav.Tab
+import io.github.yogevm15.grafana.ui.screens.AlertPanes
+import io.github.yogevm15.grafana.ui.screens.AlertRulePage
+import io.github.yogevm15.grafana.ui.screens.AlertRulesPage
 import io.github.yogevm15.grafana.ui.screens.BrowseActions
 import io.github.yogevm15.grafana.ui.screens.BrowseScreen
 import io.github.yogevm15.grafana.ui.screens.ConnectScreen
+import io.github.yogevm15.grafana.ui.screens.DashboardPage
 import io.github.yogevm15.grafana.ui.screens.HomeActions
 import io.github.yogevm15.grafana.ui.screens.HomeScreen
-import io.github.yogevm15.grafana.ui.screens.LOGIN_PANE
+import io.github.yogevm15.grafana.ui.screens.LoginActions
 import io.github.yogevm15.grafana.ui.screens.LoginScreen
 import io.github.yogevm15.grafana.ui.screens.PageActions
 import io.github.yogevm15.grafana.ui.screens.PageScreen
@@ -100,6 +104,7 @@ import io.github.yogevm15.grafana.util.GrafanaUrls
 import io.github.yogevm15.grafana.web.LocalWebPanes
 import io.github.yogevm15.grafana.web.ProvideWebPanes
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -113,15 +118,19 @@ fun GrafanaCompanionApp(vm: AppViewModel, state: AppState, dark: Boolean) {
     val snackbars = remember { SnackbarHostState() }
     GrafanaCompanionTheme(dark, state.wallpaperColors) {
         KeepFresh(vm)
+        // Dashboards are drawn by the app, so they need no web page.
+        val webPages = stack.entries.filterIsInstance<Destination.Page>().filter(stack::isWeb).map { it.key }.toSet()
         ShowNotices(vm, snackbars)
         UpdateShortcuts(vm)
+        val signIn by vm.signIn.state.collectAsStateWithLifecycle()
+        val loginPages = setOfNotNull(signIn.web?.key)
         val livePanes = when (state.phase) {
-            Phase.READY -> stack.entries.filterIsInstance<Destination.Page>().map { it.key }.toSet() + WEB_ASSISTANT_PANE
-            Phase.LOGIN -> setOf(LOGIN_PANE)
+            Phase.READY -> webPages + WEB_ASSISTANT_PANE
+            Phase.LOGIN -> loginPages
             // Changing the server may still be cancelled.
             Phase.CONNECT -> when (state.connect.returnTo) {
-                Phase.READY -> stack.entries.filterIsInstance<Destination.Page>().map { it.key }.toSet() + WEB_ASSISTANT_PANE
-                Phase.LOGIN -> setOf(LOGIN_PANE)
+                Phase.READY -> webPages + WEB_ASSISTANT_PANE
+                Phase.LOGIN -> loginPages
                 else -> emptySet()
             }
             else -> emptySet()
@@ -141,7 +150,8 @@ fun GrafanaCompanionApp(vm: AppViewModel, state: AppState, dark: Boolean) {
                             )
                         }
                         Phase.LOGIN -> state.urls?.let { urls ->
-                            WithSnackbars(snackbars) { LoginScreen(urls, state.login, dark, vm::openConnect, vm::checkLogin) }
+                            val actions = remember(vm) { LoginActions(vm.signIn, vm::openConnect, vm::checkLogin, vm::cancelSignIn) }
+                            WithSnackbars(snackbars) { LoginScreen(urls, state.login, signIn, state.user?.login, dark, actions) }
                         }
                         Phase.UNREACHABLE -> UnreachableScreen(
                             message = state.refreshProblem?.let { problemText(it) }.orEmpty(),
@@ -251,12 +261,17 @@ private fun Screens(
     // A tab keeps its place in the list and its half-typed text while other tabs are open.
     val tabStates = rememberSaveableStateHolder()
     val context = LocalContext.current
+    // Side by side, unless a phone held sideways leaves little height for it.
+    val window = LocalWindowInfo.current.containerDpSize
+    val hasPanes = window.width >= 840.dp && window.height >= 480.dp
+    val panes = remember(hasPanes) { if (hasPanes) listOf(AlertPanes()) else emptyList() }
     fun Scene<Destination>.isTab() = entries.lastOrNull()?.contentKey.toString().startsWith("tab-")
 
     NavDisplay(
         backStack = stack.entries,
         onBack = vm::back,
         entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator()),
+        sceneStrategies = panes,
         transitionSpec = { if (targetState.isTab() && initialState.isTab()) Motion.fadeThrough() else Motion.forward(direction) },
         popTransitionSpec = { if (targetState.isTab() && initialState.isTab()) Motion.fadeThrough() else Motion.backward(direction) },
         predictivePopTransitionSpec = { Motion.predictiveBack() },
@@ -272,9 +287,23 @@ private fun Screens(
                         val path = page?.path ?: destination.path
                         val uid = GrafanaUrls.dashboardUidOfPath(path)
                         val dashboard = uid?.let { id -> state.library?.dashboards?.firstOrNull { it.uid == id } }
+                        // Kept for the way out, when the page is already gone.
+                        val live = remember(vm, destination.id) { vm.dashboard(destination.id) }
+                        val session = state.session
+                        if (live != null) {
+                            if (session != null) {
+                                DashboardPage(
+                                    vm, destination.id, live, urls, session, dashboard?.title ?: page?.title, dashboard, dark, state.offersAssistant,
+                                )
+                            }
+                            return@NavEntry
+                        }
+                        // On its way out after signing out.
+                        if (page?.isWeb == false) return@NavEntry
                         val actions = remember(vm, destination.id) {
                             PageActions(
                                 onMoved = { url, title -> vm.onPageMoved(destination.id, url, title) },
+                                takesOver = { vm.takesOver(destination.id, it) },
                                 onSessionExpired = vm::onSessionExpired,
                                 onClose = vm::back,
                                 onToggleStar = vm::toggleStar,
@@ -290,6 +319,12 @@ private fun Screens(
                             dashboard = dashboard,
                             orgId = state.user?.orgId, dark = dark, offersAssistant = state.offersAssistant, actions = actions,
                         )
+                    }
+                    is Destination.AlertRules -> state.session?.let { session ->
+                        AlertRulesPage(vm, destination.search, urls, session, state.offersAssistant, hasPanes, (stack.current as? Destination.AlertRule)?.id)
+                    }
+                    is Destination.AlertRule -> state.session?.let { session ->
+                        AlertRulePage(vm, destination.id, urls, session, dark, state.offersAssistant)
                     }
                     Destination.WebAssistant -> WebAssistantScreen(
                         urls = urls, orgId = state.user?.orgId, dark = dark, title = stringResource(R.string.web_assistant_title),
@@ -318,6 +353,7 @@ private fun TabContent(
                     onRefresh = { vm.refresh() },
                     onOpenDashboard = vm::openDashboard,
                     onOpenPage = { vm.openPage(it) },
+                    onOpenAlerts = vm::openAlertRules,
                     onToggleStar = vm::toggleStar,
                     onAsk = { vm.askAssistant(prompt = it, autoSend = true, newConversation = true) },
                     onBrowse = { vm.selectTab(Tab.BROWSE) },
@@ -471,6 +507,17 @@ private fun KeepFresh(vm: AppViewModel) {
                 }.collect { vm.onNetworkAvailable() }
             }
             vm.keepFresh()
+        }
+    }
+    LaunchedEffect(vm, lifecycle) {
+        // Also while another app shows next to this one.
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            vm.isInFront.value = true
+            try {
+                awaitCancellation()
+            } finally {
+                vm.isInFront.value = false
+            }
         }
     }
 }

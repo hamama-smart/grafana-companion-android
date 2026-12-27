@@ -1,5 +1,6 @@
 package io.github.yogevm15.grafana.data
 
+import io.github.yogevm15.grafana.BuildConfig
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.EmptyCoroutineContext
@@ -28,6 +29,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.asResponseBody
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import okio.Buffer
 import okio.ForwardingSource
 import okio.buffer
@@ -42,9 +45,11 @@ class SessionHttp(
         .cookieJar(CookieJar.NO_COOKIES)
         .followRedirects(false)
         .followSslRedirects(false)
-        .addInterceptor(CookieInterceptor(cookies))
+        .addInterceptor(CookieInterceptor(cookies) { clearings })
         .addInterceptor(StreamTimeoutInterceptor)
         .build()
+
+    @Volatile private var clearings = 0
 
     private val rotation = Mutex()
 
@@ -59,6 +64,12 @@ class SessionHttp(
         }.build(),
     )
 
+    /** Forgets every cookie, also those that answers still on their way bring: they belong to whoever was signed in. */
+    suspend fun clearCookies() {
+        clearings++
+        cookies.clearAll()
+    }
+
     /** Sends [request] without touching the session token. */
     suspend fun send(request: Request, connectTimeoutMs: Int? = null): Response {
         val sender = connectTimeoutMs
@@ -66,6 +77,9 @@ class SessionHttp(
             ?: client
         return sender.newCall(request).await()
     }
+
+    /** See [GrafanaSession.openSocket]. */
+    fun openSocket(request: Request, listener: WebSocketListener): WebSocket = client.newWebSocket(request, listener)
 
     /** See [GrafanaSession.open]. */
     suspend fun open(baseUrl: HttpUrl, request: Request): Response {
@@ -151,10 +165,14 @@ class SessionHttp(
     }
 }
 
+/** How the app introduces itself to servers other than Grafana. */
+const val APP_USER_AGENT = "GrafanaCompanion/${BuildConfig.VERSION_NAME}"
+
 /** Passes cookies between OkHttp and the shared store as they are. */
-private class CookieInterceptor(private val store: SessionCookieStore) : Interceptor {
+private class CookieInterceptor(private val store: SessionCookieStore, private val clearings: () -> Int) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val url = chain.request().url.toString()
+        val clearingsBefore = clearings()
         val sent = store.getCookieHeader(url)
         val request = if (sent.isNullOrEmpty()) {
             chain.request()
@@ -166,7 +184,7 @@ private class CookieInterceptor(private val store: SessionCookieStore) : Interce
         // Grafana clears the session cookie on a 401. If a newer cookie arrived
         // in the meantime, that answer is about the old one and must not erase it.
         val outdated = response.code == 401 && store.getCookieHeader(url) != sent
-        if (received.isNotEmpty() && !outdated) {
+        if (received.isNotEmpty() && !outdated && clearings() == clearingsBefore) {
             received.forEach { store.setCookie(url, it) }
             store.flush()
         }
@@ -249,6 +267,8 @@ class CookieGrafanaSession(
     override val user: GrafanaUser,
     private val http: SessionHttp,
 ) : GrafanaSession {
+    override fun openSocket(request: Request, listener: WebSocketListener): WebSocket = http.openSocket(request, listener)
+
     override suspend fun open(request: Request): Response {
         val response = http.open(baseUrl, request)
         if (response.code !in 300..399) return response

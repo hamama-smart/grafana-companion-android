@@ -1,11 +1,14 @@
 package io.github.yogevm15.grafana.ui
 
+import io.github.yogevm15.grafana.alerts.RuleId
 import io.github.yogevm15.grafana.ui.nav.BackStack
 import io.github.yogevm15.grafana.ui.nav.Destination
 import io.github.yogevm15.grafana.ui.nav.PageState
 import io.github.yogevm15.grafana.ui.nav.Tab
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BackStackTest {
@@ -38,10 +41,30 @@ class BackStackTest {
 
     @Test
     fun `keeps a limited number of pages`() {
-        val stack = (1..6).fold(BackStack()) { stack, n -> stack.openPage("d/$n") }
-        assertEquals(listOf("d/3", "d/4", "d/5", "d/6"), stack.entries.filterIsInstance<Destination.Page>().map { it.path })
-        assertEquals(4, stack.pages.size)
+        val stack = (1..6).fold(BackStack()) { stack, n -> stack.openPage("explore?n=$n").openPage("d/$n") }
+        val paths = stack.entries.filterIsInstance<Destination.Page>().map { it.path }
+        assertEquals("web pages take a lot of memory", listOf("explore?n=3", "explore?n=4", "explore?n=5", "explore?n=6"), paths.filter { "explore" in it })
+        assertEquals(6, paths.count { it.startsWith("d/") })
+        assertEquals(10, stack.pages.size)
         assertEquals(home, stack.entries.first())
+        assertEquals(10, (1..20).fold(BackStack()) { all, n -> all.openPage("d/$n") }.pages.size)
+    }
+
+    @Test
+    fun `a dashboard and Grafana's own page of it are two pages`() {
+        val stack = BackStack().openPage("d/a").openPage("d/a", "A", isWeb = true)
+        val (native, web) = stack.entries.filterIsInstance<Destination.Page>()
+        assertFalse(stack.isWeb(native))
+        assertTrue(stack.isWeb(web))
+        assertEquals("page-1", stack.openPage("d/a").current.key)
+        assertEquals("page-2", stack.openPage("d/a", isWeb = true).current.key)
+        val restored = BackStack.fromJson(stack.toJson())
+        assertEquals(listOf(false, true), restored.entries.filterIsInstance<Destination.Page>().map(restored::isWeb))
+        listOf("explore", "d/a?editPanel=3", "dashboard/new").forEach { assertTrue(it, BackStack().openPage(it).pages.getValue(1).isWeb) }
+        // Saved before the app drew dashboards itself.
+        val old = BackStack.fromJson("""{"next":3,"entries":[{"tab":"HOME"},{"page":1,"path":"d/a"},{"page":2,"path":"alerting/list"}]}""")
+        assertEquals(listOf(false, true), old.entries.filterIsInstance<Destination.Page>().map(old::isWeb))
+        assertEquals("page-1", stack.removePage(2).current.key)
     }
 
     @Test
@@ -53,6 +76,27 @@ class BackStackTest {
         assertEquals("page-2", restored.openPage("d/b").current.key)
         assertEquals(BackStack(), BackStack.fromJson("broken"))
         assertEquals(BackStack(), BackStack.fromJson(null))
+    }
+
+    @Test
+    fun `alert rules are restored too`() {
+        val grafana = RuleId("grafana", "disk")
+        val mimir = RuleId("mimir", null, "kube/apps", "group \"a\"", "Pod is down", "2")
+        val stack = BackStack().openAlertRules("state:firing").openAlertRule(grafana).openAlertRule(mimir).openPage("d/a")
+        val restored = BackStack.fromJson(stack.toJson())
+        assertEquals(stack.entries, restored.entries)
+        assertEquals(listOf(Destination.AlertRules("state:firing"), Destination.AlertRule(grafana), Destination.AlertRule(mimir)), restored.entries.subList(1, 4))
+        assertEquals(4, stack.entries.map { it.key }.distinct().size - 1)
+    }
+
+    @Test
+    fun `next to the list one rule replaces another`() {
+        val (a, b) = listOf(RuleId("grafana", "a"), RuleId("grafana", "b"))
+        val list = BackStack().openAlertRules()
+        assertEquals(list.openAlertRule(b), list.openAlertRule(a, replacesOpenRule = true).openAlertRule(b, replacesOpenRule = true))
+        assertEquals(list, list.openAlertRule(a).openAlertRule(a, replacesOpenRule = true).back())
+        assertEquals("on a phone they pile up", Destination.AlertRule(a), list.openAlertRule(a).openAlertRule(b).back().current)
+        assertEquals("the same place isn't there twice", 3, list.openAlertRule(a).openAlertRules().entries.size)
     }
 
     @Test

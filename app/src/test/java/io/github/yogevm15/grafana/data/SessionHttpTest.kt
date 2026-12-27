@@ -1,5 +1,8 @@
 package io.github.yogevm15.grafana.data
 
+import io.github.yogevm15.grafana.dashboard.net.GrafanaRest
+import io.github.yogevm15.grafana.dashboard.query.LiveClient
+import io.github.yogevm15.grafana.dashboard.query.LiveEvent
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -10,6 +13,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -17,11 +22,14 @@ import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -261,6 +269,37 @@ class SessionHttpTest {
     }
 
     @Test
+    fun `live messages come over a socket of the session, which is renewed when it has to be`() = runBlocking {
+        var isRenewed = false
+        answer { request ->
+            when {
+                request.path == ROTATE -> MockResponse().setBody("{}").also { isRenewed = true }
+                !isRenewed -> MockResponse().setResponseCode(401).setBody(NEEDS_ROTATION)
+                request.path != "/grafana/api/live/ws" -> MockResponse().setBody("{}")
+                else -> MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                    override fun onMessage(webSocket: WebSocket, text: String) {
+                        val id = JSONObject(text).optInt("id")
+                        if ("connect" in text) webSocket.send("""{"id":$id,"connect":{"ping":25,"pong":true}}""")
+                        else webSocket.send("""{"id":$id,"subscribe":{}}""" + "\n" + """{"push":{"channel":"1/a/b/c","pub":{"data":{"x":1}}}}""")
+                    }
+
+                    // As servers do. Without an answer, the connection would stay for a while.
+                    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                        webSocket.close(code, null)
+                    }
+                })
+            }
+        }
+        val client = LiveClient.of(GrafanaRest(session)) { "1" }
+        val message = withTimeout(10.seconds) { client.listen("a/b/c").filterIsInstance<LiveEvent.Message>().first() }
+        client.close()
+        assertEquals("""{"x":1}""", message.message.value.toString())
+        val asked = server.takeRequest()
+        assertEquals(base.toString().removeSuffix("/grafana/"), asked.getHeader("Origin"))
+        assertTrue("grafana_session" in asked.getHeader("Cookie").orEmpty())
+    }
+
+    @Test
     fun `never reads the network on the calling thread`() = runBlocking {
         val client = OkHttpClient.Builder().socketFactory(ForbiddenThreadSockets(Thread.currentThread())).build()
         session = CookieGrafanaSession(base, session.user, SessionHttp(cookies, client))
@@ -270,5 +309,19 @@ class SessionHttpTest {
         assertThrows<UnauthorizedException> { session.open(session.request("api/user").build()) }
         answer { MockResponse().setResponseCode(if (it.path == ROTATE) 200 else 401).setBody(NEEDS_ROTATION + rest) }
         assertThrows<UnauthorizedException> { session.open(session.request("api/user").build()) }
+    }
+
+    @Test
+    fun `an answer to the former user leaves no cookies behind`() = runBlocking {
+        val http = SessionHttp(cookies, OkHttpClient())
+        server.enqueue(MockResponse().addHeader("Set-Cookie", "grafana_session=renewed; Path=/").setHeadersDelay(500, TimeUnit.MILLISECONDS))
+        val late = async(Dispatchers.IO) { http.send(Request.Builder().url(base).build()).close() }
+        server.takeRequest()
+        http.clearCookies()
+        late.await()
+        assertEquals(null, cookies.getCookieHeader(""))
+        server.enqueue(MockResponse().addHeader("Set-Cookie", "grafana_session=next; Path=/"))
+        http.send(Request.Builder().url(base).build()).close()
+        assertEquals("grafana_session=next", cookies.getCookieHeader(""))
     }
 }

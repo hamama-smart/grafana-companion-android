@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dash_matrix_duration">משך</string>
+    <plurals name="dash_matrix_links">
+        <item quantity="one">פתיחת הקישור</item>
+        <item quantity="two">שני קישורים</item>
+        <item quantity="other">%1$d קישורים</item>
+    </plurals>
+    <string name="dash_matrix_timeline_description">ציר מצבים, %1$s. %2$s</string>
+    <string name="dash_matrix_history_description">היסטוריית מצבים, %1$s. %2$s</string>
+    <string name="dash_matrix_row_description">%1$s, לאחרונה %2$s</string>
+    <string name="dash_matrix_heatmap_description">מפת חום, מ-%1$s עד %2$s</string>
+    <string name="dash_matrix_xy_description">תרשים פיזור, %1$s מול %2$s</string>
+</resources>

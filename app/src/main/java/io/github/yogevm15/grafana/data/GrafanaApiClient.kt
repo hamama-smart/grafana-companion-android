@@ -105,6 +105,9 @@ class GrafanaApiClient(val http: SessionHttp) {
             block()
         } catch (_: JSONException) {
             throw GrafanaApiException("Unexpected answer from Grafana")
+        } catch (_: StackOverflowError) {
+            // Android's parser goes as deep as the text does.
+            throw GrafanaApiException("Unexpected answer from Grafana")
         }
     }
 
@@ -139,6 +142,8 @@ class GrafanaApiClient(val http: SessionHttp) {
             val json = try {
                 JSONObject(body)
             } catch (_: JSONException) {
+                return null
+            } catch (_: StackOverflowError) {
                 return null
             }
             if (!json.has("database")) return null
@@ -187,7 +192,7 @@ class GrafanaApiClient(val http: SessionHttp) {
                 }
                 .values
                 .map { group -> parseAlertGroup(group, urls) }
-                .sortedWith(compareBy<FiringAlert> { severityRank(it.severity) }.thenByDescending { it.since ?: 0 })
+                .sortedWith(compareBy<FiringAlert> { severityRank(it.severity) }.thenByDescending { it.since ?: 0L })
 
         private fun parseAlertGroup(group: List<JSONObject>, urls: GrafanaUrls): FiringAlert {
             val first = group.first()
@@ -197,8 +202,8 @@ class GrafanaApiClient(val http: SessionHttp) {
             val panel = annotations.optString("__panelId__").ifBlank { null }
             val rule = labels.optString("__alert_rule_uid__").ifBlank { null }
             val path = when {
-                dashboard != null -> GrafanaUrls.dashboardPath(dashboard) + (panel?.let { "?viewPanel=$it" }.orEmpty())
                 rule != null -> "alerting/grafana/$rule/view"
+                dashboard != null -> GrafanaUrls.dashboardPath(dashboard) + (panel?.let { "?viewPanel=$it" }.orEmpty())
                 else -> first.optString("generatorURL").toHttpUrlOrNull()?.let { urls.pathOf(it.toString()) }
             }
             return FiringAlert(
@@ -212,7 +217,8 @@ class GrafanaApiClient(val http: SessionHttp) {
             )
         }
 
-        private fun severityRank(severity: String?) = when (severity?.lowercase()) {
+        /** Worst first. */
+        internal fun severityRank(severity: String?) = when (severity?.lowercase()) {
             "critical", "page", "emergency", "p1" -> 0
             "error", "high", "major", "p2" -> 1
             "warning", "medium", "p3" -> 2

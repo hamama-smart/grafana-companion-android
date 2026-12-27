@@ -107,7 +107,11 @@ class ServerProbe(private val http: SessionHttp) {
             val isHealth = target.encodedPath.endsWith("/$HEALTH")
             return when {
                 isHealth && (target.isHttps || ServerAddress.isLocalHost(target.host)) ->
-                    Answer.MovedTo(target.newBuilder().query(null).encodedPath(target.encodedPath.removeSuffix(HEALTH)).build())
+                    // Without a name before an @, which would show as if it were the server's.
+                    Answer.MovedTo(
+                        target.newBuilder().username("").password("").query(null).fragment(null)
+                            .encodedPath(target.encodedPath.removeSuffix(HEALTH)).build(),
+                    )
                 isHealth && target.host == host -> Answer.Bad(ConnectProblem.NotGrafana(host))
                 else -> Answer.Bad(ConnectProblem.GuardedBy(target.host, base))
             }

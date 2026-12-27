@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Panels of plugins that others wrote for Grafana. Read aloud by screen readers; the names and values follow. -->
+    <string name="dash_community_polystat_description">Status grid: %1$s</string>
+    <string name="dash_community_treemap_description">Treemap: %1$s</string>
+    <string name="dash_community_bubbles_description">Bubble chart: %1$s</string>
+    <string name="dash_community_words_description">Word cloud: %1$s</string>
+    <string name="dash_community_gantt_description">Timeline of tasks: %1$s</string>
+    <string name="dash_community_hourly_description">Hours of each day, from %1$s to %2$s</string>
+    <string name="dash_community_pareto_description">Pareto chart: %1$s</string>
+    <string name="dash_community_diagram_description">Diagram: %1$s</string>
+    <string name="dash_community_diagram_unknown">The app can\'t read this diagram. Grafana\'s page shows it.</string>
+
+    <!-- Timeline of tasks -->
+    <string name="dash_community_gantt_missing">This panel needs names with a start and an end time</string>
+    <string name="dash_community_gantt_none">No tasks in this time range</string>
+    <string name="dash_community_gantt_start">Start</string>
+    <string name="dash_community_gantt_end">End</string>
+
+    <!-- What a status panel says about everything in it -->
+    <string name="dash_community_status_ok">OK</string>
+    <string name="dash_community_status_warning">Warning</string>
+    <string name="dash_community_status_critical">Critical</string>
+    <string name="dash_community_status_disabled">Disabled</string>
+    <string name="dash_community_status_no_data">No data</string>
+    <plurals name="dash_community_more">
+        <item quantity="one">+%1$d more</item>
+        <item quantity="other">+%1$d more</item>
+    </plurals>
+
+    <!-- A map of where something went -->
+    <string name="dash_community_track_missing">This panel needs latitudes and longitudes over time</string>
+
+    <!-- Pictures from the data -->
+    <string name="dash_community_picture_missing">Can\'t show this picture</string>
+    <string name="dash_community_picture_position">%1$d of %2$d</string>
+
+    <!-- Clock: what a countdown says when the data has no time -->
+    <string name="dash_community_clock_missing">No time found</string>
+    <!-- Clock: the unit below a number that counts down, so without the number itself -->
+    <plurals name="dash_community_years">
+        <item quantity="one">year</item>
+        <item quantity="other">years</item>
+    </plurals>
+    <plurals name="dash_community_months">
+        <item quantity="one">month</item>
+        <item quantity="other">months</item>
+    </plurals>
+    <plurals name="dash_community_days">
+        <item quantity="one">day</item>
+        <item quantity="other">days</item>
+    </plurals>
+    <plurals name="dash_community_hours">
+        <item quantity="one">hour</item>
+        <item quantity="other">hours</item>
+    </plurals>
+    <plurals name="dash_community_minutes">
+        <item quantity="one">minute</item>
+        <item quantity="other">minutes</item>
+    </plurals>
+    <plurals name="dash_community_seconds">
+        <item quantity="one">second</item>
+        <item quantity="other">seconds</item>
+    </plurals>
+</resources>

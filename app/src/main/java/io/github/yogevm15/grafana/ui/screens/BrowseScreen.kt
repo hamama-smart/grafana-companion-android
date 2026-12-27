@@ -30,10 +30,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -44,10 +41,8 @@ import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SpaceDashboard
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -65,8 +60,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -77,7 +70,6 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -85,7 +77,6 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.R
@@ -96,6 +87,7 @@ import io.github.yogevm15.grafana.ui.BrowseState
 import io.github.yogevm15.grafana.ui.components.DashboardRow
 import io.github.yogevm15.grafana.ui.components.RowIcon
 import io.github.yogevm15.grafana.ui.components.ScreenBar
+import io.github.yogevm15.grafana.ui.components.SearchField
 import io.github.yogevm15.grafana.ui.components.SectionHeader
 import io.github.yogevm15.grafana.ui.components.SkeletonRows
 import io.github.yogevm15.grafana.ui.components.StaleBanner
@@ -163,7 +155,10 @@ fun BrowseScreen(
             end = 16.dp + inner.calculateEndPadding(direction),
         )
         Column(Modifier.fillMaxSize().padding(top = inner.calculateTopPadding()).consumeWindowInsets(sides)) {
-            SearchField(searchText, folder?.title, Modifier.padding(sidePadding).padding(bottom = 4.dp))
+            SearchField(
+                searchText, if (folder == null) stringResource(R.string.browse_search) else stringResource(R.string.browse_search_folder, folder.title),
+                Modifier.padding(sidePadding).padding(bottom = 4.dp),
+            )
             RefreshBox(state.isRefreshing, actions.onRefresh, Modifier.fillMaxSize()) {
                 val folderStates = rememberSaveableStateHolder()
                 AnimatedContent(
@@ -192,41 +187,6 @@ fun BrowseScreen(
             }
         }
     }
-}
-
-@Composable
-private fun SearchField(text: TextFieldState, folder: String?, modifier: Modifier = Modifier) {
-    val focus = LocalFocusManager.current
-    TextField(
-        state = text,
-        modifier = modifier.fillMaxWidth(),
-        placeholder = {
-            Text(
-                if (folder == null) stringResource(R.string.browse_search) else stringResource(R.string.browse_search_folder, folder),
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-        },
-        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-        trailingIcon = if (text.text.isEmpty()) {
-            null
-        } else {
-            {
-                IconButton(onClick = { text.clearText() }) {
-                    Icon(Icons.Rounded.Clear, contentDescription = stringResource(R.string.browse_clear))
-                }
-            }
-        },
-        lineLimits = TextFieldLineLimits.SingleLine,
-        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
-        onKeyboardAction = { focus.clearFocus() },
-        shape = MaterialTheme.shapes.extraLarge,
-        colors = TextFieldDefaults.colors(
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            focusedIndicatorColor = Color.Transparent,
-            unfocusedIndicatorColor = Color.Transparent,
-        ),
-    )
 }
 
 @Composable

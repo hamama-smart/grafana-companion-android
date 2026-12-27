@@ -9,8 +9,8 @@
 Works on any build, also a minified one: it only sees what is on the screen.
 Every step leaves a screenshot in the given folder. A failed step doesn't stop
 the later ones, except when it leaves no way into the app; the exit code says
-whether everything passed. --start-only is
-for old Android versions, whose WebView can't show Grafana's sign-in page.
+whether everything passed. --start-only needs no server. It is for old Android
+versions, whose WebView can't show Grafana's own pages.
 """
 import pathlib
 import re
@@ -87,15 +87,20 @@ def write(target, text):
     time.sleep(0.5)
 
 
-def web_fields(timeout=90):
-    """The text fields of a web page, which the usual selectors don't always find."""
-    end = time.time() + timeout
-    while time.time() < end:
-        found = d.xpath("//android.widget.EditText").all()
-        if len(found) > 1:
-            return found
-        time.sleep(1)
-    raise AssertionError("no sign-in form")
+def password_field():
+    # Told apart by what it is, not by its label, which moves when there is text.
+    return d.xpath('//android.widget.EditText[@password="true"]')
+
+
+def user_field():
+    return d.xpath('//android.widget.EditText[@password="false"]')
+
+
+def sign_in_form(timeout=60):
+    """The app's own form. It comes once the server has said how one signs in there."""
+    see("Sign in", timeout=timeout)
+    assert password_field().wait(timeout=timeout), "no sign-in form"
+    assert not web_page().exists, "the sign-in is a web page"
 
 
 def keyboard():
@@ -185,13 +190,24 @@ def connect():
     clear(field())
     write(field(), SERVER)
     tap("Connect")
-    # Grafana's own page
-    web_fields()
+    sign_in_form()
+    see("127.0.0.1:3000")
+
+
+def wrong_password():
+    write(user_field(), USER)
+    write(password_field(), "wrong")
+    sh("input", "keyevent", "KEYCODE_ENTER")
+    see("Wrong username or password", contains=True)
+    assert "wrong" not in d.dump_hierarchy().replace("Wrong", ""), "the password can be read on the screen"
 
 
 def sign_in():
-    write(web_fields()[0], USER)
-    write(web_fields()[1], PASSWORD)
+    sign_in_form()
+    if USER not in user_field().get().text:
+        write(user_field(), USER)
+    clear(password_field())
+    write(password_field(), PASSWORD)
     sh("input", "keyevent", "KEYCODE_ENTER")
     see("Hi, admin", timeout=60)
 
@@ -212,8 +228,36 @@ def browse_and_search():
 def open_dashboard():
     see("Server health").click()
     see("Last 15 minutes", timeout=40)
-    see("Goroutines", contains=True, timeout=60)
+    see("Memory", contains=True, timeout=60)
+    see("Goroutines", contains=True)
+    # The legend is there once the data is.
+    see("prometheus", contains=True)
+    assert not web_page().exists, "the dashboard is a web page"
     time.sleep(3)
+
+
+def web_page():
+    return d.xpath("//android.webkit.WebView")
+
+
+def one_panel_in_full_screen():
+    tap("Goroutines")
+    gone("Memory")
+    time.sleep(2)
+    shot("panel")
+    d.press("back")
+    see("Memory")
+
+
+def grafanas_own_page():
+    tap(desc="More options")
+    tap("Open Grafana's page")
+    assert web_page().wait(timeout=60), "no web page"
+    time.sleep(8)
+    shot("web-page")
+    # The page has its own steps back before it closes.
+    wait(lambda: not web_page().exists or d.press("back"), "the web page doesn't close", timeout=30)
+    see("Goroutines", contains=True, timeout=30)
 
 
 def change_the_time_range():
@@ -392,6 +436,27 @@ def ask_about_an_alert():
     see("Hi, admin")
 
 
+def alert_rules():
+    tap("See all rules")
+    see("Needs attention", timeout=30)
+    see("Firing", contains=True)
+    see("Less than 5% left", contains=True)
+    shot("alert-rules")
+    write(field(), "folder:Ops state:normal")
+    gone("Disk almost full")
+    hide_keyboard()
+    tap(desc="Clear search")
+    see("Disk almost full").click()
+    gone("Needs attention")
+    see("Disk almost full", contains=True)
+    see("Firing", contains=True)
+    shot("alert-rule")
+    d.press("back")
+    see("Needs attention")
+    d.press("back")
+    see("Hi, admin")
+
+
 def back_leaves_the_app():
     d.press("back")
     time.sleep(2)
@@ -406,7 +471,7 @@ def sign_out():
     see("Sign out?")
     tap("Also delete", contains=True)
     on_screen("Sign out").all()[-1].click()
-    web_fields(60)
+    sign_in_form()
 
 
 def no_crash():
@@ -423,16 +488,18 @@ def start_again():
 
 sh("logcat", "-c")
 sh("settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
+# Its offer to save the password would cover the app.
+sh("settings", "put", "secure", "autofill_service", "null")
 d.implicitly_wait(3)
 if "--start-only" in sys.argv:
     STEPS = [start, refuse_plain_http_on_the_internet, start_again, no_crash]
 else:
     STEPS = [
-        start, refuse_plain_http_on_the_internet, connect, sign_in, home, browse_and_search, open_dashboard,
-        change_the_time_range, back_from_dashboard, assistant_welcome, keyboard_does_not_cover_the_message_box,
+        start, refuse_plain_http_on_the_internet, connect, wrong_password, sign_in, home, browse_and_search, open_dashboard,
+        one_panel_in_full_screen, change_the_time_range, grafanas_own_page, back_from_dashboard, assistant_welcome, keyboard_does_not_cover_the_message_box,
         ask_for_a_chart, steps_of_the_answer, enlarge_the_chart, ask_with_real_data, turn_the_phone, pick_a_model,
         answer_while_in_the_background, stop_an_answer, error_from_the_provider, chats_after_a_restart, hebrew, dark,
-        ask_about_an_alert, back_leaves_the_app, sign_out, no_crash,
+        ask_about_an_alert, alert_rules, back_leaves_the_app, sign_out, no_crash,
     ]
 for s in STEPS:
     step(s)

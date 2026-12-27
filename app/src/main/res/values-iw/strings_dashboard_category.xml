@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dash_category_needs_names">לתרשים עמודות נדרשת עמודה עם שמות או זמנים</string>
+    <string name="dash_category_needs_numbers">אין מספרים להצגה</string>
+    <string name="dash_category_total">סך הכול</string>
+    <string name="dash_category_count">כמות</string>
+    <plurals name="dash_category_bars">
+        <item quantity="one">תרשים עמודות עם קבוצה אחת. %2$s</item>
+        <item quantity="two">תרשים עמודות עם שתי קבוצות. %2$s</item>
+        <item quantity="other">תרשים עמודות עם %1$d קבוצות. %2$s</item>
+    </plurals>
+    <string name="dash_category_range">%1$s: הגבוה ביותר %2$s (%3$s), הנמוך ביותר %4$s (%5$s)</string>
+    <string name="dash_category_pie">תרשים עוגה. %1$s</string>
+    <string name="dash_category_histogram">היסטוגרמה מ-%1$s עד %2$s, הנפוץ ביותר %3$s</string>
+</resources>

@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Controls -->
+    <string name="dash_shell_earlier">מוקדם יותר</string>
+    <string name="dash_shell_later">מאוחר יותר</string>
+    <string name="dash_shell_zoom_out">התרחקות</string>
+    <string name="dash_shell_zoom_back">חזרה לתצוגה הקודמת</string>
+    <string name="dash_shell_open_rows">פתיחת כל השורות</string>
+    <string name="dash_shell_close_rows">סגירת כל השורות</string>
+    <string name="dash_shell_annotations">הערות</string>
+    <string name="dash_shell_annotations_text">אירועים שמסומנים על הגרפים</string>
+    <string name="dash_shell_about">על הדשבורד</string>
+    <string name="dash_shell_reload">טעינת הדשבורד מחדש</string>
+    <string name="dash_shell_open_web">פתיחת הדף של Grafana</string>
+    <string name="dash_shell_open_in_grafana">פתיחה ב־Grafana</string>
+
+    <!-- Variables -->
+    <string name="dash_shell_all">הכול</string>
+    <string name="dash_shell_none">ללא</string>
+    <string name="dash_shell_value">ערך</string>
+    <string name="dash_shell_options_search">חיפוש או הקלדת ערך</string>
+    <string name="dash_shell_options_failed">לא ניתן לטעון את הערכים</string>
+    <string name="dash_shell_options_empty">אין ערכים</string>
+    <string name="dash_shell_use_custom">שימוש ב־“%1$s”</string>
+    <string name="dash_shell_select_none">ביטול הבחירה</string>
+    <string name="dash_shell_apply_count">החלה (%1$d)</string>
+    <string name="dash_shell_filter_add">הוספת מסנן</string>
+    <string name="dash_shell_filter_edit">עריכת מסנן</string>
+    <string name="dash_shell_filter_delete">הסרה</string>
+    <string name="dash_shell_filter_remove">הסרת המסנן %1$s</string>
+    <string name="dash_shell_filter_key">תווית</string>
+    <string name="dash_shell_filter_key_search">חיפוש או הקלדת תווית</string>
+    <string name="dash_shell_filter_one_of">אחד מ־</string>
+    <string name="dash_shell_filter_none_of">אף אחד מ־</string>
+
+    <!-- Rows and tabs -->
+    <string name="dash_shell_row_untitled">שורה</string>
+    <string name="dash_shell_row_open">פתוחה</string>
+    <string name="dash_shell_row_closed">סגורה</string>
+    <string name="dash_shell_tab_untitled">לשונית</string>
+    <plurals name="dash_shell_panels">
+        <item quantity="one">פאנל אחד</item>
+        <item quantity="two">שני פאנלים</item>
+        <item quantity="other">%1$d פאנלים</item>
+    </plurals>
+
+    <!-- Links -->
+    <string name="dash_shell_link">קישור</string>
+    <string name="dash_shell_links">קישורים</string>
+    <string name="dash_shell_opens_outside">נפתח במקום אחר</string>
+    <string name="dash_shell_dashboards_failed">לא ניתן לטעון את הדשבורדים</string>
+
+    <!-- Panels -->
+    <string name="dash_shell_view">הצגה במסך מלא</string>
+    <string name="dash_shell_panel_menu">אפשרויות עבור %1$s</string>
+    <string name="dash_shell_panel_untitled">פאנל</string>
+    <string name="dash_shell_about_panel">על הפאנל</string>
+    <string name="dash_shell_explore">Explore</string>
+    <string name="dash_shell_inspect">בדיקת הנתונים</string>
+    <string name="dash_shell_details">פרטים</string>
+    <string name="dash_shell_no_data">אין נתונים</string>
+    <string name="dash_shell_time_shift">%1$s מוקדם יותר</string>
+    <string name="dash_shell_alert_firing">ההתראה פעילה</string>
+    <string name="dash_shell_alert_pending">ההתראה ממתינה</string>
+    <string name="dash_shell_alert_ok">ההתראה תקינה</string>
+    <string name="dash_shell_not_updated">לא ניתן לעדכן</string>
+    <string name="dash_shell_notices">יש מה לדעת על הנתונים</string>
+    <string name="dash_shell_failed">לא ניתן לטעון את הנתונים</string>
+    <string name="dash_shell_timed_out">מקור הנתונים לא ענה בזמן</string>
+    <string name="dash_shell_unreachable">לא ניתן להגיע למקור הנתונים</string>
+    <string name="dash_shell_no_data_source">מקור הנתונים %1$s חסר</string>
+    <string name="dash_shell_needs_browser">נתונים מ־%1$s מוצגים רק בדף של Grafana</string>
+    <string name="dash_shell_not_allowed">אין לך גישה לנתונים האלה</string>
+    <string name="dash_shell_type_missing">פאנל “%1$s” מוצג רק בדף של Grafana</string>
+    <string name="dash_shell_library_missing">לא ניתן לטעון את פאנל הספרייה</string>
+    <string name="dash_shell_missing_transformations">מוצג בלי חלק מהטרנספורמציות</string>
+    <string name="dash_shell_missing_transformations_text">לא זמינות באפליקציה: %1$s</string>
+    <string name="dash_shell_previous">הפאנל הקודם</string>
+    <string name="dash_shell_next">הפאנל הבא</string>
+    <string name="dash_shell_position">%1$d / %2$d</string>
+
+    <!-- Inspect -->
+    <string name="dash_shell_data">נתונים</string>
+    <string name="dash_shell_statistics">סטטיסטיקה</string>
+    <string name="dash_shell_query">שאילתה</string>
+    <string name="dash_shell_query_named">שאילתה %1$s</string>
+    <string name="dash_shell_no_queries">לפאנל הזה אין שאילתות</string>
+    <string name="dash_shell_size">טבלאות: %1$d · שורות: %2$d</string>
+    <string name="dash_shell_min">מינימום</string>
+    <string name="dash_shell_mean">ממוצע</string>
+    <string name="dash_shell_max">מקסימום</string>
+    <string name="dash_shell_last">אחרון</string>
+    <string name="dash_shell_share_csv">שיתוף כ־CSV</string>
+    <string name="dash_shell_save_csv">שמירה כ־CSV</string>
+
+    <!-- The whole dashboard -->
+    <string name="dash_shell_empty_title">עדיין אין פאנלים</string>
+    <string name="dash_shell_empty_text">פאנלים שיתווספו לדשבורד ב־Grafana יופיעו כאן.</string>
+    <string name="dash_shell_not_found_title">הדשבורד לא נמצא</string>
+    <string name="dash_shell_not_found_text">ייתכן שהוא הועבר או נמחק.</string>
+    <string name="dash_shell_no_permission_title">אין גישה</string>
+    <string name="dash_shell_no_permission_text">אפשר לבקש ממנהל/ת Grafana הרשאה לראות את הדשבורד.</string>
+    <string name="dash_shell_unreadable_title">האפליקציה לא יכולה להציג את הדשבורד</string>
+</resources>

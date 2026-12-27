@@ -1,0 +1,158 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The page of one alert rule, and silencing it. -->
+    <string name="alert_rule_firing">Firing</string>
+    <string name="alert_rule_error">Error</string>
+    <string name="alert_rule_pending">Pending</string>
+    <string name="alert_rule_no_data">No data</string>
+    <string name="alert_rule_recovering">Recovering</string>
+    <string name="alert_rule_normal">Normal</string>
+    <string name="alert_rule_paused">Paused</string>
+    <string name="alert_rule_state_for">%1$s for %2$s</string>
+    <string name="alert_rule_state_new">%1$s, just now</string>
+    <string name="alert_rule_pending_in">Pending: fires in %1$s</string>
+    <string name="alert_rule_pending_soon">Pending: fires in less than a minute</string>
+    <string name="alert_rule_pending_now">Pending: about to fire</string>
+    <string name="alert_rule_not_allowed">You aren\'t allowed to do this</string>
+    <string name="alert_rule_loaded">Updated %1$s</string>
+    <string name="alert_rule_count_of">%1$d of %2$d instances</string>
+    <string name="alert_rule_recording">Writes a metric</string>
+    <string name="alert_rule_since">Since %1$s</string>
+
+    <string name="alert_rule_silence">Silence</string>
+    <string name="alert_rule_silence_change">Change silence</string>
+    <string name="alert_rule_silence_one">Silence only this one</string>
+    <string name="alert_rule_silenced">Silenced</string>
+    <string name="alert_rule_silenced_until">Silenced until %1$s</string>
+    <string name="alert_rule_silenced_some">%1$d of %2$d firing instances silenced until %3$s</string>
+    <string name="alert_rule_silence_from">Will be silenced from %1$s until %2$s</string>
+    <string name="alert_rule_by">By %1$s</string>
+    <string name="alert_rule_end_now">End now</string>
+    <string name="alert_rule_change">Change</string>
+    <string name="alert_rule_silence_ended">Silence ended</string>
+    <string name="alert_rule_undo">Undo</string>
+    <string name="alert_rule_done">Done</string>
+    <string name="alert_rule_save">Save</string>
+    <string name="alert_rule_next">Next</string>
+    <string name="alert_rule_how_long">For how long</string>
+    <string name="alert_rule_what">What goes quiet</string>
+    <string name="alert_rule_scope_instance">This instance</string>
+    <string name="alert_rule_scope_rule">Whole rule</string>
+    <string name="alert_rule_custom">Other</string>
+    <string name="alert_rule_end_time">End time</string>
+    <string name="alert_rule_until">Until %1$s</string>
+    <string name="alert_rule_today">today</string>
+    <string name="alert_rule_tomorrow">tomorrow</string>
+    <string name="alert_rule_yesterday">yesterday</string>
+    <string name="alert_rule_moment">%1$s, %2$s</string>
+    <string name="alert_rule_past">That time has passed</string>
+    <string name="alert_rule_comment">Why</string>
+    <string name="alert_rule_comment_default">Looking into it</string>
+    <string name="alert_rule_comment_missing">Others need to know why</string>
+    <string name="alert_rule_remove_label">%1$s, remove</string>
+    <string name="alert_rule_quiet_some">%1$d of %2$d firing instances go quiet</string>
+    <string name="alert_rule_quiet_later">Nothing is firing now. It stays quiet if that changes.</string>
+    <string name="alert_rule_quiet_none">None of the firing instances match</string>
+
+    <string name="alert_rule_dashboard">Dashboard</string>
+    <string name="alert_rule_runbook">Runbook</string>
+    <string name="alert_rule_ask">Ask</string>
+    <string name="alert_rule_pause">Pause rule</string>
+    <string name="alert_rule_resume">Resume rule</string>
+    <string name="alert_rule_edit">Edit in Grafana</string>
+    <string name="alert_rule_pause_title">Pause this rule?</string>
+    <string name="alert_rule_pause_text">Grafana stops checking %1$s, for everyone, until someone resumes it. To only quiet it for a while, silence it instead.</string>
+    <string name="alert_rule_pause_yes">Pause</string>
+    <string name="alert_rule_paused_done">Rule paused</string>
+    <string name="alert_rule_resumed">Rule resumed</string>
+
+    <string name="alert_rule_gone_title">This rule is gone</string>
+    <string name="alert_rule_gone_text">It was deleted, moved, or the link is wrong.</string>
+    <string name="alert_rule_no_access_title">You can\'t see this rule</string>
+    <string name="alert_rule_no_access_text">Someone who manages this Grafana can give you access to its folder.</string>
+    <string name="alert_rule_failed_title">Can\'t load this rule</string>
+    <string name="alert_rule_error_title">The last check failed</string>
+    <string name="alert_rule_copy_error">Copy error</string>
+
+    <string name="alert_rule_last">Last %1$s</string>
+    <string name="alert_rule_limit">Limit %1$s</string>
+    <string name="alert_rule_chart_none">What this rule checks can\'t be drawn as a chart</string>
+    <string name="alert_rule_chart_empty">No data in this time</string>
+
+    <string name="alert_rule_instances">Instances</string>
+    <string name="alert_rule_by_labels">By %1$s</string>
+    <string name="alert_rule_search">Search instances</string>
+    <string name="alert_rule_show_all">Show all %1$d</string>
+    <string name="alert_rule_show_fewer">Show fewer</string>
+    <string name="alert_rule_show_more">Show more</string>
+    <string name="alert_rule_instance_number">Instance %1$d</string>
+    <string name="alert_rule_labels">Labels</string>
+    <string name="alert_rule_copy_labels">Copy labels</string>
+    <string name="alert_rule_summary">Summary</string>
+    <string name="alert_rule_description">Description</string>
+
+    <string name="alert_rule_history">History</string>
+    <string name="alert_rule_history_none">No changes are known</string>
+    <string name="alert_rule_changed">From %1$s to %2$s</string>
+    <string name="alert_rule_and_more">%1$s and %2$d more</string>
+    <string name="alert_rule_day_quiet">Didn\'t fire in the last day</string>
+    <string name="alert_rule_day_total">%1$s in the last day, %2$s in all</string>
+    <string name="alert_rule_day_ago">24 h ago</string>
+    <string name="alert_rule_now">Now</string>
+    <string name="alert_rule_reason_missing">No longer reported</string>
+    <string name="alert_rule_reason_updated">Rule was changed</string>
+    <string name="alert_rule_reason_deleted">Rule was deleted</string>
+
+    <string name="alert_rule_details">How it works</string>
+    <string name="alert_rule_provisioned">Comes from a file or an API, so it can\'t be changed here</string>
+    <string name="alert_rule_expression">Expression</string>
+    <string name="alert_rule_condition">Decides</string>
+    <string name="alert_rule_copy_query">Copy query %1$s</string>
+    <string name="alert_rule_every">Checked every</string>
+    <string name="alert_rule_last_check">Last check</string>
+    <string name="alert_rule_pending_period">Fires after</string>
+    <string name="alert_rule_at_once">At once</string>
+    <string name="alert_rule_keep_firing">Keeps firing for</string>
+    <string name="alert_rule_without_data">Without data</string>
+    <string name="alert_rule_on_error">When a check fails</string>
+    <string name="alert_rule_contact">Contact point</string>
+    <string name="alert_rule_updated">Changed</string>
+    <string name="alert_rule_updated_by">Changed by</string>
+    <string name="alert_rule_source">Source</string>
+    <string name="alert_rule_does_alert">Fires</string>
+    <string name="alert_rule_does_normal">Counts as normal</string>
+    <string name="alert_rule_does_keep">Keeps its last state</string>
+    <string name="alert_rule_does_no_data">Alerts that there is no data</string>
+    <string name="alert_rule_does_error">Alerts that it can\'t be checked</string>
+    <string name="alert_rule_when_fires">When it fires: %1$s</string>
+    <string name="alert_rule_resume_yes">Resume</string>
+
+    <plurals name="alert_rule_minutes">
+        <item quantity="one">%1$d minute</item>
+        <item quantity="other">%1$d minutes</item>
+    </plurals>
+    <plurals name="alert_rule_hours">
+        <item quantity="one">%1$d hour</item>
+        <item quantity="other">%1$d hours</item>
+    </plurals>
+    <plurals name="alert_rule_days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
+    <plurals name="alert_rule_weeks">
+        <item quantity="one">%1$d week</item>
+        <item quantity="other">%1$d weeks</item>
+    </plurals>
+    <plurals name="alert_rule_quiet_all">
+        <item quantity="one">The firing instance goes quiet</item>
+        <item quantity="other">All %1$d firing instances go quiet</item>
+    </plurals>
+    <plurals name="alert_rule_quiet_elsewhere">
+        <item quantity="one">Also %1$d firing instance of other rules</item>
+        <item quantity="other">Also %1$d firing instances of other rules</item>
+    </plurals>
+    <plurals name="alert_rule_day_fired">
+        <item quantity="one">Fired once</item>
+        <item quantity="other">Fired %1$d times</item>
+    </plurals>
+</resources>

@@ -99,12 +99,24 @@ class WebPane(
     /** The page's address or title changed. */
     var onMoved: () -> Unit = {}
 
-    /** Grafana, or a sign-in page in front of it, wants the user to sign in again. */
+    /** Whether a dashboard that the page is about to go to is shown by the app instead. The page then stays where it was. */
+    var takesOver: (url: String) -> Boolean = { false }
+
+    /** The last one that was. Grafana may still be adding to its address. */
+    private var takenDashboard: String? = null
+
+    /**
+     * Grafana, or a sign-in page in front of it, wants the user to sign in again. A page that
+     * was opened to sign in somewhere else, as at `login/github`, has come back to Grafana's own form.
+     */
     var onLoginRequired: () -> Unit = {}
 
     /** Whether Grafana's own menu is hidden. Its address doesn't always say so. */
     var isKiosk by mutableStateOf(urls.isKiosk(startUrl))
         private set
+
+    /** Whether Grafana's own form would only repeat what the app shows itself. */
+    private val skipsForm = kind == Kind.LOGIN && startUrl != urls.login
 
     private var requestedUrl = startUrl
 
@@ -218,6 +230,7 @@ class WebPane(
     fun destroy() {
         isDestroyed = true
         onMoved = {}
+        takesOver = { false }
         onLoginRequired = {}
         webView?.let(::dispose)
         webView = null
@@ -291,6 +304,11 @@ class WebPane(
             return true
         }
         val onServer = urls.pathOf(target) != null
+        if (skipsForm && isForm(target)) {
+            // Before the page loads: it would use up what Grafana has to say about the failed sign-in.
+            onLoginRequired()
+            return true
+        }
         if (kind == Kind.LOGIN) {
             // Signing in may lead through other sites, but only encrypted ones.
             val plainHttp = !parsed.isHttps && !ServerAddress.isLocalHost(parsed.host)
@@ -338,9 +356,22 @@ class WebPane(
         }
     }
 
+    private fun isForm(target: String) = urls.pathOf(target)?.substringBefore('?')?.substringBefore('#') == "login"
+
     private fun moved(view: WebView, newUrl: String) {
         if (failed || newUrl == "about:blank") return
+        if (skipsForm && isForm(newUrl)) return onLoginRequired()
         if (kind == Kind.PAGE && urls.isLoginPage(newUrl)) return requireLogin()
+        val dashboard = urls.dashboardUid(newUrl)?.takeIf { kind == Kind.PAGE }
+        if (dashboard != null && newUrl != url) {
+            if (dashboard == takenDashboard) return
+            if (takesOver(newUrl)) {
+                takenDashboard = dashboard
+                if (view.canGoBack()) view.goBack()
+                return
+            }
+        }
+        takenDashboard = null
         url = newUrl
         canGoBack = view.canGoBack()
         onMoved()

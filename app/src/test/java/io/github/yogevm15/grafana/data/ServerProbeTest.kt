@@ -153,4 +153,14 @@ class ServerProbeTest {
         val result = runBlocking { probe.find("http://$address") } as ProbeResult.Failed
         assertEquals(ConnectProblem.GuardedBy("sso.example.com", server.url("/")), result.problem)
     }
+
+    @Test
+    fun `a server that moved can't dress up as another`() {
+        answer {
+            if (it.path == "/api/health") MockResponse().setResponseCode(302).addHeader("Location", "http://grafana.example.com:x@$address/new/api/health?a#grafana.example.com")
+            else MockResponse().setBody(healthy)
+        }
+        val found = find("http://$address") as ProbeResult.Found
+        assertEquals("http://$address/new/", found.baseUrl.toString())
+    }
 }

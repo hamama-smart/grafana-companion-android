@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dash_community_polystat_description">לוח מצבים: %1$s</string>
+    <string name="dash_community_treemap_description">מפת עץ: %1$s</string>
+    <string name="dash_community_bubbles_description">תרשים בועות: %1$s</string>
+    <string name="dash_community_words_description">ענן מילים: %1$s</string>
+    <string name="dash_community_gantt_description">ציר זמן של משימות: %1$s</string>
+    <string name="dash_community_hourly_description">שעות היום בכל יום, מ-%1$s עד %2$s</string>
+    <string name="dash_community_pareto_description">תרשים פארטו: %1$s</string>
+    <string name="dash_community_diagram_description">תרשים זרימה: %1$s</string>
+    <string name="dash_community_diagram_unknown">האפליקציה לא יכולה לקרוא את התרשים הזה. הוא מוצג בדף של Grafana.</string>
+
+    <string name="dash_community_gantt_missing">הפאנל הזה צריך שמות עם זמן התחלה וזמן סיום</string>
+    <string name="dash_community_gantt_none">אין משימות בטווח הזמן הזה</string>
+    <string name="dash_community_gantt_start">התחלה</string>
+    <string name="dash_community_gantt_end">סיום</string>
+
+    <string name="dash_community_status_ok">תקין</string>
+    <string name="dash_community_status_warning">אזהרה</string>
+    <string name="dash_community_status_critical">קריטי</string>
+    <string name="dash_community_status_disabled">מושבת</string>
+    <string name="dash_community_status_no_data">אין נתונים</string>
+    <plurals name="dash_community_more">
+        <item quantity="one">ועוד אחד</item>
+        <item quantity="two">ועוד שניים</item>
+        <item quantity="other">ועוד %1$d</item>
+    </plurals>
+
+    <string name="dash_community_track_missing">הפאנל הזה צריך קווי רוחב ואורך לאורך זמן</string>
+
+    <string name="dash_community_picture_missing">לא ניתן להציג את התמונה</string>
+    <string name="dash_community_picture_position">%1$d מתוך %2$d</string>
+
+    <string name="dash_community_clock_missing">לא נמצא זמן</string>
+    <plurals name="dash_community_years">
+        <item quantity="one">שנה</item>
+        <item quantity="two">שנים</item>
+        <item quantity="other">שנים</item>
+    </plurals>
+    <plurals name="dash_community_months">
+        <item quantity="one">חודש</item>
+        <item quantity="two">חודשים</item>
+        <item quantity="other">חודשים</item>
+    </plurals>
+    <plurals name="dash_community_days">
+        <item quantity="one">יום</item>
+        <item quantity="two">ימים</item>
+        <item quantity="other">ימים</item>
+    </plurals>
+    <plurals name="dash_community_hours">
+        <item quantity="one">שעה</item>
+        <item quantity="two">שעות</item>
+        <item quantity="other">שעות</item>
+    </plurals>
+    <plurals name="dash_community_minutes">
+        <item quantity="one">דקה</item>
+        <item quantity="two">דקות</item>
+        <item quantity="other">דקות</item>
+    </plurals>
+    <plurals name="dash_community_seconds">
+        <item quantity="one">שנייה</item>
+        <item quantity="two">שניות</item>
+        <item quantity="other">שניות</item>
+    </plurals>
+</resources>

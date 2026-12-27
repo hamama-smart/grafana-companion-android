@@ -1,5 +1,7 @@
 package io.github.yogevm15.grafana.ui.nav
 
+import io.github.yogevm15.grafana.alerts.RuleId
+import io.github.yogevm15.grafana.alerts.ui.list.key
 import io.github.yogevm15.grafana.util.GrafanaUrls
 import org.json.JSONArray
 import org.json.JSONObject
@@ -23,10 +25,28 @@ sealed interface Destination {
     data object WebAssistant : Destination {
         override val key get() = "web-assistant"
     }
+
+    /** All alert rules, or those that match [search], in Grafana's words such as `state:firing`. */
+    data class AlertRules(val search: String = "") : Destination {
+        override val key get() = "$KEY$search"
+
+        companion object { const val KEY = "alert-rules-" }
+    }
+
+    data class AlertRule(val id: RuleId) : Destination {
+        override val key get() = "$KEY${id.key()}"
+
+        companion object { const val KEY = "alert-rule-" }
+    }
 }
 
 /** Where a page is now, so that it reopens with the same time range and variables. */
-data class PageState(val path: String, val title: String? = null)
+data class PageState(
+    val path: String,
+    val title: String? = null,
+    /** Shown as Grafana's own page. Dashboards usually aren't, but the user may ask for it, for example to edit one. */
+    val isWeb: Boolean = !GrafanaUrls.isNativeDashboard(path),
+)
 
 /**
  * The screens Back goes through. The first one is always Home. Immutable, so
@@ -50,20 +70,34 @@ data class BackStack(
 
     fun openWebAssistant() = push(Destination.WebAssistant)
 
-    fun openPage(path: String, title: String? = null): BackStack {
+    fun openAlertRules(search: String = "") = push(Destination.AlertRules(search))
+
+    /** [replacesOpenRule] when the list stays next to it: the next rule then takes the place of the one before. */
+    fun openAlertRule(id: RuleId, replacesOpenRule: Boolean = false): BackStack {
+        val rule = Destination.AlertRule(id)
+        return if (replacesOpenRule && current is Destination.AlertRule && current != rule) back().push(rule) else push(rule)
+    }
+
+    fun isWeb(page: Destination.Page): Boolean = (pages[page.id] ?: PageState(page.path)).isWeb
+
+    fun openPage(path: String, title: String? = null, isWeb: Boolean = !GrafanaUrls.isNativeDashboard(path)): BackStack {
         // A dashboard that is open already comes back as it was left, unless the link asks for something else.
         val uid = GrafanaUrls.dashboardUidOfPath(path)?.takeIf { '?' !in path && '#' !in path }
         val open = entries.filterIsInstance<Destination.Page>()
-            .lastOrNull { uid != null && GrafanaUrls.dashboardUidOfPath(pages[it.id]?.path ?: it.path) == uid }
+            .lastOrNull { uid != null && isWeb(it) == isWeb && GrafanaUrls.dashboardUidOfPath(pages[it.id]?.path ?: it.path) == uid }
         if (open != null) return copy(entries = entries - open + open)
         val page = Destination.Page(nextId, path)
-        val stack = copy(pages = pages + (page.id to PageState(path, title)), nextId = nextId + 1).push(page)
-        // Every page holds a web page in memory. Drop the oldest when there are too many.
-        val oldest = stack.entries.filterIsInstance<Destination.Page>().dropLast(MAX_PAGES).toSet()
+        val stack = copy(pages = pages + (page.id to PageState(path, title, isWeb)), nextId = nextId + 1).push(page)
+        // Every page is kept in memory, and a web page takes a lot of it. Drop the oldest when there are too many.
+        val (web, native) = stack.entries.filterIsInstance<Destination.Page>().partition(stack::isWeb)
+        val oldest = (web.dropLast(MAX_WEB_PAGES) + native.dropLast(MAX_DASHBOARDS)).toSet()
         return if (oldest.isEmpty()) stack else stack.of(stack.entries - oldest)
     }
 
     fun back(): BackStack = if (entries.size == 1) this else of(entries.dropLast(1))
+
+    /** Leaves out a page that only led to another one. */
+    fun removePage(id: Long): BackStack = of(entries.filterNot { it is Destination.Page && it.id == id })
 
     fun updatePage(id: Long, state: PageState): BackStack =
         if (id in pages && pages[id] != state) copy(pages = pages + (id to state)) else this
@@ -85,9 +119,13 @@ data class BackStack(
                     is Destination.TopLevel -> JSONObject().put("tab", entry.tab.name)
                     is Destination.Page -> {
                         val state = pages[entry.id] ?: PageState(entry.path)
-                        JSONObject().put("page", entry.id).put("path", state.path).put("title", state.title)
+                        JSONObject().put("page", entry.id).put("path", state.path).put("title", state.title).put("isWeb", state.isWeb)
                     }
                     Destination.WebAssistant -> JSONObject().put("web", true)
+                    is Destination.AlertRules -> JSONObject().put("alerts", entry.search)
+                    is Destination.AlertRule -> entry.id.run {
+                        JSONObject().put("rule", name).put("source", source).put("uid", uid).put("namespace", namespace).put("group", group).put("variant", variant)
+                    }
                 }
             }),
         )
@@ -95,7 +133,8 @@ data class BackStack(
 
     companion object {
         private val HOME = Destination.TopLevel(Tab.HOME)
-        private const val MAX_PAGES = 4
+        private const val MAX_WEB_PAGES = 4
+        private const val MAX_DASHBOARDS = 10
 
         fun fromJson(text: String?): BackStack = try {
             val json = JSONObject(text!!)
@@ -105,8 +144,18 @@ data class BackStack(
                 when {
                     item.has("tab") -> Destination.TopLevel(Tab.valueOf(item.getString("tab")))
                     item.has("page") -> Destination.Page(item.getLong("page"), item.getString("path")).also {
-                        pages[it.id] = PageState(it.path, item.optString("title").ifBlank { null })
+                        val isWeb = item.optBoolean("isWeb", !GrafanaUrls.isNativeDashboard(it.path))
+                        pages[it.id] = PageState(it.path, item.optString("title").ifBlank { null }, isWeb)
                     }
+                    item.has("alerts") -> Destination.AlertRules(item.getString("alerts"))
+                    item.has("rule") -> Destination.AlertRule(
+                        item.run {
+                            RuleId(
+                                getString("source"), optString("uid").ifEmpty { null }, optString("namespace"), optString("group"), getString("rule"),
+                                optString("variant"),
+                            )
+                        },
+                    )
                     else -> Destination.WebAssistant
                 }
             }
