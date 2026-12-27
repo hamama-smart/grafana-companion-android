@@ -100,7 +100,13 @@ fun AssistantHost(
 /** Called on sign-out. Grafana's own assistant page keeps its chats in the WebView's storage. */
 suspend fun endAssistant(context: Context, deleteChats: Boolean) {
     withContext(Dispatchers.Main) { if (deleteChats) AssistantSessions.deleteAll(context) else AssistantSessions.clear(context) }
-    if (deleteChats) withContext(Dispatchers.Main) { WebStorage.getInstance().deleteAllData() }
+    if (deleteChats) withContext(Dispatchers.Main) {
+        try {
+            WebStorage.getInstance().deleteAllData()
+        } catch (_: RuntimeException) {
+            // Without a WebView there is nothing of a page either.
+        }
+    }
 }
 
 @Composable

@@ -78,6 +78,7 @@ fun PageProblem(failure: PageFailure, onRetry: () -> Unit, modifier: Modifier = 
                 is PageFailure.Unreachable -> problemText(failure.problem)
                 is PageFailure.LeadsElsewhere -> stringResource(R.string.problem_leads_elsewhere, failure.host)
                 PageFailure.Crashed -> stringResource(R.string.problem_crashed)
+                PageFailure.NoWebView -> stringResource(R.string.problem_no_webview)
             },
             isError = true,
             action = StateAction(stringResource(R.string.action_retry), onRetry),

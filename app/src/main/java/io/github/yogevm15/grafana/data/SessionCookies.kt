@@ -22,21 +22,34 @@ interface SessionCookieStore {
 
 class WebViewCookieStore : SessionCookieStore {
     // Created lazily: the first use loads the WebView provider.
-    private val cookieManager by lazy { CookieManager.getInstance() }
-
-    override fun getCookieHeader(url: String): String? = cookieManager.getCookie(url)
-
-    override fun setCookie(url: String, setCookieHeader: String) {
-        cookieManager.setCookie(url, setCookieHeader)
+    private val cookieManager by lazy {
+        try {
+            CookieManager.getInstance()
+        } catch (_: RuntimeException) {
+            // Turned off, or being updated right now.
+            null
+        }
     }
 
-    override fun flush() = cookieManager.flush()
+    /** Takes over where there is no WebView. The app draws nearly everything itself, so it still works, but has to sign in again after a restart. */
+    private val memory = MemoryCookieStore()
+
+    override fun getCookieHeader(url: String): String? = cookieManager.let { if (it == null) memory.getCookieHeader(url) else it.getCookie(url) }
+
+    override fun setCookie(url: String, setCookieHeader: String) {
+        cookieManager?.setCookie(url, setCookieHeader) ?: memory.setCookie(url, setCookieHeader)
+    }
+
+    override fun flush() {
+        cookieManager?.flush()
+    }
 
     override suspend fun clearAll() = withContext(Dispatchers.Main) {
+        val manager = cookieManager ?: return@withContext memory.clearAll()
         suspendCancellableCoroutine { cont ->
-            cookieManager.removeAllCookies { if (cont.isActive) cont.resume(Unit) }
+            manager.removeAllCookies { if (cont.isActive) cont.resume(Unit) }
         }
-        cookieManager.flush()
+        manager.flush()
     }
 }
 
