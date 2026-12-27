@@ -98,6 +98,31 @@ class DashboardGesturesTest {
         rule.onAllNodes(isPopup()).assertCountEquals(0)
     }
 
+    @Test fun `going back from the edge of the screen isn't a touch of the chart there`() {
+        show(only(FakeDashboard.requests))
+        rule.runOnUiThread {
+            ViewCompat.dispatchApplyWindowInsets(
+                rule.activity.window.decorView, WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.systemGestures(), Insets.of(60, 0, 60, 0)).build(),
+            )
+        }
+        rule.waitForIdle()
+        /** [from] is counted from the left of the chart. */
+        fun drag(from: Float) = chart().performTouchInput {
+            down(Offset(from, height * 0.5f))
+            repeat(6) { moveBy(Offset(-24f, 0f)) }
+        }
+        val x = chart().fetchSemanticsNode().boundsInRoot
+        drag(822 - 54f - x.left)
+        rule.waitForIdle()
+        rule.onAllNodes(isPopup()).assertCountEquals(0)
+        assertEquals(emptyList<Any>(), ticks)
+        chart().performTouchInput { cancel() }
+        drag(822 - 120f - x.left)
+        rule.waitForIdle()
+        rule.onAllNodes(isPopup()).assertCountEquals(1)
+        chart().performTouchInput { up() }
+    }
+
     /** Every second one starts in the middle of the one beside it, so all of them are one block. */
     @Test @Config(qualifiers = "w1280dp-h800dp-land-mdpi") fun `back in a very tall block, the list is where it was`() {
         val panels = FakeDashboard.charts("Long", 60)

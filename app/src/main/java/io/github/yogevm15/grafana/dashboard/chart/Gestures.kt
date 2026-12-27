@@ -5,8 +5,11 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -15,7 +18,12 @@ import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalLayoutDirection
 import kotlin.math.abs
 
 /** What a chart does when it's touched. Offsets are in pixels from its top left corner. */
@@ -37,11 +45,20 @@ interface ChartTouch {
 @Composable
 fun Modifier.chartTouch(touch: ChartTouch): Modifier {
     val current by rememberUpdatedState(touch)
-    return pointerInput(Unit) {
+    val edges = WindowInsets.systemGestures
+    val direction = LocalLayoutDirection.current
+    val place = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    // Where the system waits for its back gesture, whose start is seen here as well.
+    fun PointerInputScope.isAtEdge(at: Offset): Boolean {
+        val here = place[0]?.takeIf { it.isAttached } ?: return false
+        val x = here.localToRoot(at).x
+        return x < edges.getLeft(this, direction) || x > here.findRootCoordinates().size.width - edges.getRight(this, direction)
+    }
+    return onPlaced { place[0] = it }.pointerInput(edges, direction) {
         awaitEachGesture {
             // One that stops a moving page is already consumed.
             val down = awaitFirstDown()
-            when (val start = awaitStart(down)) {
+            when (val start = awaitStart(down, canMoveSideways = !isAtEdge(down.position))) {
                 Start.Lifted -> {
                     val double = current.onDoubleTap
                     val second = double?.let { withTimeoutOrNull(viewConfiguration.doubleTapTimeoutMillis) { awaitFirstDown() } }
@@ -81,7 +98,7 @@ private sealed interface Start {
 }
 
 /** Waits until it's clear what a gesture is. */
-private suspend fun AwaitPointerEventScope.awaitStart(down: PointerInputChange): Start {
+private suspend fun AwaitPointerEventScope.awaitStart(down: PointerInputChange, canMoveSideways: Boolean): Start {
     var last = down.position
     return try {
         withTimeout(viewConfiguration.longPressTimeoutMillis) {
@@ -99,7 +116,7 @@ private suspend fun AwaitPointerEventScope.awaitStart(down: PointerInputChange):
                         when {
                             moved.getDistance() <= viewConfiguration.touchSlop -> null
                             // Clearly sideways. Anything else is the page's.
-                            abs(moved.x) > abs(moved.y) * 1.5f -> { change.consume(); Start.Scrub(last) }
+                            canMoveSideways && abs(moved.x) > abs(moved.y) * 1.5f -> { change.consume(); Start.Scrub(last) }
                             else -> Start.NotOurs
                         }
                     }
