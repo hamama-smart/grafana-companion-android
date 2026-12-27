@@ -342,6 +342,9 @@ class ChartDataTest {
         assertEquals(setOf("a", "c"), isolate("b", listOf("a", "b", "c"), emptySet()))
         assertEquals(emptySet<String>(), isolate("b", listOf("a", "b", "c"), setOf("a", "c")))
         assertEquals(setOf("a"), toggle("a", emptySet()))
+        // Since then one series has gone, or a new one has come.
+        assertEquals(emptySet<String>(), isolate("b", listOf("a", "b"), setOf("a", "c")))
+        assertEquals(setOf("a", "c"), isolate("b", listOf("a", "b", "c"), setOf("a", "b", "c")))
         val options = LegendOptions.of(JSONObject("""{"legend":{"displayMode":"table","placement":"right","calcs":["max"],"sortBy":"Max","width":300}}"""))
         assertTrue(options.isShown && options.isTable && options.isRight && options.width != null)
         assertFalse(LegendOptions.of(JSONObject("""{"legend":{"showLegend":false}}""")).isShown)

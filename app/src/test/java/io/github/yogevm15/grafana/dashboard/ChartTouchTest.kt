@@ -24,11 +24,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.TouchInjectionScope
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -220,6 +223,17 @@ class ChartTouchTest {
         rule.onNodeWithText("service-1", useUnmergedTree = true).performClick()
         rule.onNodeWithText("more", substring = true).performClick()
         save("touch-legend")
+    }
+
+    @Test fun `all hidden series come back at once`() {
+        show(Look.LIGHT, Triple(panel("timeseries"), lines(*Array(12) { "service-$it" to walk(it) }), 220.dp))
+        for (name in listOf("service-0", "service-1")) rule.onNodeWithText(name).performTouchInput { longClick() }
+        save("touch-hidden-two")
+        rule.onAllNodes(hasStateDescription("Hidden")).assertCountEquals(2)
+        rule.onNodeWithText("+", substring = true).performClick()
+        rule.onNodeWithText("Show all").performClick()
+        rule.waitForIdle()
+        rule.onAllNodes(hasStateDescription("Hidden")).assertCountEquals(0)
     }
 
     @Test @Config(sdk = [35], qualifiers = "iw-rIL-ldrtl-w411dp-h891dp-xhdpi") fun `candles say their prices`() {
