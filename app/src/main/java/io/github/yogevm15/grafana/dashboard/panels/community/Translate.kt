@@ -46,7 +46,6 @@ internal fun translateCommunity(panel: JSONObject) {
         "snuids-trafficlights-panel" -> trafficLights(panel)
         "heywesty-trafficlight-panel" -> trafficLight(panel)
         "orchestracities-iconstat-panel" -> panel.put("type", "stat")
-        "grafana-worldmap-panel" -> worldMap(panel)
         "yesoreyeram-boomtable-panel" ->
             panel.moveIn("patterns", "defaultPattern", "default_title_for_rows", "hide_headers", "hide_first_column")
         "grafana-clock-panel" -> panel.moveIn(
@@ -411,46 +410,5 @@ private fun lights(panel: JSONObject, hasValue: Boolean, hasName: Boolean, calc:
         "options",
         JSONObject().put("reduceOptions", calcs(calc)).put("colorMode", "background").put("graphMode", "none")
             .put("textMode", if (hasValue && hasName) "value_and_name" else if (hasValue) "value" else "name"),
-    )
-}
-
-/** As Grafana does when it opens such a map. */
-private fun worldMap(panel: JSONObject) {
-    val location = JSONObject().put("mode", "auto")
-    val table = panel.obj("tableQueryOptions")
-    when (panel.text("locationData")) {
-        "countries", "countries_3letter" -> location.put("mode", "lookup").put("gazetteer", "public/gazetteer/countries.json")
-        "states" -> location.put("mode", "lookup").put("gazetteer", "public/gazetteer/usa-states.json")
-        "geohash" -> location.put("mode", "geohash").put("geohash", panel.text("esGeoPoint") ?: table?.text("geohashField"))
-        "table" -> if (table?.text("queryType") == "geohash") location.put("mode", "geohash").put("geohash", table.text("geohashField"))
-        else location.put("mode", "coords").put("latitude", table?.text("latitudeField") ?: "latitude").put("longitude", table?.text("longitudeField") ?: "longitude")
-        // Places from a file somewhere else.
-        else -> return
-    }
-    val isTable = location.text("mode") != "lookup"
-    val calc = statistic(panel.text("valueName")) ?: "sum"
-    if (!isTable) panel.add("reduce", JSONObject().put("reducers", JSONArray().put(calc)))
-    val defaults = panel.defaults()
-    panel.opt("decimals").number()?.let { defaults.put("decimals", it.toInt()) }
-    angularThresholds(panel.text("thresholds")?.split(','), panel.arr("colors"))?.let { defaults.put("thresholds", it) }
-    val metric = if (isTable) panel.text("esMetric") ?: table?.text("metricField") else null
-    val size = JSONObject().put("min", panel.opt("circleMinSize").number() ?: 2.0).put("max", panel.opt("circleMaxSize").number() ?: 30.0)
-    val color = JSONObject().put("fixed", "dark-green")
-    metric?.let { size.put("field", it); color.put("field", it) }
-    val center = when (panel.text("mapCenter")) {
-        "North America" -> 40.0 to -100.0
-        "Europe" -> 46.0 to 14.0
-        "West Asia" -> 26.0 to 53.0
-        "SE Asia" -> 10.0 to 106.0
-        "custom" -> (panel.opt("mapCenterLatitude").number() ?: 0.0) to (panel.opt("mapCenterLongitude").number() ?: 0.0)
-        else -> 0.0 to 0.0
-    }
-    val view = JSONObject().put("id", "coords").put("lat", center.first).put("lon", center.second).put("zoom", panel.opt("initialZoom").number() ?: 1.0)
-    val style = JSONObject().put("size", size).put("color", color).put("opacity", 0.5).put("symbol", JSONObject().put("mode", "fixed").put("fixed", "img/icons/marker/circle.svg"))
-    val layer = JSONObject().put("type", "markers").put("name", "").put("location", location).put("config", JSONObject().put("showLegend", panel.optBoolean("showLegend", true)).put("style", style))
-    panel.put("type", "geomap").put(
-        "options",
-        JSONObject().put("view", view).put("controls", JSONObject().put("showZoom", true)).put("basemap", JSONObject().put("type", "default"))
-            .put("layers", JSONArray().put(layer)).put("tooltip", JSONObject().put("mode", "details")),
     )
 }

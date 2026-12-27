@@ -23,12 +23,18 @@ The app draws dashboards itself, without a web page. It reads dashboards of ever
 | Over time | Time series, Trend, Candlestick, State timeline, Status history, Heatmap |
 | Values | Stat, Gauge, Bar gauge, Bar chart, Pie chart, Histogram, XY chart, Table |
 | Text and lists | Text, Logs, Logs table, Dashboard list, Alert list, Annotations list, News |
+| Maps, drawings and graphs | Geomap, Canvas, Node graph |
+| Traces and profiles | Traces, Flame graph |
+| Live | Live streaming data in all of these, and the Live panel |
+| Popular panels of other plugins | Polystat, Clock, Status panel, Business Text, Treemap, Gantt, Hourly heatmap, Diagram (flowcharts), Bubble chart, Word cloud, Pareto chart, Dynamic image, Boom Table, TrackMap. D3 Gauge, Datatable, Business Table, Statusmap, Worldmap, Traffic lights, Scatter and some more are shown as one of the panels above |
 
 Old panel types, such as Graph and Singlestat, are shown as what replaced them.
 
 **Data sources:** every one that Grafana's server can query, such as Prometheus, Loki, InfluxDB, Elasticsearch, PostgreSQL, MySQL, CloudWatch and most plugins, also mixed and with expressions. The few that only run inside of Grafana's web page say so on the panel.
 
-**Grafana's own page** opens inside the app for the rest: for panels of other plugins (maps, canvas, node graphs, flame graphs…), for editing, for snapshots, and whenever you choose *Open Grafana's page* in the menu. Explore, alert rules and all other pages are Grafana's own too.
+**Grafana's own page** opens inside the app for the rest: for panels of other plugins, above all those that run scripts of their own (Business Charts, Plotly, HTML graphics…), for editing, for snapshots, and whenever you choose *Open Grafana's page* in the menu. Explore, alert rules and all other pages are Grafana's own too.
+
+**Maps** come from where the dashboard says. Grafana's default map, CARTO, only works with a key these days; without one, the app draws a map of its own from OpenStreetMap's data. As on the web, whoever provides the map sees which part of the world is looked at, but nothing about your Grafana.
 
 Only what is on the screen is loaded, and nothing while the app is in the background. A dashboard that refreshes by itself catches up when you come back.
 

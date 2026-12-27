@@ -25,14 +25,10 @@ fun TrackMapPanel(props: PanelProps, modifier: Modifier = Modifier) {
     val map = remember(props) {
         val track = trackOf(props.frames) ?: return@remember null
         val panel = Panel(props.panel.key, props.panel.id, "geomap", props.panel.title, options = mapOptions(props.panel.options), fieldConfig = props.panel.fieldConfig)
-        props.with(panel, listOf(track))
+        props.showing(panel, processFields(listOf(track), panel.fieldConfig, FieldEnv(props.isDark, props.zone, props.interpolator, props.window.from, props.window.to, panel.type)))
     } ?: return Note(stringResource(R.string.dash_community_track_missing), modifier)
     GeomapPanel(map, modifier)
 }
-
-/** The same place on the screen with another panel and data. */
-internal fun PanelProps.with(panel: Panel, frames: List<Frame>): PanelProps =
-    showing(panel, processFields(frames, panel.fieldConfig, FieldEnv(isDark, zone, interpolator, window.from, window.to, panel.type)))
 
 /** Points where both are known, by time. Zero and zero is what trackers send before they know. */
 internal fun trackOf(frames: List<DisplayFrame>): Frame? {

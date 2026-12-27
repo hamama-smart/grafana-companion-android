@@ -1,5 +1,6 @@
 package io.github.yogevm15.grafana.data
 
+import io.github.yogevm15.grafana.BuildConfig
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.EmptyCoroutineContext
@@ -155,6 +156,9 @@ class SessionHttp(
         }.getOrDefault(false)
     }
 }
+
+/** How the app introduces itself to servers other than Grafana. */
+const val APP_USER_AGENT = "GrafanaCompanion/${BuildConfig.VERSION_NAME}"
 
 /** Passes cookies between OkHttp and the shared store as they are. */
 private class CookieInterceptor(private val store: SessionCookieStore) : Interceptor {

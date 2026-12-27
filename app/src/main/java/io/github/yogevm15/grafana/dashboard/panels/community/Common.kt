@@ -16,6 +16,7 @@ import io.github.yogevm15.grafana.dashboard.field.DisplayField
 import io.github.yogevm15.grafana.dashboard.field.DisplayFrame
 import io.github.yogevm15.grafana.dashboard.field.ResolvedLink
 import io.github.yogevm15.grafana.dashboard.frame.FieldType
+import io.github.yogevm15.grafana.dashboard.model.Panel
 import io.github.yogevm15.grafana.dashboard.panels.PanelProps
 import kotlinx.coroutines.delay
 

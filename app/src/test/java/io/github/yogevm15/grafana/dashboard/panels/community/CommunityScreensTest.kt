@@ -17,6 +17,7 @@ import io.github.yogevm15.grafana.dashboard.panel
 import io.github.yogevm15.grafana.dashboard.query.TimeWindow
 import io.github.yogevm15.grafana.dashboard.texts
 import io.github.yogevm15.grafana.dashboard.times
+import java.util.Base64
 import kotlin.math.sin
 import org.json.JSONObject
 import org.junit.Rule
@@ -225,4 +226,24 @@ class CommunityScreensTest {
 
     @Test fun diagramsLight() = rule.drawPanels("community-diagram-light", Look.LIGHT, *diagrams)
     @Test fun diagramsDark() = rule.drawPanels("community-diagram-dark", Look.BLUE_DARK, *diagrams)
+
+    private val pictures: Array<Triple<Panel, List<Frame>, Dp>> get() {
+        fun svg(color: String) = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="$color"/><circle cx="12" cy="12" r="5" fill="white"/></svg>"""
+        val uris = listOf("teal", "crimson", "navy", "orange", "purple").map { "data:image/svg+xml;base64," + Base64.getEncoder().encodeToString(svg(it).encodeToByteArray()) }
+        val apps = Frame(fields = listOf(texts("icon", *uris.toTypedArray(), "nowhere:x"), texts("name", "proxy", "database", "media server", "home", "photos", "gone"), numbers("state", 1, 0, 1, 1, 0, 0)))
+        val options = """{"icon_field":"icon","alt_field":"name","width":"72","height":"72","singleFill":true,"tooltip":true,"overlay":{"field":"state","bindings":{"unbounded":"gray","has_text":false,"bindings":[{"value":"0","color":"red"},{"value":"1","color":"green"}]}}}"""
+        return arrayOf(
+            Triple(panel("dalvany-image-panel", options, title = "Containers"), listOf(apps), 240.dp),
+            Triple(panel("volkovlabs-image-panel", title = "One of several"), listOf(Frame(fields = listOf(texts("image", *uris.toTypedArray())))), 180.dp),
+        )
+    }
+
+    @Test fun picturesLight() = rule.drawPanels("community-pictures-light", Look.LIGHT, *pictures)
+
+    /** On the app's own map; the tiles aren't there in a test. */
+    @Test fun trackLight() {
+        fun line(value: (Int) -> Double) = Frame(fields = listOf(times(40), Field("Value", FieldType.NUMBER, List(40, value))))
+        val ways = listOf(line { 52.5 + it * 0.002 }, line { 13.3 + it * 0.004 + 0.02 * sin(it / 5.0) })
+        rule.drawPanels("community-track-light", Look.LIGHT, Triple(panel("pr0ps-trackmap-panel", """{"lineColor":"red"}""", title = "Trip"), ways, 300.dp))
+    }
 }

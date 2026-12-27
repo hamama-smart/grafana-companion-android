@@ -84,13 +84,6 @@ class TranslateTest {
         assertEquals("bargauge", read("""{"type":"michaeldmoore-multistat-panel","LabelColName":"n","ValueColName":"v","Aggregate":"last"}""").type)
     }
 
-    @Test fun maps() {
-        val p = read("""{"type":"grafana-worldmap-panel","locationData":"countries","valueName":"total","thresholds":"10,20","colors":["green","orange","red"],"mapCenter":"Europe","initialZoom":"4","circleMinSize":"2","circleMaxSize":"9"}""")
-        assertEquals("geomap", p.type)
-        assertEquals("sum", p.transformations.single().options.arr("reducers")!!.opt(0))
-        assertEquals("lookup", p.options.arr("layers")!!.getJSONObject(0).obj("location")!!.opt("mode"))
-    }
-
     @Test fun whatNeedsAScriptStaysOutside() {
         assertFalse(read("""{"type":"marcusolsson-dynamictext-panel","options":{"content":"{{own x}}"}}""").type in PANEL_TYPES)
         assertTrue(read("""{"type":"marcusolsson-dynamictext-panel","options":{"content":"{{x}}"}}""").type in PANEL_TYPES)

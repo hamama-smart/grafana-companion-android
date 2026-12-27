@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import io.github.yogevm15.grafana.dashboard.chart.SvgPicture
 import io.github.yogevm15.grafana.dashboard.chart.parseSvg
 import io.github.yogevm15.grafana.dashboard.net.GrafanaRest
+import io.github.yogevm15.grafana.data.APP_USER_AGENT
 import io.github.yogevm15.grafana.data.SessionHttp
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -125,7 +126,7 @@ internal suspend fun fetchOutside(address: String, rest: GrafanaRest?): ByteArra
     if (base != null && url.scheme == base.scheme && url.host == base.host && url.port == base.port) {
         return withContext(Dispatchers.IO) { rest.session.open(request).use(::read) }
     }
-    return runInterruptible(Dispatchers.IO) { outside.newCall(request).execute().use(::read) }
+    return runInterruptible(Dispatchers.IO) { outside.newCall(request.newBuilder().header("User-Agent", APP_USER_AGENT).build()).execute().use(::read) }
 }
 
 private fun read(response: Response): ByteArray {

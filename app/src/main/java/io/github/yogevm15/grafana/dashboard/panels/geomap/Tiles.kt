@@ -10,7 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import io.github.yogevm15.grafana.BuildConfig
+import io.github.yogevm15.grafana.data.APP_USER_AGENT
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -130,7 +130,7 @@ internal class TileStore(
     private suspend fun fetch(url: HttpUrl): ByteArray {
         if (source != null) return source.invoke(url)
         // The world changes slowly: a week old is good enough, and spares the servers.
-        val request = Request.Builder().url(url).header("User-Agent", USER_AGENT).cacheControl(CacheControl.Builder().maxStale(7, TimeUnit.DAYS).build()).build()
+        val request = Request.Builder().url(url).header("User-Agent", APP_USER_AGENT).cacheControl(CacheControl.Builder().maxStale(7, TimeUnit.DAYS).build()).build()
         return try {
             call(request)
         } catch (e: IOException) {
@@ -162,7 +162,6 @@ internal class TileStore(
     }
 
     companion object {
-        private const val USER_AGENT = "GrafanaCompanion/${BuildConfig.VERSION_NAME}"
         private const val MAX_BYTES = 8L * 1024 * 1024
 
         /** The finest tiles with data are those of level 14. Further out, each holds as much as fits well on four pictures. */

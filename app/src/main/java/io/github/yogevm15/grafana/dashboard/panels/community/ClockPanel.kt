@@ -29,6 +29,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.R
@@ -151,7 +152,7 @@ private class ClockWriter(options: JSONObject, private val style: TextStyle, pri
                 val text = measure(line.text, if (line.isQuiet) quietPx else px, line.look.weight, size.width.toInt())
                 Drawn(text.size.height.toFloat()) { y -> drawText(text, if (line.isQuiet) quiet else ink, Offset((size.width - text.size.width) / 2, y)) }
             } else {
-                val columns = line.columns.map { (n, unit) -> measure(n, px, line.look.weight, WIDE) to measure(unit, px * UNIT, FontWeight.Medium, WIDE) }
+                val columns = (if (layoutDirection == LayoutDirection.Rtl) line.columns.reversed() else line.columns).map { (n, unit) -> measure(n, px, line.look.weight, WIDE) to measure(unit, px * UNIT, FontWeight.Medium, WIDE) }
                 val gap = px * GAP
                 val numbers = columns.maxOf { it.first.size.height * TIGHT }
                 Drawn(numbers + columns.maxOf { it.second.size.height } + px * 0.15f) { y ->
