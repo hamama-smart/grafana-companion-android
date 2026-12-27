@@ -44,13 +44,12 @@ internal fun SeriesPanel(props: PanelProps, modifier: Modifier, horizontal: (Cha
     val isHeavy = remember(props.frames) { props.frames.sumOf { it.rows.toLong() * it.fields.size } > HEAVY }
     val prepared = rememberPrepared(isHeavy, props.frames, options) {
         read().let { Prepared(it, if (legendOptions.isShown) legendOf(it, legendOptions) else emptyList(), summaryOf(it)) }
-    }
-        ?: return Box(modifier)
+    } ?: return Box(modifier)
     val source = prepared.source
     if (source.problem != null) return Problem(source.problem, modifier)
     if (source.series.isEmpty()) return Box(modifier)
 
-    var picked by rememberSaveable { mutableStateOf<ArrayList<String>?>(null) }
+    var picked by rememberSaveable { mutableStateOf<List<String>?>(null) }
     val hidden = remember(picked, source) { picked?.toSet() ?: source.initiallyHidden }
     val chart = rememberPrepared(isHeavy, source, hidden) { place(source, hidden) } ?: return Box(modifier)
     val range = remember(source, props.window, props.zone) { horizontal(source) }
@@ -64,8 +63,8 @@ internal fun SeriesPanel(props: PanelProps, modifier: Modifier, horizontal: (Cha
             }
         },
         legendOptions,
-        { name -> picked = ArrayList(isolate(name, prepared.legend.map { it.name }, hidden)) },
-        { name -> picked = ArrayList(toggle(name, hidden)) },
+        { name -> picked = isolate(name, prepared.legend.map { it.name }, hidden).toList() },
+        { name -> picked = toggle(name, hidden).toList() },
         props.isExpanded, modifier,
     ) { Plot(props, source, chart, range, isHeavy, description, it) }
 }

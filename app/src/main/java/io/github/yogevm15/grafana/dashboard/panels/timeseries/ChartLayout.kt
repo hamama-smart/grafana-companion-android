@@ -23,6 +23,8 @@ import io.github.yogevm15.grafana.dashboard.chart.tabular
 import io.github.yogevm15.grafana.dashboard.chart.valueScale
 import io.github.yogevm15.grafana.dashboard.chart.widestTimeLabel
 import io.github.yogevm15.grafana.dashboard.field.DisplayField
+import io.github.yogevm15.grafana.dashboard.field.formatNumber
+import io.github.yogevm15.grafana.dashboard.model.ValueMapping
 import java.time.ZoneId
 import kotlin.math.abs
 
@@ -173,7 +175,7 @@ internal fun layOut(
                 0.0, maxOf(e.high * candles.volumeRoom, 1e-9), emptyList(),
             )
             else list[0].series.states?.let { ValueScale(options.min!!, options.max!!, (0..maxOf(1, it.size - 1)).map { n -> n.toDouble() }) }
-                ?: valueScale(low, if (e.low > e.high) Double.NaN else e.high, options, target, e.lowestPositive)
+                ?: valueScale(low, if (e.low > e.high) Double.NaN else e.high, options, target, e.lowestPositive).withMeanings(list)
         }
         val gap = 6.dp.toPx()
         val edge = 4.dp.toPx()
@@ -210,6 +212,14 @@ internal fun layOut(
         ChartLayout(size, plot, from, to, scales, axes, ticks, name)
     }
 
+/** When all values stand for something, as 0 for "OK" and 1 for "Warning", there is nothing to label between them. */
+private fun ValueScale.withMeanings(series: List<PlacedSeries>): ValueScale {
+    val meanings = series[0].series.field.config.mappings.filterIsInstance<ValueMapping.Values>()
+        .flatMap { it.results.keys }.mapNotNull { it.toDoubleOrNull() }.toSet()
+    if (meanings.isEmpty() || kind != ScaleKind.LINEAR || series.any { s -> s.base != null || s.points.y.any { it !in meanings } }) return this
+    return ValueScale(min, max, meanings.filter { it in min..max }.sorted())
+}
+
 /** Which values of a scale can have a label without touching each other. Zero matters most, then those far from it. */
 private fun apart(scale: ValueScale, height: Float, room: Float): Set<Int> {
     val places = scale.ticks.map { scale.position(it) * height }
@@ -232,14 +242,19 @@ private fun axisTexts(series: Series, scale: ValueScale, stacking: Stacking): Li
     }
 }
 
-/** With as few decimals as show the values as they are. Where the dashboard wants fewer than it takes to tell them apart, not all get a label. */
+/** With as few decimals as show the values as they are, or as the dashboard says, unless that makes different values look the same. */
 private fun exactLabels(ticks: List<Double>, field: DisplayField): List<String> {
-    fun labels(decimals: Int) = ticks.map { field.tick(it, decimals) }
-    val best = (0..12).firstNotNullOfOrNull { d -> labels(d).takeIf { it == labels(d + 3) } }
-        ?: (1..12).firstNotNullOfOrNull { d -> labels(d).takeIf { it.distinct().size == it.size } }
+    fun find(labels: (Int) -> List<String>) = (0..12).firstNotNullOfOrNull { d -> labels(d).takeIf { it.isDistinct() && it == labels(d + 3) } }
+        ?: (1..12).firstNotNullOfOrNull { d -> labels(d).takeIf { it.isDistinct() } }
         ?: labels(2)
-    return best.mapIndexed { i, label -> if (i > 0 && label == best[i - 1]) "" else label }
+    val best = find { d -> ticks.map { field.tick(it, d) } }
+    if (field.config.decimals == null || best.isDistinct()) return best
+    return find { d -> ticks.map { formatNumber(it, field.config.unit, d).let { v -> v.prefix + v.text.withoutZeros() + v.suffix } } }
 }
+
+private fun List<String>.isDistinct() = toSet().size == size
+
+private fun String.withoutZeros() = if ('.' in this && 'e' !in this) trimEnd('0').trimEnd('.') else this
 
 /** Where labels go so that none is cut off or covers its neighbour. */
 internal fun ChartLayout.timeLabels(gap: Float, xOf: (Double) -> Float = ::x): List<Pair<TextLayoutResult, Offset>> {

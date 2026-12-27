@@ -10,6 +10,7 @@
         <item quantity="two">%d סדרות</item>
         <item quantity="other">%d סדרות</item>
     </plurals>
+    <string name="dash_timeseries_all_values">כל הערכים</string>
     <string name="dash_timeseries_name">שם</string>
     <string name="dash_timeseries_sort">מיון</string>
     <string name="dash_timeseries_isolate">להציג רק את זו</string>
