@@ -737,7 +737,7 @@ class LiveDashboard(
                 )
             }
             return try {
-                if (panel.queries.isEmpty()) return Loaded(ask.request, emptyList(), emptyList(), env.window, null, clock())
+                if (panel.queries.isEmpty() || panel.type in WITHOUT_DATA) return Loaded(ask.request, emptyList(), emptyList(), env.window, null, clock())
                 val result = withContext(background) { source.query(panel, context) }
                 val streaming = reused?.takeIf { it.second.updates != null }?.first
                 updates = when {
@@ -897,6 +897,9 @@ class LiveDashboard(
     private companion object {
         val DEFAULT_RANGE = TimeRange("now-6h", "now")
         const val ALL = "*"
+
+        /** These don't show data. Queries that were left in them aren't run. */
+        val WITHOUT_DATA = setOf("text", "dashlist", "alertlist", "annolist", "news")
         const val TIMED = "*time"
         const val HOUR_MS = 3_600_000L
 

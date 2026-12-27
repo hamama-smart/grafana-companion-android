@@ -121,6 +121,16 @@ class LiveDashboardTest {
     }
 
     @Test
+    fun `doesn't run queries that were left in a text`() = runTest {
+        val source = FakeDashboards { dashboard(queryPanel(1, type = "text")) }
+        val live = open(source)
+        show(live, "panel-1")
+        pass(500)
+        assertEquals(emptyList<Any>(), source.take())
+        assertEquals(emptyList<Any>(), live.panel("panel-1").value.frames)
+    }
+
+    @Test
     fun `what nobody looks at any more is cancelled after a moment`() = runTest {
         val source = FakeDashboards { dashboard(queryPanel(1)) }.apply { delayMs = 10_000 }
         val live = open(source)
