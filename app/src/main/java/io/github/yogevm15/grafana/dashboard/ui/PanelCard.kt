@@ -153,7 +153,9 @@ internal fun PanelCard(
 private val SHORT_PAIR = Regex("(?<!\\S)([\\p{L}\\p{N}]{1,3})/([\\p{L}\\p{N}]{1,3})(?!\\S)")
 
 /** Names come from the dashboard, in whatever language they are: "1. Traffic" keeps its number in front on a Hebrew phone. */
-internal fun String.isolated(): String = BidiFormatter.getInstance().unicodeWrap(replace(SHORT_PAIR, "$1\u2060/\u2060$2"))
+internal fun String.isolated(): String =
+    // Marks around nothing would make it look like there is a name.
+    if (isEmpty()) this else BidiFormatter.getInstance().unicodeWrap(replace(SHORT_PAIR, "$1\u2060/\u2060$2"))
 
 /** What to call a panel, also one without a title. */
 @Composable
