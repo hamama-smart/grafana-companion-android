@@ -23,6 +23,7 @@ import io.github.yogevm15.grafana.alerts.data.isRuleList
 import io.github.yogevm15.grafana.alerts.data.ruleOfPath
 import io.github.yogevm15.grafana.alerts.data.searchOfPath
 import io.github.yogevm15.grafana.alerts.data.toPath
+import io.github.yogevm15.grafana.alerts.forHome
 import io.github.yogevm15.grafana.assistant.AssistantLaunch
 import io.github.yogevm15.grafana.assistant.AssistantPageContext
 import io.github.yogevm15.grafana.assistant.AssistantSessions
@@ -43,6 +44,7 @@ import io.github.yogevm15.grafana.data.DashboardSummary
 import io.github.yogevm15.grafana.data.GrafanaApiClient
 import io.github.yogevm15.grafana.data.GrafanaApiException
 import io.github.yogevm15.grafana.data.GrafanaUser
+import io.github.yogevm15.grafana.data.OutsideFiring
 import io.github.yogevm15.grafana.data.MemoryCookieStore
 import io.github.yogevm15.grafana.data.ProbeResult
 import io.github.yogevm15.grafana.data.RecentDashboard
@@ -75,6 +77,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
@@ -110,7 +113,7 @@ class AppViewModel(
     private val probe = ServerProbe(api.http)
 
     private val _state = MutableStateFlow(
-        AppState(themeMode = prefs.themeMode, wallpaperColors = prefs.wallpaperColors),
+        AppState(themeMode = prefs.themeMode, wallpaperColors = prefs.wallpaperColors, outside = UNKNOWN_OUTSIDE),
     )
     val state: StateFlow<AppState> = _state.asStateFlow()
 
@@ -201,6 +204,16 @@ class AppViewModel(
                 }
             }
         }
+        viewModelScope.launch {
+            // Home lists them and every tab counts them.
+            combine(_state.map { state -> state.session.takeIf { state.phase == Phase.READY } }, _backStack.map { it.current is Destination.TopLevel }) { session, isTab ->
+                session.takeIf { isTab }
+            }.distinctUntilChanged().collectLatest { session ->
+                if (session != null) alerts.of(session).outside.collect { found ->
+                    _state.update { if (it.session === session) it.copy(outside = found.forHome()) else it }
+                }
+            }
+        }
         start()
     }
 
@@ -265,6 +278,8 @@ class AppViewModel(
         val before = _state.value.user
         if (before != null && (before.id != user.id || before.orgId != user.orgId)) forgetUser()
         epoch++
+        // What was open before the session ended. Home opens a new one as soon as it shows.
+        alerts.refresh()
         // Its answers would count for nothing any more.
         refreshJob?.cancel()
         _state.update {
@@ -277,7 +292,6 @@ class AppViewModel(
             )
         }
         dashboards.resume()
-        alerts.refresh()
         saveCache()
         openPendingLink()
         refresh(byUser = false)
@@ -300,7 +314,7 @@ class AppViewModel(
         savedStars.clear()
         _state.update {
             it.copy(
-                session = null, library = null, recents = emptyList(), alerts = null,
+                session = null, library = null, recents = emptyList(), alerts = null, outside = UNKNOWN_OUTSIDE,
                 assistant = AssistantStatus.Unknown, isCheckingAssistant = false, isRefreshing = false, refreshProblem = null,
             )
         }
@@ -472,6 +486,7 @@ class AppViewModel(
         val state = _state.value
         val base = state.urls?.base ?: return
         if (state.phase != Phase.READY) return
+        if (byUser) alerts.refreshOutside()
         if (refreshJob?.isActive == true) {
             if (byUser) _state.update { it.copy(isRefreshing = true) }
             return
@@ -934,6 +949,7 @@ class AppViewModel(
 
     companion object {
         private const val SAVED_KEY = "app"
+        private val UNKNOWN_OUTSIDE = OutsideFiring(isComplete = false)
         private const val SIGN_OUT_TIMEOUT_MS = 6_000L
         private const val STALE_MS = 5 * 60_000L
         private const val OFFLINE_RETRY_MS = 15_000L

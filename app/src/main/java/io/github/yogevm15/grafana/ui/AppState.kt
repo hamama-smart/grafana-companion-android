@@ -7,6 +7,7 @@ import io.github.yogevm15.grafana.data.FiringAlert
 import io.github.yogevm15.grafana.data.GrafanaSession
 import io.github.yogevm15.grafana.data.GrafanaUser
 import io.github.yogevm15.grafana.data.Library
+import io.github.yogevm15.grafana.data.OutsideFiring
 import io.github.yogevm15.grafana.data.RecentDashboard
 import io.github.yogevm15.grafana.data.ThemeMode
 import io.github.yogevm15.grafana.util.GrafanaUrls
@@ -42,8 +43,9 @@ data class AppState(
     /** Null until the list was loaded once, now or in an earlier run. */
     val library: Library? = null,
     val recents: List<RecentDashboard> = emptyList(),
-    /** Null while unknown or when the user may not see alerts. */
+    /** Those of Grafana's own rules. Null while unknown or when the user may not see alerts. */
     val alerts: List<FiringAlert>? = null,
+    val outside: OutsideFiring = OutsideFiring(),
     val assistant: AssistantStatus = AssistantStatus.Unknown,
     val isCheckingAssistant: Boolean = false,
     /** The user asked for a refresh and is waiting for it. */
@@ -56,6 +58,16 @@ data class AppState(
     val login: LoginState = LoginState(),
 ) {
     val user: GrafanaUser? get() = session?.user
+
+    /** All that fires, worst first. Null when nothing is known. */
+    val firing: List<FiringAlert>?
+        get() = if (outside.alerts.isEmpty()) alerts else (alerts.orEmpty() + outside.alerts).sortedWith(FiringAlert.WORST_FIRST)
+
+    /** Nothing fires, and everyone who would know has just said so. */
+    val isQuiet: Boolean get() = firing?.isEmpty() == true && outside.isComplete && !outside.isMissing && refreshProblem == null
+
+    /** Nothing is known to fire, but not all rules could be read. */
+    val areAlertsMissing: Boolean get() = firing?.isEmpty() == true && outside.isMissing && refreshProblem == null
 
     /** Whether to offer the assistant outside its own tab. */
     val offersAssistant: Boolean get() = (assistant as? AssistantStatus.Available)?.configured == true

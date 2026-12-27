@@ -30,6 +30,7 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudOff
@@ -158,8 +159,13 @@ fun HomeScreen(
                     if (state.offersAssistant) {
                         fullWidth("ask") { AskBox(actions.onAsk, Modifier.padding(bottom = 4.dp)) }
                     }
-                    // That nothing fires is only worth saying when it is known now.
-                    state.alerts?.takeIf { it.isNotEmpty() || problem == null }?.let { alerts(it, state.offersAssistant, rowColumns, rowSpan, actions) }
+                    val firing = state.firing.orEmpty()
+                    when {
+                        firing.isNotEmpty() -> alerts(firing, state.offersAssistant, rowColumns, rowSpan, actions)
+                        // That nothing fires is only worth saying when it is known now.
+                        state.isQuiet -> noAlerts(R.string.home_no_alerts, isKnown = true, actions)
+                        state.areAlertsMissing -> noAlerts(R.string.home_alerts_missing, isKnown = false, actions)
+                    }
                     content(state, rowColumns, rowSpan, cardSpan, actions)
                 }
             }
@@ -170,6 +176,20 @@ fun HomeScreen(
 private fun LazyGridScope.fullWidth(key: String, content: @Composable () -> Unit) =
     item(key = key, span = { GridItemSpan(maxLineSpan) }, contentType = key) { content() }
 
+private fun LazyGridScope.noAlerts(text: Int, isKnown: Boolean, actions: HomeActions) = fullWidth("no-alerts") {
+    val colors = MaterialTheme.colorScheme
+    WithButton(
+        Modifier.padding(start = 4.dp, top = 4.dp, bottom = 4.dp),
+        { TextButton(onClick = actions.onOpenAlerts) { Text(stringResource(R.string.alerts_list_see_all)) } },
+    ) {
+        Icon(
+            if (isKnown) Icons.Rounded.CheckCircle else Icons.Outlined.Info, contentDescription = null,
+            tint = if (isKnown) colors.tertiary else colors.onSurfaceVariant,
+        )
+        Text(stringResource(text), Modifier.weight(1f), colors.onSurfaceVariant)
+    }
+}
+
 private fun LazyGridScope.alerts(
     alerts: List<FiringAlert>,
     offersAssistant: Boolean,
@@ -177,18 +197,6 @@ private fun LazyGridScope.alerts(
     span: LazyGridItemSpanScope.() -> GridItemSpan,
     actions: HomeActions,
 ) {
-    if (alerts.isEmpty()) {
-        fullWidth("no-alerts") {
-            WithButton(
-                Modifier.padding(start = 4.dp, top = 4.dp, bottom = 4.dp),
-                { TextButton(onClick = actions.onOpenAlerts) { Text(stringResource(R.string.alerts_list_see_all)) } },
-            ) {
-                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
-                Text(stringResource(R.string.home_no_alerts), Modifier.weight(1f), MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        return
-    }
     fullWidth("alerts-header") {
         SectionHeader(
             stringResource(R.string.home_alerts),
@@ -215,6 +223,7 @@ private fun AlertRow(
     val details = joinDetails(
         alert.since?.let { timeAgo(it) },
         if (alert.count > 1) pluralStringResource(R.plurals.alert_instances, alert.count, alert.count) else null,
+        alert.source,
         alert.summary ?: alert.folder,
     )
     val prompt = stringResource(R.string.home_ask_why_prompt, alert.name)

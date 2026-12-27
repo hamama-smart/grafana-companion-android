@@ -12,7 +12,9 @@ import io.github.yogevm15.grafana.dashboard.net.GrafanaRest
 import io.github.yogevm15.grafana.dashboard.query.DataSources
 import io.github.yogevm15.grafana.data.GrafanaSession
 import java.io.IOException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,6 +49,8 @@ private class FakeServer(private val session: GrafanaSession = TestSession("http
     val asked = java.util.Collections.synchronizedList(ArrayList<String>())
     @Volatile var isOffline = false
     @Volatile var isExpired = false
+    /** Starts of paths that never get an answer. */
+    val hanging = java.util.Collections.synchronizedSet(HashSet<String>())
     /** By its own clock, when it tells. */
     @Volatile var time: (() -> Long)? = null
 
@@ -60,6 +64,7 @@ private class FakeServer(private val session: GrafanaSession = TestSession("http
         val path = request.url.encodedPath.trimStart('/') + request.url.encodedQuery?.let { "?$it" }.orEmpty()
         asked += "${request.method} $path"
         if (isOffline) throw IOException("offline")
+        if (synchronized(hanging) { hanging.any { path.startsWith(it) } }) kotlinx.coroutines.awaitCancellation()
         if (isExpired) throw io.github.yogevm15.grafana.data.UnauthorizedException("over")
         val (status, body) = answers.entries.filter { path.startsWith(it.key) }.maxByOrNull { it.key.length }?.value?.invoke(request) ?: (404 to """{"message":"Not found"}""")
         return Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(status).message("x")
@@ -94,12 +99,12 @@ class LiveAlertsTest {
         server["api/access-control/user/permissions"] = """{"alert.silences:create":["folders:*"],"alert.rules:write":["folders:uid:shop"],"alert.instances.external:write":["datasources:*"]}"""
     }
 
-    private fun TestScope.alerts(/** How far the phone's clock is off. */ error: () -> Long = { 0 }): LiveAlerts {
+    private fun TestScope.alerts(work: CoroutineDispatcher? = null, /** How far the phone's clock is off. */ error: () -> Long = { 0 }): LiveAlerts {
         val rest = GrafanaRest(server)
         val main = StandardTestDispatcher(testScheduler)
         return LiveAlerts(
             rest, CoroutineScope(backgroundScope.coroutineContext + main), isInFront, { expired++ }, { DataSources.parse(rest.getObject("api/frontend/settings")) },
-            { NOW + currentTime + error() }, main, { nodes, condition, nameOf -> nodes.map { RuleQuery(it.refId, nameOf(it.dataSource), it.refId, it.refId == condition) } },
+            { NOW + currentTime + error() }, work ?: main, { nodes, condition, nameOf -> nodes.map { RuleQuery(it.refId, nameOf(it.dataSource), it.refId, it.refId == condition) } },
         )
     }
 
@@ -493,5 +498,117 @@ class LiveAlertsTest {
         server.isOffline = true
         live.refresh()
         until("offline") { live.rule(id).value.problem == AlertsProblem.Offline }
+    }
+
+    // What fires in data sources, without the list
+
+    private fun TestScope.watchOutside(live: LiveAlerts): Job = backgroundScope.launch(StandardTestDispatcher(testScheduler)) { live.outside.collect {} }
+    private fun LiveAlerts.firing() = outside.value.firing.map { it.name }
+    private fun down(name: String = "Down") =
+        """{"name":"$name","query":"up == 0","state":"firing","type":"alerting","alerts":[{"state":"firing","activeAt":"2026-12-27T11:00:00Z","value":"0e+00","labels":{"alertname":"$name","job":"x"}}]}"""
+
+    @Test fun `tells what fires in data sources, but not what is silenced there`() = runTest {
+        server["api/prometheus/loki/api/v1/rules"] = groups(down("Errors"), """{"name":"Calm","state":"inactive","type":"alerting","alerts":[]}""")
+        val live = alerts()
+        watchOutside(live)
+        until("all are read") { live.outside.value.isComplete }
+        assertEquals("Down is silenced in its own Alertmanager", listOf("Errors"), live.firing())
+        assertFalse(live.outside.value.isMissing)
+        assertEquals("Grafana's own are read elsewhere", 0, server.count("api/prometheus/grafana"))
+        assertNull(live.state.value.rules)
+        server["api/alertmanager/am/api/v2/silences"] = "[]"
+        live.refreshOutside()
+        until("no longer silenced") { live.firing().toSet() == setOf("Down", "Errors") }
+    }
+
+    @Test fun `never seems quiet just before the news arrive`() = runTest {
+        server["api/alertmanager/am/api/v2/silences"] = "[]"
+        server["api/prometheus/loki/api/v1/rules"] = groups(down("Errors"))
+        // Putting the list together takes a while, in which other sources answer.
+        val slow = object : CoroutineDispatcher() {
+            override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+                backgroundScope.launch { delay(50); block.run() }
+            }
+        }
+        val live = alerts(slow)
+        val seen = ArrayList<OutsideAlerts>()
+        backgroundScope.launch(StandardTestDispatcher(testScheduler)) { live.outside.collect { seen += it } }
+        repeat(200) { pass(10) }
+        assertEquals(setOf("Down", "Errors"), live.firing().toSet())
+        assertTrue(live.outside.value.isComplete)
+        assertEquals(emptyList<OutsideAlerts>(), seen.filter { it.isComplete && it.firing.size < 2 })
+    }
+
+    @Test fun `what another alert inhibits is quiet on both screens`() = runTest {
+        server["api/alertmanager/am/api/v2/silences"] = "[]"
+        server["api/alertmanager/am/api/v2/alerts?active=false&silenced=false&inhibited=true"] =
+            """[{"labels":{"alertname":"Down","job":"x","cluster":"added by the server"},"status":{"state":"suppressed","inhibitedBy":["f"],"silencedBy":[]}}]"""
+        val live = alerts()
+        val job = watchOutside(live)
+        until("read") { live.outside.value.isComplete }
+        assertEquals(emptyList<String>(), live.firing())
+        job.cancel()
+        watch(live)
+        loaded(live)
+        assertEquals(RuleStatus.SILENCED, live.state.value.rules!!.single { it.name == "Down" }.status)
+    }
+
+    @Test fun `a source that hangs holds nobody up, and is told of in the end`() = runTest {
+        server["api/alertmanager/am/api/v2/silences"] = "[]"
+        server.hanging += "api/prometheus/loki"
+        val live = alerts()
+        watchOutside(live)
+        until("the other one") { live.firing() == listOf("Down") }
+        assertFalse(live.outside.value.isComplete)
+        pass(21_000)
+        until("given up") { live.outside.value.run { isComplete && isMissing } }
+        assertEquals(listOf("Down"), live.firing())
+    }
+
+    @Test fun `a source that fails is told of, one without rules is not`() = runTest {
+        server.fail("api/prometheus/loki/api/v1/rules", 404)
+        val live = alerts()
+        watchOutside(live)
+        until("read") { live.outside.value.isComplete }
+        assertFalse(live.outside.value.isMissing)
+        server.fail("api/prometheus/loki/api/v1/rules", 502)
+        live.refreshOutside()
+        until("failed") { live.outside.value.isMissing }
+        assertEquals(emptyList<String>(), live.firing())
+        server.answers.remove("api/frontend/settings")
+        val other = alerts()
+        watchOutside(other)
+        until("nobody knows which there are") { other.outside.value.run { isComplete && isMissing } }
+    }
+
+    @Test fun `sources are asked again only when that is due, and only in front`() = runTest {
+        val live = alerts()
+        val list = watch(live)
+        loaded(live)
+        list.cancel()
+        val asked = server.count("api/prometheus/prom")
+        var home = watchOutside(live)
+        until("known from the list") { live.outside.value.isComplete }
+        home.cancel()
+        pass(10_000)
+        home = watchOutside(live)
+        pass(5_000)
+        assertEquals("coming back soon", asked, server.count("api/prometheus/prom"))
+        isInFront.value = false
+        pass(600_000)
+        assertEquals("in the background", asked, server.count("api/prometheus/prom"))
+        isInFront.value = true
+        until("due") { server.count("api/prometheus/prom") == asked + 1 }
+        home.cancel()
+    }
+
+    @Test fun `the end of the session is noticed while sources are asked`() = runTest {
+        val live = alerts()
+        server.isExpired = true
+        watchOutside(live)
+        until("told") { expired == 1 }
+        pass(120_000)
+        assertEquals("once", 1, expired)
+        assertFalse(live.outside.value.isComplete)
     }
 }

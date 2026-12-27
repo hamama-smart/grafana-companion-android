@@ -174,6 +174,13 @@ internal class AlertsApi(private val rest: GrafanaRest, private val clock: () ->
         }
     }
 
+    /** The labels of the alerts that other alerts keep quiet. None when the server doesn't tell. */
+    suspend fun inhibited(alertmanager: String): List<Map<String, String>> {
+        val path = "api/alertmanager/${percentEncode(alertmanager)}/api/v2/alerts?active=false&silenced=false&inhibited=true"
+        val answer = optional { rest.getArray(path) } ?: return emptyList()
+        return answer.objects().filter { it.obj("status")?.arr("inhibitedBy")?.length() ?: 0 > 0 }.map { it.obj("labels").texts() }
+    }
+
     /** Returns the id of the silence, which can be a new one also when [silence] had one. */
     suspend fun silence(alertmanager: String, silence: JSONObject): String {
         val (status, answer) = rest.post("api/alertmanager/${percentEncode(alertmanager)}/api/v2/silences", silence)

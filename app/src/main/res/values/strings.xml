@@ -89,6 +89,7 @@
     <string name="home_ask_send">Ask</string>
     <string name="home_alerts">Alerts</string>
     <string name="home_no_alerts">No alerts are firing</string>
+    <string name="home_alerts_missing">Some alert rules couldn\'t be read</string>
     <string name="home_ask_why_named">Ask why %1$s is firing</string>
     <string name="home_ask_why_prompt">Why is the alert “%1$s” firing?</string>
     <string name="home_starred">Starred</string>

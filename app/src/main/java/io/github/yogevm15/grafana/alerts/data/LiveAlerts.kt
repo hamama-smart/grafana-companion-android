@@ -4,6 +4,7 @@ import android.content.res.Resources
 import io.github.yogevm15.grafana.alerts.AlertsController
 import io.github.yogevm15.grafana.alerts.AlertsProblem
 import io.github.yogevm15.grafana.alerts.AlertsState
+import io.github.yogevm15.grafana.alerts.OutsideAlerts
 import io.github.yogevm15.grafana.alerts.LabelMatcher
 import io.github.yogevm15.grafana.alerts.Rule
 import io.github.yogevm15.grafana.alerts.RuleDetails
@@ -54,6 +55,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -100,6 +102,13 @@ class LiveAlerts internal constructor(
     private var silencesAt = 0L
     /** When all was last asked for, also when Grafana's own rules couldn't be loaded. Not when the user left before the answer. */
     private var triedAt = 0L
+    /** The same for each data source. */
+    private val sourcesTriedAt = HashMap<String, Long>()
+    /** Alertmanagers that were asked for their silences: before that, it isn't known what is quiet. */
+    private val managersTried = HashSet<String>()
+    private val inhibited = HashMap<String, List<Map<String, String>>>()
+    /** Whether it is known which data sources there are; null until asked. */
+    private var knowsSources: Boolean? = null
 
     /** What the user just did. It's shown until an answer comes in that was asked for after it was [done]. */
     private class Edit<T>(val value: T) { var done: Int? = null }
@@ -111,10 +120,13 @@ class LiveAlerts internal constructor(
 
     private val _state = MutableStateFlow(AlertsState())
     override val state: StateFlow<AlertsState> = _state.asStateFlow()
+    private val _outside = MutableStateFlow(OutsideAlerts())
+    override val outside: StateFlow<OutsideAlerts> = _outside.asStateFlow()
     private val pages = HashMap<RuleId, Page>()
 
     /** Goes up when the user asks for newer data. */
     private val asked = MutableStateFlow(0)
+    private val askedOutside = MutableStateFlow(0)
     private val publishing = Mutex()
 
     init {
@@ -124,6 +136,7 @@ class LiveAlerts internal constructor(
             else delay(untilDue(triedAt))
             loadAll(isAsked)
         }
+        whileUsed(_outside, askedOutside, ::loadOutside)
     }
 
     /** The clock of the phone may have been set back since [last]. */
@@ -132,7 +145,7 @@ class LiveAlerts internal constructor(
     private fun isFresh(at: Long) = clock() - at in 0..<FRESH_MS
 
     /** Runs [load] every now and then while someone collects [flow] and the app is in front. */
-    private fun whileUsed(flow: MutableStateFlow<*>, load: suspend (isAsked: Boolean) -> Unit): Job = scope.launch {
+    private fun whileUsed(flow: MutableStateFlow<*>, asked: MutableStateFlow<Int> = this.asked, load: suspend (isAsked: Boolean) -> Unit): Job = scope.launch {
         var seen = asked.value
         combine(flow.subscriptionCount.map { it > 0 }, isInFront, asked) { isWatched, isInFront, asked -> (isWatched && isInFront) to asked }
             .distinctUntilChanged().collectLatest { (isUsed, asked) ->
@@ -156,6 +169,10 @@ class LiveAlerts internal constructor(
         asked.value++
     }
 
+    override fun refreshOutside() {
+        askedOutside.value++
+    }
+
     /** Ends everything that runs. */
     fun close() {
         scope.cancel()
@@ -167,22 +184,12 @@ class LiveAlerts internal constructor(
     private suspend fun loadAll(isAsked: Boolean) {
         _state.update { it.copy(isLoading = true) }
         try {
-            val known = try {
-                dataSources().all
-            } catch (e: Exception) {
-                messageOf(e)
-                // Grafana's own rules don't need them.
-                sources
-            }
-            sources = known
+            loadSourceList()
             coroutineScope {
                 launch { loadRights(isAsked) }
                 launch { loadSilences() }
                 val own = async { loadGrafana() }
-                val others = sources.withRules()
-                val gone = rules.keys - others.mapTo(HashSet()) { it.uid } - RuleSource.GRAFANA
-                gone.forEach { rules.remove(it); broken.remove(it) }
-                val all = others.map { source -> async { gate.withPermit { loadSource(source) } } }
+                val all = sources.withRules().filter { isAsked || !isFresh(sourcesTriedAt[it.uid] ?: 0) }.map { source -> async { gate.withPermit { loadSource(source) } } }
                 val problem = own.await()
                 hasList = true
                 _state.update { it.copy(problem = problem, isRefreshing = false) }
@@ -196,6 +203,34 @@ class LiveAlerts internal constructor(
             _state.update { it.copy(isLoading = false, isRefreshing = false) }
         }
     }
+
+    private suspend fun loadSourceList() {
+        try {
+            sources = dataSources().all
+            knowsSources = true
+        } catch (e: Exception) {
+            messageOf(e)
+            // Grafana's own rules don't need them. Someone who may not see any misses nothing.
+            if (knowsSources != true) knowsSources = (e as? HttpStatusException)?.code == 403
+        }
+        val gone = rules.keys + broken.keys - sources.withRules().mapTo(HashSet()) { it.uid } - RuleSource.GRAFANA
+        gone.forEach { rules.remove(it); broken.remove(it); sourcesTriedAt.remove(it) }
+    }
+
+    /** Only what data sources say themselves, and only those whose turn it is. Runs again and again while it's watched. */
+    private suspend fun loadOutside(isAsked: Boolean) {
+        loadSourceList()
+        val due = sources.withRules().filter { isAsked || untilDue(it) <= 0 }
+        coroutineScope {
+            val managers = due.mapNotNull { sources.alertmanagerOf(it.uid) }.distinct()
+            if (managers.isNotEmpty()) launch { loadSilences(managers) }
+            due.forEach { source -> launch { gate.withPermit { loadSource(source) } } }
+        }
+        publish()
+        delay(if (knowsSources == true) sources.withRules().minOfOrNull(::untilDue) ?: OUTSIDE_MS else FRESH_MS)
+    }
+
+    private fun untilDue(source: DataSourceInfo): Long = sourcesTriedAt[source.uid]?.let { (it + OUTSIDE_MS - clock()).coerceAtMost(OUTSIDE_MS) } ?: 0
 
     private suspend fun loadGrafana(): AlertsProblem? {
         val started = ++step
@@ -227,6 +262,7 @@ class LiveAlerts internal constructor(
                 rules.remove(source.uid)
             } else broken[source.uid] = from to message
         }
+        sourcesTriedAt[source.uid] = clock()
         publish()
     }
 
@@ -249,18 +285,26 @@ class LiveAlerts internal constructor(
     private suspend fun loadSilences() {
         val managers = listOf(RuleSource.GRAFANA) + sources.withRules().mapNotNull { sources.alertmanagerOf(it.uid) }.distinct()
         silences.keys.retainAll(managers.toSet())
+        loadSilences(managers)
+    }
+
+    private suspend fun loadSilences(managers: List<String>) {
         coroutineScope {
             managers.map { manager ->
                 async {
                     val started = ++step
                     try {
-                        val answer = gate.withPermit { withTimeoutOrNull(SOURCE_TIMEOUT_MS) { api.silences(manager) } } ?: return@async
+                        val answer = gate.withPermit {
+                            withTimeoutOrNull(SOURCE_TIMEOUT_MS) { api.silences(manager).also { inhibited[manager] = api.inhibited(manager) } }
+                        } ?: return@async
                         silences[manager] = answer
                         changedSilences.values.removeAll { edit -> (edit.done ?: Int.MAX_VALUE) < started && (edit.value?.first ?: manager) == manager }
-                        silencesAt = clock()
+                        if (manager == RuleSource.GRAFANA) silencesAt = clock()
                     } catch (e: Exception) {
                         // Without them the rules are still worth showing.
                         messageOf(e)
+                    } finally {
+                        if (isActive) managersTried += manager
                     }
                 }
             }.awaitAll()
@@ -279,8 +323,14 @@ class LiveAlerts internal constructor(
         }
         val rights = rights ?: AlertRights.NONE
         val sources = sources
+        val inhibited = inhibited.toMap()
+        // Others may answer in the meantime. What they say isn't in here, so they must not count as heard.
+        val answered = sourcesTriedAt.keys.toSet()
+        val managers = managersTried.toSet()
+        val knows = knowsSources
+        val isMissing = knows == false || broken.isNotEmpty()
         val shown = withContext(work) {
-            val tests = kept.mapValues { Silencing(it.value) }
+            val tests = kept.mapValues { (manager, list) -> Silencing(list, inhibited[manager].orEmpty()) }
             held.mapValues { (source, list) ->
                 val manager = if (source == RuleSource.GRAFANA) source else sources.alertmanagerOf(source)
                 val silencing = tests[manager]
@@ -301,6 +351,13 @@ class LiveAlerts internal constructor(
                 rules = if (!hasList || shown.isEmpty()) s.rules else (listOf(RuleSource.GRAFANA) + sources.map { it.uid }).distinct().flatMap { shown[it].orEmpty() },
                 silences = kept.values.flatten().sortedBy { it.endsAt }, brokenSources = broken.values.toList(),
                 canSilence = rights.canSilence, canPause = rights.canPause,
+            )
+        }
+        if (knows != null) {
+            // What is silenced must not flash up before that is known.
+            val (ready, waiting) = sources.withRules().partition { s -> s.uid in answered && sources.alertmanagerOf(s.uid).let { it == null || it in managers } }
+            _outside.value = OutsideAlerts(
+                ready.flatMap { shown[it.uid].orEmpty() }.filter { it.state == RuleState.FIRING && !it.isSilenced }, isComplete = waiting.isEmpty(), isMissing = isMissing,
             )
         }
         pages.forEach { (id, page) -> page.show(find(id, shown)) }
@@ -577,6 +634,8 @@ class LiveAlerts internal constructor(
 
     private companion object {
         const val REFRESH_MS = 30_000L
+        /** How often data sources are asked for the sake of Home, as Grafana is for its own alerts. */
+        const val OUTSIDE_MS = 60_000L
         const val MIN_PAUSE_MS = 1_000L
         /** What was loaded this shortly before isn't loaded again for another screen. */
         const val FRESH_MS = 10_000L
