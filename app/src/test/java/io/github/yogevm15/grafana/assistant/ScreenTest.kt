@@ -50,6 +50,7 @@ import io.github.yogevm15.grafana.assistant.ui.LocalContentActions
 import io.github.yogevm15.grafana.assistant.ui.StepDetailsContent
 import io.github.yogevm15.grafana.assistant.ui.UsageDetails
 import io.github.yogevm15.grafana.assistant.ui.chart.ChartCard
+import io.github.yogevm15.grafana.LeaveNothingBehind
 import okhttp3.mockwebserver.MockResponse
 import org.json.JSONObject
 import org.junit.After
@@ -76,7 +77,10 @@ import java.util.TimeZone
 @Config(sdk = [35])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ScreenTest {
-    @get:JUnitRule
+    @get:JUnitRule(order = 0)
+    val leaveNothingBehind = LeaveNothingBehind()
+
+    @get:JUnitRule(order = 1)
     val rule = createAndroidComposeRule<ComponentActivity>()
     private val grafana = FakeGrafana()
     private val opened = mutableListOf<String>()
@@ -1247,5 +1251,30 @@ class ScreenTest {
         assertEquals(1, manager.size())
         AssistantSessions.clear(rule.activity)
         assertEquals(0, manager.size())
+    }
+
+    @Test
+    fun `models and rules that are listed twice`() {
+        device(phone)
+        fun model(id: String, recommended: Boolean) = """{"id":"$id","label":"Label $id","contextLength":128000,"defaultContext":128000,"recommended":$recommended}"""
+        val text = """{"id":"o1","text":"Times are in UTC.","enabled":true}"""
+        grafana.config = {
+            grafana.json(
+                """{"configured":true,"models":[${model("a", true)},${model("a", true)}],"defaultModel":"a","efforts":[],"defaultEffort":"",
+                "orgRules":[$text,$text],"isAdmin":true}""",
+            )
+        }
+        grafana.models = { grafana.json("""{"models":[${model("a", true)},${model("b", false)},${model("b", false)}]}""") }
+        grafana.storage["rules"] = "[$text,$text]"
+        show()
+        click(hasContentDescription("Model and mode", substring = true))
+        click(hasText("Label a"))
+        until(hasText("Label b"))
+        device(phone, dark = true)
+        AssistantSessions.clear(rule.activity)
+        show()
+        click(hasContentDescription("More options"))
+        click(hasText("Settings"))
+        until(hasText("Times are in UTC."))
     }
 }
