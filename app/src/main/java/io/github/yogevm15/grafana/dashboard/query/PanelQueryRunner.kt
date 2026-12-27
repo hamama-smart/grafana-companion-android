@@ -4,6 +4,7 @@ import io.github.yogevm15.grafana.assistant.engine.obj
 import io.github.yogevm15.grafana.dashboard.frame.Frame
 import io.github.yogevm15.grafana.dashboard.frame.QueryAnswers
 import io.github.yogevm15.grafana.dashboard.frame.QueryNotice
+import io.github.yogevm15.grafana.dashboard.frame.earlier
 import io.github.yogevm15.grafana.dashboard.model.AnnotationQuery
 import io.github.yogevm15.grafana.dashboard.model.Dashboard
 import io.github.yogevm15.grafana.dashboard.model.DataSourceRef
@@ -76,6 +77,8 @@ class Annotation(
     val time: Long, /** Different from [time] for a period. */ val timeEnd: Long, val title: String?, val text: String, val tags: List<String>,
     /** As in the settings, for [io.github.yogevm15.grafana.dashboard.field.namedColor]. */
     val color: String?, val source: String, /** Alert states: "Alerting", "Normal"… */ val newState: String? = null, val panelId: Int? = null,
+    /** Set when it isn't an event but one request behind the numbers of a chart. */
+    val exemplar: Exemplar? = null,
 )
 
 /** Asks Grafana for the data of panels. Safe to use from many coroutines at once. */
@@ -101,20 +104,34 @@ class PanelQueryRunner(private val rest: GrafanaRest, private val dataSources: s
         val interval = calculateInterval(window, points, min)
         val step = Step(window, interval, points)
 
-        val scoped = scopedOf(step, isOwnTime = options.timeFrom != null || options.timeShift != null)
-        val parts = coroutineScope {
-            groupsOf(targets).map { group -> async { runGroup(group, panel, context, step, scoped) } }.awaitAll()
+        val shift = earlierBy(options, window, context.interpolator)
+        val (parts, earlier) = coroutineScope {
+            val now = async { runAll(targets, panel, context, step, isOwnTime = options.timeFrom != null || options.timeShift != null) }
+            val before = if (shift == 0L) null else async {
+                val compared = targets.filter { it.query.model.optBoolean("timeRangeCompare", true) && it.source?.name != DataSources.DASHBOARD }
+                runAll(compared, panel, context, Step(TimeWindow(window.from - shift, window.to - shift), interval, points), isOwnTime = true)
+            }
+            now.await() to before?.await().orEmpty()
         }
         // In the order of the queries, whichever answered first.
-        val frames = parts.flatMap { it.frames }.sortedBy { it.first }.map { it.second }
+        fun List<Part>.inOrder() = flatMap { it.frames }.sortedBy { it.first }.map { it.second }
+        val (exemplars, frames) = parts.inOrder().partition { it.isExemplars }
         QueryResult(
-            frames = frames.filter { it.meta.topic != ANNOTATIONS },
+            frames = frames.filter { it.meta.topic != ANNOTATIONS } +
+                earlier.inOrder().filter { it.meta.topic != ANNOTATIONS && !it.isExemplars }.map { it.earlier(shift) },
             window = window,
-            error = parts.mapNotNull { it.problem }.minByOrNull { it.first }?.second,
+            error = (parts + earlier).mapNotNull { it.problem }.minByOrNull { it.first }?.second,
             notices = frames.flatMap { it.meta.notices }.distinctBy { it.severity to it.text },
             intervalMs = interval,
-            annotations = frames.filter { it.meta.topic == ANNOTATIONS }.flatMap { eventsOf(it, null, null, panel.title) },
+            // Each table has a name of its own, for charts that mark them on separate lines.
+            annotations = frames.filter { it.meta.topic == ANNOTATIONS }.flatMapIndexed { i, f -> eventsOf(f, null, null, f.name ?: "${panel.title} ${i + 1}") } +
+                exemplars.flatMap { exemplarsOf(it, targets.firstOrNull { t -> t.query.refId == it.refId }?.source, sources, window) },
         )
+    }
+
+    private suspend fun runAll(targets: List<Target>, panel: Panel, context: QueryContext, step: Step, isOwnTime: Boolean): List<Part> = coroutineScope {
+        val scoped = scopedOf(step, isOwnTime)
+        groupsOf(targets).map { group -> async { runGroup(group, panel, context, step, scoped) } }.awaitAll()
     }
 
     /** Of all the dashboard's annotation queries that are on. [enabled] overrides what was saved, by name. */

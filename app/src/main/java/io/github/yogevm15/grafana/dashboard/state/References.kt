@@ -65,7 +65,7 @@ internal class References(
                 add(it.title)
                 add(it.url)
             }
-            panel.queryOptions.run { addAll(listOf(minInterval, timeFrom, timeShift)) }
+            panel.queryOptions.run { addAll(listOf(minInterval, timeFrom, timeShift, timeCompare)) }
         }
         val named = referencedVariables(parts).known().toMutableSet()
         // Filters go into every query, whether it mentions them or not.

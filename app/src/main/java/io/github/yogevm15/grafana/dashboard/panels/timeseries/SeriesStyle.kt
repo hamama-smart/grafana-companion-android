@@ -44,6 +44,10 @@ internal data class SeriesStyle(
     val axisLabel: String? = null,
     val hasGrid: Boolean = true,
     val hasColoredAxis: Boolean = false,
+    /** Where the chart ends, a line in the color of the axis. */
+    val hasAxisLine: Boolean = false,
+    /** At least this wide, so that charts below each other line up. */
+    val axisWidth: Float? = null,
     val softMin: Double? = null,
     val softMax: Double? = null,
     val isCentered: Boolean = false,
@@ -107,6 +111,8 @@ internal data class SeriesStyle(
                 axisLabel = custom.text("axisLabel"),
                 hasGrid = custom.optBoolean("axisGridShow", true),
                 hasColoredAxis = custom.text("axisColorMode") == "series",
+                hasAxisLine = custom.optBoolean("axisBorderShow"),
+                axisWidth = custom.opt("axisWidth").asDouble()?.toFloat()?.takeIf { it > 0 },
                 softMin = custom.opt("axisSoftMin").asDouble(),
                 softMax = custom.opt("axisSoftMax").asDouble(),
                 isCentered = custom.optBoolean("axisCenteredZero"),

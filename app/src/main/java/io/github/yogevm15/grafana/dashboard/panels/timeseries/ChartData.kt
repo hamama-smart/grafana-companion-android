@@ -2,11 +2,16 @@ package io.github.yogevm15.grafana.dashboard.panels.timeseries
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.isSpecified
+import io.github.yogevm15.grafana.dashboard.field.COMPARISON
 import io.github.yogevm15.grafana.dashboard.field.DisplayField
 import io.github.yogevm15.grafana.dashboard.field.DisplayFrame
 import io.github.yogevm15.grafana.dashboard.field.classicColor
 import io.github.yogevm15.grafana.dashboard.frame.Field
 import io.github.yogevm15.grafana.dashboard.frame.FieldType
+import io.github.yogevm15.grafana.dashboard.frame.earlierBy
+import io.github.yogevm15.grafana.dashboard.query.Annotation
+import io.github.yogevm15.grafana.dashboard.query.exemplarsOf
+import io.github.yogevm15.grafana.dashboard.query.isExemplars
 import kotlin.math.abs
 import kotlin.math.round
 
@@ -59,10 +64,14 @@ internal class Series(
     val states: List<String>? = null,
     /** Part of a candle: counts for the axis and the tooltip but has no line. */
     val isDrawn: Boolean = true,
+    /** Says that this is the data of an earlier time, such as "1 d earlier"; null for the time of the panel. */
+    val earlier: String? = null,
+    /** Which series of the panel's time an earlier one compares with, and the other way round. */
+    val pair: Any? = null,
 ) {
     /** Unique in the panel. */
     val name: String get() = this.field.name
-    val title: String get() = this.field.title
+    val title: String get() = this.field.title.let { if (earlier == null) it else "${it.removeSuffix(COMPARISON)} ($earlier)" }
 
     /** Asked for many points while a finger moves, so it has to be known without formatting them. */
     val isColoredByValue: Boolean = this.field.config.mappings.isNotEmpty() || this.field.config.color?.mode.let {
@@ -86,6 +95,8 @@ internal class ChartSource(
     val candles: Candles? = null,
     /** Why there is nothing to draw. */
     val problem: ChartProblem? = null,
+    /** Those that came as data rather than next to it. */
+    val exemplars: List<Annotation> = emptyList(),
 ) {
     /** Those a dashboard was saved without, although its legend has them. */
     val initiallyHidden: Set<String> = series.filter { it.style.isHidden }.map { it.name }.toSet()
@@ -98,21 +109,32 @@ internal sealed interface ChartProblem {
     class Unsorted(val field: String) : ChartProblem
 }
 
-/** Finds what can be drawn over time. */
-internal fun timeSource(frames: List<DisplayFrame>): ChartSource {
+/** Finds what can be drawn over time. [earlier] is what to add to the names of series of an earlier time. */
+internal fun timeSource(frames: List<DisplayFrame>, earlier: String = ""): ChartSource {
+    val exemplars = frames.filter { it.frame.isExemplars }
+    if (exemplars.isNotEmpty()) return timeSource(frames - exemplars.toSet(), earlier).run {
+        ChartSource(series, null, problem, exemplars.flatMap { exemplarsOf(it.frame) })
+    }
     val series = ArrayList<Series>()
-    var hasNumbers = false
+    // Texts are only drawn when they are all there is. Next to numbers they say what the numbers are about.
+    val hasNumbers = frames.any { frame ->
+        frame.fields.any { it.type == FieldType.NUMBER || it.type == FieldType.BOOLEAN || it.field.states != null }
+    }
     var hasTime = false
     for (frame in frames) {
         val time = frame.time
-        val drawable = frame.fields.filter { it.type == FieldType.NUMBER || it.type == FieldType.BOOLEAN }
-        hasNumbers = hasNumbers || drawable.isNotEmpty()
+        val drawable = frame.fields.filter { it.type == FieldType.NUMBER || it.type == FieldType.BOOLEAN || it.field.states != null }
         if (time == null) continue
         hasTime = true
-        val x = positions(time.field)
-        // Texts are only drawn when they are all there is. Next to numbers they say what the numbers are about.
-        val fields = drawable.ifEmpty { frame.fields.filter { it.type == FieldType.STRING } }
-        fields.mapNotNullTo(series) { seriesOf(it, x, time.config.interval, series.size) }
+        val by = frame.frame.earlierBy
+        val x = positions(time.field).let { all -> if (by == 0L) all else DoubleArray(all.size) { all[it] + by } }
+        val fields = if (hasNumbers) drawable else frame.fields.filter { it.type == FieldType.STRING }
+        fields.mapNotNullTo(series) { f ->
+            val pair = Triple(frame.frame.refId?.removeSuffix("-compare"), f.field.name, f.field.labels)
+            seriesOf(f, x, time.config.interval, series.size)?.let {
+                if (by == 0L) it.with(pair = pair) else it.with(asEarlier(it.style), series.colorOf(pair) ?: it.color, earlier, pair)
+            }
+        }
     }
     return ChartSource(
         series,
@@ -124,6 +146,17 @@ internal fun timeSource(frames: List<DisplayFrame>): ChartSource {
     )
 }
 
+private fun List<Series>.colorOf(pair: Any): Color? = firstOrNull { it.pair == pair && it.earlier == null }?.color
+
+/** Looks like the series it's compared with, but steps back behind it. */
+private fun asEarlier(style: SeriesStyle) = style.copy(
+    dashes = listOf(5f, 4f), isDotted = false, fillOpacity = style.fillOpacity * 0.3f, points = PointMode.NEVER, stackGroup = style.stackGroup + "/earlier",
+    showValues = false, thresholds = ThresholdStyle(),
+)
+
+private fun Series.with(style: SeriesStyle = this.style, color: Color = this.color, earlier: String? = this.earlier, pair: Any? = this.pair) =
+    Series(field, style, if (earlier == null) color else color.copy(alpha = color.alpha * 0.75f), points, axis, states, isDrawn, earlier, pair)
+
 /** The values of a time or number field, NaN for missing ones. */
 internal fun positions(field: Field): DoubleArray =
     if (field.type != FieldType.TIME) field.numbers else DoubleArray(field.size) { (field.values[it] as? Number)?.toDouble() ?: Double.NaN }
@@ -132,7 +165,7 @@ internal fun positions(field: Field): DoubleArray =
 internal fun seriesOf(field: DisplayField, x: DoubleArray, interval: Double?, index: Int, isDrawn: Boolean = true): Series? {
     var style = SeriesStyle.of(field.config.custom)
     if (style.isHidden && style.hidesLegend) return null
-    val states = if (field.type != FieldType.STRING) null else field.field.values.filterNotNull().map { it.toString() }.distinct()
+    val states = if (field.type != FieldType.STRING) null else field.field.states ?: field.field.values.filterNotNull().map { it.toString() }.distinct()
     if (states != null && states.size > MAX_STATES) return null
     val isBoolean = field.type == FieldType.BOOLEAN || field.config.unit in BOOLEAN_UNITS
     // There's nothing between two states.
@@ -238,6 +271,8 @@ private fun stack(series: List<Series>, given: List<Points>): List<PlacedSeries>
         xs = commonX(points)
     }
     val sums = DoubleArray(xs.size)
+    // Where at least one of them has a line, so that those above it have something to stand on.
+    val isJoined = joined(xs, points)
     val placed = points.mapIndexed { n, p ->
         val style = series[n].style
         val x = DoubleArray(xs.size)
@@ -255,7 +290,9 @@ private fun stack(series: List<Series>, given: List<Points>): List<PlacedSeries>
             val isExact = next < p.size && p.x[next] == xs[k]
             val v = when {
                 isExact -> p.y[next]
-                style.drawStyle != DrawStyle.LINE || next == 0 || next == p.size || p.starts[next] -> Double.NaN
+                style.drawStyle != DrawStyle.LINE || next == 0 || next == p.size -> Double.NaN
+                // A missing value adds nothing to those of the others.
+                p.starts[next] -> 0.0
                 // Another series has a point here, so this one needs the place on its line.
                 style.curve == Curve.STEP_AFTER -> p.y[next - 1]
                 style.curve == Curve.STEP_BEFORE -> p.y[next]
@@ -266,7 +303,7 @@ private fun stack(series: List<Series>, given: List<Points>): List<PlacedSeries>
             base[count] = sums[k]
             sums[k] += v
             top[count] = sums[k]
-            starts[count] = isBroken || isExact && p.starts[next]
+            starts[count] = isBroken || !isJoined[k]
             rows[count++] = if (isExact) p.rows[next] else -1
             isBroken = false
         }
@@ -284,6 +321,21 @@ private fun stack(series: List<Series>, given: List<Points>): List<PlacedSeries>
         k = 0
         PlacedSeries(s.series, Points(p.x, DoubleArray(p.size) { share(it, p.y[it]) }, p.starts, p.rows), base)
     }
+}
+
+/** Whether a line of any of them leads from the x before to each one. */
+private fun joined(xs: DoubleArray, points: List<Points>): BooleanArray {
+    val result = BooleanArray(xs.size)
+    for (p in points) {
+        var k = 0
+        for (i in 1 until p.size) if (!p.starts[i]) {
+            while (xs[k] <= p.x[i - 1]) if (++k == xs.size) break
+            while (k < xs.size && xs[k] <= p.x[i]) result[k++] = true
+            // The next line may start where this one ends.
+            if (k > 0) k--
+        }
+    }
+    return result
 }
 
 /** Every x of any of them, ascending, once. */

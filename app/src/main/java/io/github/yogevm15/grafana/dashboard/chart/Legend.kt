@@ -108,6 +108,8 @@ class LegendItem(
     val numbers: List<Double> = emptyList(),
     /** What to show as the name, when another one has the same. */
     val title: String = name,
+    /** Its line is, so its sample is too. */
+    val isDashed: Boolean = false,
 )
 
 /**
@@ -217,7 +219,7 @@ private fun Entry(item: LegendItem, onIsolate: (String) -> Unit, onToggle: (Stri
             .heightIn(min = 28.dp).padding(horizontal = 6.dp, vertical = 4.dp).alpha(if (item.isHidden) HIDDEN_ALPHA else 1f),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Swatch(item.color, isHollow = item.isHidden)
+        Swatch(item.color, isHollow = item.isHidden, isDashed = item.isDashed)
         val style = MaterialTheme.typography.labelMedium
         Text(
             item.title, Modifier.weight(1f, fill = false).padding(start = 6.dp), style = style.copy(textDirection = TextDirection.Content), maxLines = 1,
@@ -420,7 +422,7 @@ private fun TableRow(item: LegendItem, name: Dp, widths: List<Dp>, height: Dp, o
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(Modifier.width(name).padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Swatch(item.color, isHollow = item.isHidden)
+            Swatch(item.color, isHollow = item.isHidden, isDashed = item.isDashed)
             Text(
                 item.title, Modifier.padding(start = 6.dp), style = style.copy(textDirection = TextDirection.Content), maxLines = 1,
                 overflow = TextOverflow.Ellipsis, color = scheme.onSurfaceVariant,
