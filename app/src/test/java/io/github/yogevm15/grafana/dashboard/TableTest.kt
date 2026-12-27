@@ -3,6 +3,7 @@ package io.github.yogevm15.grafana.dashboard
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Density
+import io.github.yogevm15.grafana.assistant.ui.markdown.plainText
 import io.github.yogevm15.grafana.dashboard.field.DisplayField
 import io.github.yogevm15.grafana.dashboard.field.DisplayFrame
 import io.github.yogevm15.grafana.dashboard.field.DisplayValue
@@ -29,6 +30,7 @@ import io.github.yogevm15.grafana.dashboard.panels.table.fitColumns
 import io.github.yogevm15.grafana.dashboard.panels.table.footerOf
 import io.github.yogevm15.grafana.dashboard.panels.table.isNested
 import io.github.yogevm15.grafana.dashboard.panels.table.nextSort
+import io.github.yogevm15.grafana.dashboard.panels.table.paragraphs
 import io.github.yogevm15.grafana.dashboard.panels.table.pillTexts
 import io.github.yogevm15.grafana.dashboard.panels.table.readable
 import io.github.yogevm15.grafana.dashboard.panels.table.sampleRows
@@ -117,6 +119,14 @@ class TableTest {
         assertEquals(emptyList<String>(), pillTexts(null))
     }
 
+    @Test fun readsMarkdownAsLines() {
+        fun lines(text: String) = paragraphs(text).map { plainText(it) }
+        assertEquals(listOf("Title", "a b", "• x", "• y"), lines("# Title\n\na **b**\n\n- x\n- y"))
+        assertEquals(listOf("One", "Two", "c.png"), lines("<style>td { x }</style><p>One</p>Two<br><img src='https://a/b/c.png?d'>"))
+        assertEquals(listOf("A  B", "1  2"), lines("| A | B |\n| - | - |\n| 1 | 2 |"))
+        assertEquals(emptyList<String>(), lines(""))
+    }
+
     @Test fun sorts() {
         val names = column(texts("name", "node10", "Node9", null, "node9", "alpha"))
         val values = column(numbers("value", 2, null, 1, Double.NaN, 2))
@@ -176,8 +186,8 @@ class TableTest {
         val name = column(texts("name", "a", "b"), """{"footer": {"reducers": ["countAll"]}}""")
         val value = column(numbers("value", 1, 2), """{"footer": {"reducers": ["countAll", "lastNotNull"]}}""")
         val text = column(texts("text", "a", "b"), """{"footer": {"reducers": ["sum"]}}""")
-        assertNull(footerOf(listOf(column(numbers("a"))), intArrayOf(), "Count"))
-        val footer = footerOf(listOf(name, value, text), intArrayOf(1, 0), "Count")!!
+        assertNull(footerOf(listOf(column(numbers("a"))), intArrayOf()) { it })
+        val footer = footerOf(listOf(name, value, text), intArrayOf(1, 0)) { it }!!
         assertEquals("2", footer[0].single().value)
         assertEquals(listOf(null, "2"), footer[1].map { it.value })
         assertTrue(footer[2].isEmpty())
@@ -229,7 +239,7 @@ class TableTest {
         assertEquals(400, widths(400, text to 220, text to 220).sum())
         assertEquals(706, widths(400, text to 300, number to 300, number to 200).sum())
         // The third column peeks out.
-        assertEquals(352, widths(400, text to 194, text to 200, number to 500).take(2).sum())
+        assertEquals(352, widths(400, text to 194, text to 300, number to 500).take(2).sum())
         assertTrue(widths(0, text to 100).all { it >= 0 })
     }
 

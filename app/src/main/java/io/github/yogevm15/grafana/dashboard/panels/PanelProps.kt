@@ -68,6 +68,8 @@ class PanelType(
     val isFullBleed: Boolean = false,
     /** Gets up to [maxHeight] on a phone, but only takes what it needs. For those that don't fill the height they're offered. */
     val hugsContent: Boolean = false,
+    /** Takes less than its height on the web when it has little to show, where nothing else stands beside it. */
+    val shrinks: Boolean = false,
     /** Fills the space it's given. Never scrolls sideways unless it's [PanelProps.isExpanded], except for tables. */
     val view: @Composable (PanelProps, Modifier) -> Unit,
 )

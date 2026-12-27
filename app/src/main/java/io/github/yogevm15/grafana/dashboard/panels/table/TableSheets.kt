@@ -65,12 +65,16 @@ import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.assistant.ui.LocalContentActions
 import io.github.yogevm15.grafana.assistant.ui.SheetTitle
 import io.github.yogevm15.grafana.assistant.ui.markdown.CopyButton
-import io.github.yogevm15.grafana.assistant.ui.markdown.Markdown
 import io.github.yogevm15.grafana.dashboard.field.ResolvedLink
+import io.github.yogevm15.grafana.dashboard.model.Panel
+import io.github.yogevm15.grafana.dashboard.panels.PanelProps
+import io.github.yogevm15.grafana.dashboard.panels.content.TextPanel
 import io.github.yogevm15.grafana.ui.components.Loading
 import java.text.NumberFormat
+import java.time.ZoneOffset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 /** Everything in one row, with room to read it. [position] counts the rows as they're shown. */
 @Composable
@@ -114,13 +118,13 @@ private fun Detail(column: TableColumn, row: Int, style: TableStyle, copy: (Stri
     }
     Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 10.dp, bottom = 10.dp)) {
         Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(column.name, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+            Text(column.title, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
             when {
                 text.isEmpty() -> Text(stringResource(R.string.dash_table_empty_value), style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
                 look == CellLook.Pills -> FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     column.pills(row).forEach { PillView(it, style) }
                 }
-                look == CellLook.Rich -> Markdown(text)
+                look == CellLook.Rich -> RichDetail(text, style)
                 look == CellLook.Links -> Unit
                 look == CellLook.Json || text.startsWith("{\n") || text.startsWith("[\n") -> Surface(shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerHigh) {
                     SelectionContainer {
@@ -142,15 +146,25 @@ private fun Detail(column: TableColumn, row: Int, style: TableStyle, copy: (Stri
             if (links.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 links.forEach { link ->
                     AssistChip(
-                        onClick = { style.onLinks(column.name, listOf(link)) },
+                        onClick = { style.host.openLinks(column.title, listOf(link)) },
                         label = { Text(link.title.ifEmpty { stringResource(R.string.dash_table_open_link) }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, Modifier.size(AssistChipDefaults.IconSize)) },
                     )
                 }
             }
         }
-        if (text.isNotEmpty()) CopyButton(stringResource(R.string.dash_table_copy, column.name), Modifier.alpha(0.75f)) { copy(text) }
+        if (text.isNotEmpty()) CopyButton(stringResource(R.string.dash_table_copy, column.title), Modifier.alpha(0.75f)) { copy(text) }
     }
+}
+
+/** Markdown with all it can have, as a text panel shows it. */
+@Composable
+private fun RichDetail(text: String, style: TableStyle) {
+    val props = remember(text, style) {
+        val panel = Panel("cell", 0, "text", "", options = JSONObject().put("mode", "markdown").put("content", text))
+        PanelProps(panel.key, panel, emptyList(), style.window, ZoneOffset.UTC, style.isDark, host = style.host)
+    }
+    TextPanel(props, Modifier.fillMaxWidth())
 }
 
 private const val MAX_SHOWN = 20_000
@@ -180,7 +194,7 @@ internal fun FilterChoices(column: TableColumn, count: Int, selected: Set<String
     val number = remember { NumberFormat.getIntegerInstance() }
     Column(modifier.fillMaxWidth().imePadding()) {
         Row(Modifier.padding(start = 24.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            SheetTitle(stringResource(R.string.dash_table_filter, column.name), Modifier.weight(1f))
+            SheetTitle(stringResource(R.string.dash_table_filter, column.title), Modifier.weight(1f))
             TextButton({ onSelect(emptySet()) }, enabled = selected.isNotEmpty()) { Text(stringResource(R.string.assistant_clear)) }
         }
         val all = choices

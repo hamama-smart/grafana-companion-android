@@ -30,7 +30,7 @@ val PANEL_TYPES: Map<String, PanelType> = mapOf(
     "stat" to PanelType(canShareRow = true, minHeight = 104.dp, maxHeight = 200.dp, isFullBleed = true) { p, m -> StatPanel(p, m) },
     "gauge" to PanelType(canShareRow = true, minHeight = 148.dp, maxHeight = 280.dp) { p, m -> GaugePanel(p, m) },
     "bargauge" to PanelType(minHeight = 120.dp) { p, m -> BarGaugePanel(p, m) },
-    "table" to PanelType(minHeight = 240.dp, maxHeight = 560.dp, isFullBleed = true) { p, m -> TablePanel(p, m) },
+    "table" to PanelType(minHeight = 240.dp, maxHeight = 560.dp, isFullBleed = true, shrinks = true) { p, m -> TablePanel(p, m) },
     "barchart" to PanelType(minHeight = 240.dp, maxHeight = 400.dp) { p, m -> BarChartPanel(p, m) },
     "piechart" to PanelType(minHeight = 240.dp) { p, m -> PieChartPanel(p, m) },
     "histogram" to PanelType(minHeight = 240.dp, maxHeight = 400.dp) { p, m -> HistogramPanel(p, m) },

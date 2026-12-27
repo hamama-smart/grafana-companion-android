@@ -139,9 +139,10 @@ internal fun ColumnScope.PanelContent(
     placed: PlacedPanel, env: PanelEnv, type: PanelType?, state: PanelState, picture: Picture?, content: Content,
     isSmall: Boolean, isExpanded: Boolean = false,
 ) {
-    val hugs = type?.hugsContent == true && content == Content.DATA && !isExpanded
+    val shrinks = type?.shrinks == true && content == Content.DATA && !isExpanded
+    val hugs = shrinks || type?.hugsContent == true && content == Content.DATA && !isExpanded
     val fades = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
-    val fill = if (hugs) Modifier else Modifier.weight(1f)
+    val fill = if (hugs && !shrinks) Modifier else Modifier.weight(1f, fill = !shrinks)
     // The number of points to ask for depends on the width.
     val measured = fill.fillMaxWidth().onSizeChanged { if (it.width > 0) env.controller.setPanelWidth(placed.id, it.width) }
     AnimatedContent(

@@ -6,10 +6,11 @@ import io.github.yogevm15.grafana.assistant.engine.arr
 import io.github.yogevm15.grafana.assistant.engine.obj
 import io.github.yogevm15.grafana.assistant.engine.objects
 import io.github.yogevm15.grafana.assistant.engine.strings
+import io.github.yogevm15.grafana.assistant.ui.markdown.Block
+import io.github.yogevm15.grafana.assistant.ui.markdown.Inline
 import io.github.yogevm15.grafana.assistant.ui.markdown.parseMarkdown
 import io.github.yogevm15.grafana.assistant.ui.markdown.plainText
 import io.github.yogevm15.grafana.assistant.ui.markdown.parseInline
-import io.github.yogevm15.grafana.assistant.ui.markdown.prose
 import io.github.yogevm15.grafana.dashboard.field.DisplayField
 import io.github.yogevm15.grafana.dashboard.field.DisplayFrame
 import io.github.yogevm15.grafana.dashboard.field.DisplayValue
@@ -80,7 +81,9 @@ enum class CellAlign { START, CENTER, END }
 @Immutable
 class TableColumn(val field: DisplayField) {
     private val custom = field.config.custom
+    /** What sorting and filters know it by. */
     val name: String get() = this.field.name
+    val title: String get() = this.field.title
     val look: CellLook = cellLook(field)
 
     val align: CellAlign = when (custom.text("align")) {
@@ -102,20 +105,17 @@ class TableColumn(val field: DisplayField) {
     val isSortable: Boolean = custom.optBoolean("sortable", true)
     val hasHeader: Boolean = !custom.optBoolean("hideHeader")
 
-    private val range: Pair<Double, Double> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        val finite = field.field.numbers.filter { it.isFinite() }
-        val min = field.config.min ?: finite.minOrNull() ?: 0.0
-        val max = field.config.max ?: finite.maxOrNull() ?: 100.0
-        if (max > min) min to max else min to min + 1
-    }
+    fun matches(name: String): Boolean = this.name == name || title == name
 
     /** Where a value is between the smallest and the largest, for gauges. */
-    fun fraction(value: Double): Float =
-        if (value.isNaN()) 0f else ((value - range.first) / (range.second - range.first)).coerceIn(0.0, 1.0).toFloat()
+    fun fraction(value: Double): Float {
+        val span = field.max - field.min
+        return if (value.isNaN() || !(span > 0)) 0f else ((value - field.min) / span).coerceIn(0.0, 1.0).toFloat()
+    }
 
     /** The colors of values from the smallest to the largest. */
     val scale: List<Color> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        List(SCALE_STEPS) { i -> field.display(range.first + (range.second - range.first) * i / (SCALE_STEPS - 1)).color }
+        List(SCALE_STEPS) { i -> field.display(field.min + (field.max - field.min) * i / (SCALE_STEPS - 1)).color }
     }
 
     /** What a cell shows, without its links. */
@@ -128,9 +128,9 @@ class TableColumn(val field: DisplayField) {
     fun text(row: Int): String = when (look) {
         CellLook.Json -> json(row, 0)
         CellLook.Pills -> pills(row).joinToString(", ") { it.text }
-        CellLook.Rich -> parseMarkdown(field.at(row).full).firstOrNull()?.let { plainText(parseInline(it.prose())) }.orEmpty()
+        CellLook.Rich -> paragraphs(field.at(row).full).joinToString("\n") { plainText(it) }
         CellLook.Links -> field.links(row).joinToString(", ") { it.title.ifEmpty { it.url } }
-        else -> value(row).full
+        else -> value(row).full.trim()
     }
 
     fun json(row: Int, indent: Int): String = when (val raw = field.field.values.getOrNull(row)) {
@@ -158,6 +158,35 @@ class TableColumn(val field: DisplayField) {
         Pill(label, color ?: classicColor(label.hashCode(), field.isDark))
     }
 }
+
+private val HIDDEN = Regex("<(style|script)\\b.*?</\\1>|<!--.*?-->", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+private val PICTURES = Regex("<img\\b[^>]*?\\bsrc=[\"']([^\"']*)[\"'][^>]*>", RegexOption.IGNORE_CASE)
+private val BREAKS = Regex("</?(?:p|div|br|li|tr|dt|dd|h\\d)\\b[^>]*>", RegexOption.IGNORE_CASE)
+private val TAGS = Regex("</?[a-zA-Z][^>]*>")
+
+/** The lines of a Markdown text. Cells have no room for more than words, so of HTML only those are left. */
+internal fun paragraphs(text: String): List<List<Inline>> {
+    val plain = if ('<' !in text) text
+    else text.replace(HIDDEN, "").replace(PICTURES) { "[${fileName(it.groupValues[1])}](${it.groupValues[1]})" }.replace(BREAKS, "\n\n").replace(TAGS, "")
+    return parseMarkdown(plain).flatMap(::linesOf)
+}
+
+private fun linesOf(block: Block): List<List<Inline>> = when (block) {
+    is Block.Heading -> listOf(listOf(Inline.Strong(parseInline(block.text))))
+    is Block.Paragraph -> block.text.split('\n').filter { it.isNotBlank() }.map { parseInline(it.trim()) }
+    is Block.Code -> block.code.lines().filter { it.isNotBlank() }.map { listOf(Inline.Code(it)) }
+    is Block.Quote -> block.blocks.flatMap(::linesOf)
+    is Block.Items -> block.items.flatMapIndexed { i, item ->
+        val mark = Inline.Text(if (block.ordered) "${block.start + i}. " else "• ")
+        item.blocks.flatMap(::linesOf).mapIndexed { n, line -> listOf(if (n == 0) mark else Inline.Text("   ")) + line }
+    }
+    is Block.Table -> (listOf(block.header) + block.rows).mapIndexed { i, row ->
+        row.flatMapIndexed { n, cell -> (if (n > 0) listOf(Inline.Text("  ")) else emptyList()) + parseInline(cell) }.let { if (i == 0) listOf(Inline.Strong(it)) else it }
+    }
+    Block.Rule -> emptyList()
+}
+
+internal fun fileName(url: String): String = url.substringBefore('?').trimEnd('/').substringAfterLast('/')
 
 private const val SCALE_STEPS = 33
 

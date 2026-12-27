@@ -4,6 +4,15 @@
     <string name="dash_table_not_sorted">Not sorted</string>
     <string name="dash_table_sorted_up">Sorted, lowest first</string>
     <string name="dash_table_sorted_down">Sorted, highest first</string>
+    <string name="dash_table_sort_filter">Sort or filter</string>
+    <string name="dash_table_lowest">Lowest first</string>
+    <string name="dash_table_highest">Highest first</string>
+    <string name="dash_table_a_to_z">A to Z</string>
+    <string name="dash_table_z_to_a">Z to A</string>
+    <string name="dash_table_oldest">Oldest first</string>
+    <string name="dash_table_newest">Newest first</string>
+    <string name="dash_table_filter_action">Filter</string>
+    <string name="dash_table_filtered">Filtered</string>
     <string name="dash_table_filter">Filter %1$s</string>
     <string name="dash_table_filter_search">Search, or compare like &gt; 80</string>
     <string name="dash_table_select_found">Select all found</string>
