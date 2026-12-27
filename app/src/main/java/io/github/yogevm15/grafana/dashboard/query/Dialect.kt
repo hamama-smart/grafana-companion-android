@@ -95,6 +95,14 @@ internal object LuceneDialect : Dialect() {
         return model.put("query", withFilters(text, env.filters))
     }
 
+    /** Grafana 9 only names the frames. Their labels are said in these names already. */
+    override fun finish(frames: List<Frame>, queries: List<SourceQuery>): List<Frame> = frames.map { frame ->
+        if (frame.name.isNullOrEmpty() || frame.fields.none { "metricId" in it.labels }) return@map frame
+        frame.copy(fields = frame.fields.map { f ->
+            if ("metricId" !in f.labels || f.config.displayNameFromDS != null) f else f.copy(config = f.config.copy(displayNameFromDS = frame.name))
+        })
+    }
+
     private fun withFilters(query: String, filters: List<AdHocFilter>): String {
         val parts = filters.mapNotNull { f ->
             val key = f.key.replace(":", "\\:")

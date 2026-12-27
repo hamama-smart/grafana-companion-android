@@ -318,6 +318,14 @@ class QueryRunnerTest {
     }
 
     @Test
+    fun `calls series of Elasticsearch what older servers call their frames`() {
+        val old = """{"schema":{"refId":"A","name":"web Average","fields":[{"name":"Time","type":"time"},{"name":"Value","type":"number","labels":{"host":"web","metricId":"1"}}]},"data":{"values":[[1],[2]]}}"""
+        answer = { results("A" to listOf(old, old.replace("web", "db"))) }
+        val frames = run(query("A", "es", """{"query":"*"}""")).frames
+        assertEquals(listOf("web Average", "db Average"), frames.map { fieldName(it.fields[1], it, frames) })
+    }
+
+    @Test
     fun `makes one table of Loki's values at a moment`() {
         answer = { results("A" to listOf(series("A", """{"level":"info"}""", "7", "5", "numeric-multi"), series("A", """{"app":"x","level":"error"}""", "3", "5", "numeric-multi"))) }
         for (kind in listOf(""""queryType":"instant"""", """"instant":true,"range":false""")) {
