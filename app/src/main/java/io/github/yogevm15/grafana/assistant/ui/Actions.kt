@@ -43,9 +43,12 @@ sealed interface LinkTarget {
 /** Paths that are files or actions, not pages of the app. */
 private val NOT_PAGES = Regex("^/(api|apis|public|render|avatar|logout)(/|$)")
 
-fun linkTarget(url: String, baseUrl: String): LinkTarget? {
+/** [ownUrl] is what the server calls itself, which may differ from the address the app reaches it at. Its tools make links with that. */
+fun linkTarget(url: String, baseUrl: String, ownUrl: String = ""): LinkTarget? {
     val link = url.trim()
     if (link.isEmpty() || link.startsWith("#")) return null
+    val own = ownUrl.trimEnd('/')
+    if (own.isNotEmpty() && (link == own || link.startsWith("$own/") || link.startsWith("$own?"))) return linkTarget("/" + link.removePrefix(own).removePrefix("/"), baseUrl)
     val base = baseUrl.trimEnd('/')
     val subPath = base.substringAfter("://").substringAfter('/', "").let { if (it.isEmpty()) "" else "/$it" }
     val path = when {

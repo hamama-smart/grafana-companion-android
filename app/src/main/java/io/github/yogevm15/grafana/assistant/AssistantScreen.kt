@@ -199,7 +199,7 @@ private fun rememberContentActions(
     return remember(controller, context) {
         ContentActions(
             openUrl = { url ->
-                when (val target = linkTarget(url, controller.session.baseUrl.toString())) {
+                when (val target = linkTarget(url, controller.session.baseUrl.toString(), controller.ownUrl)) {
                     is LinkTarget.Grafana -> open(target.path)
                     is LinkTarget.External -> context.start(Intent(Intent.ACTION_VIEW, Uri.parse(target.url)))
                     null -> Unit

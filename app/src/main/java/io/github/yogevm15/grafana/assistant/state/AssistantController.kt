@@ -166,6 +166,9 @@ class AssistantController(
 
     /** The time zone the user reads Grafana in. */
     val zone: ZoneId get() = info?.zone ?: ZoneId.systemDefault()
+
+    /** What the server calls itself in links. */
+    val ownUrl: String get() = info?.ownUrl.orEmpty()
     private var infoAt = 0L
     private var mcpTools: List<McpTool>? = null
     private var mcpToolsAt = 0L

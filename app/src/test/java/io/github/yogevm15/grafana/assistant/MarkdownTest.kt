@@ -124,4 +124,13 @@ class LinkTest {
         assertNull(exploreQuery("sql", "select 1", listOf(prom), 1))
         assertNull(exploreQuery("python", "x", listOf(prom), 1))
     }
+
+    @Test
+    fun `a link the server made by its own address opens in the app`() {
+        // Grafana calls itself http://localhost:3000 until an admin sets its address, and its tools make links with that.
+        val own = "http://localhost:3000/"
+        assertEquals(LinkTarget.Grafana("/d/abc?from=now-1h"), linkTarget("http://localhost:3000/d/abc?from=now-1h", base, own))
+        assertEquals(LinkTarget.External("http://localhost:30001/d/abc"), linkTarget("http://localhost:30001/d/abc", base, own))
+        assertEquals(LinkTarget.External("https://example.org/x"), linkTarget("https://example.org/x", base, ""))
+    }
 }
