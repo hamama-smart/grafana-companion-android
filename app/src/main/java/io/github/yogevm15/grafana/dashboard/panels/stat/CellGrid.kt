@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.floor
 import kotlin.math.max
 
 /** How many values stand next to each other, and how big each cell is. */
@@ -25,8 +26,17 @@ internal fun gridShape(count: Int, columns: Int, width: Dp, height: Dp, gap: Dp,
     val whole = (height - gap * (rows - 1)) / rows
     val scrolls = whole < minHeight && rows > 1
     val each = (width - gap * (columns - 1)) / columns
-    return GridShape(columns, rows, each.coerceAtLeast(0.dp), (if (scrolls) minHeight else whole).coerceAtLeast(0.dp), scrolls)
+    val rowHeight = (if (scrolls) peekingHeight(height, minHeight, gap) else whole).coerceAtLeast(0.dp)
+    return GridShape(columns, rows, each.coerceAtLeast(0.dp), rowHeight, scrolls)
 }
+
+/** At least [least] for each row, and as much more as lets half a row show at the bottom, as a sign that there is more. */
+private fun peekingHeight(height: Dp, least: Dp, gap: Dp): Dp {
+    val whole = floor((height - least * PEEK) / (least + gap)).coerceAtLeast(1f)
+    return ((height - gap * whole) / (whole + PEEK)).coerceIn(least, least * 1.6f)
+}
+
+private const val PEEK = 0.55f
 
 /** The shape for which [score] is highest. Only looks at as many columns as can make sense. */
 internal inline fun bestGrid(

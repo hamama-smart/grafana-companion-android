@@ -62,6 +62,8 @@ internal class StatOptions(
     val colorMode: String = "value",
     val hasGraph: Boolean = true,
     val isCentered: Boolean = false,
+    /** Then the name of a single value takes the place of the title. */
+    val isUntitled: Boolean = false,
     /** value, name, value_and_name, none, or auto for names only when there's more than one value. */
     val textMode: String = "auto",
     val orientation: String = "auto",
@@ -71,17 +73,20 @@ internal class StatOptions(
     val sizes: TextSizes = TextSizes(),
 ) {
     val isColored: Boolean get() = colorMode.startsWith("background")
+    val showsValue: Boolean get() = textMode != "name" && textMode != "none"
 
     companion object {
         fun of(panel: Panel): StatOptions = panel.options.let { o ->
             val textMode = o.text("textMode") ?: "auto"
             // A name someone wrote is there to be seen, also next to a single value.
             val isNamed = panel.fieldConfig.defaults.displayName != null || panel.title.isBlank()
+            val names = if (textMode == "auto" && isNamed) "value_and_name" else textMode
             StatOptions(
                 colorMode = o.text("colorMode") ?: "value",
                 hasGraph = o.text("graphMode") != "none",
-                isCentered = o.text("justifyMode") == "center" || panel.title.isBlank(),
-                textMode = if (textMode == "auto" && isNamed) "value_and_name" else textMode,
+                isCentered = o.text("justifyMode") == "center" || panel.title.isBlank() && names == "value",
+                isUntitled = panel.title.isBlank(),
+                textMode = names,
                 orientation = o.text("orientation") ?: "auto",
                 isWide = o.optBoolean("wideLayout", true),
                 showsChange = o.optBoolean("showPercentChange", false),
@@ -115,80 +120,136 @@ internal fun StatValues(
         // The title above already keeps its distance.
         val height = ((if (constraints.hasBoundedHeight) maxHeight else 200.dp) - outer).coerceAtLeast(0.dp)
         val longest = remember(values, writer) { values.sortedByDescending { it.text.length + it.value.suffix.length / 2 }.take(4) }
-        val shape = remember(values, options, width, height, writer) {
-            statGrid(values.size, longest, options, showsName, writer, density, width, height)
-        }
-        val valueSize = remember(shape, longest, options) {
+        val look = StatLook(
+            options, values.size == 1, showsName, isTile,
+            hasChange = options.showsChange && options.showsValue && values.any { it.change?.isNaN() == false },
+        )
+        val shape = remember(values, look, width, height, writer) { statGrid(values.size, longest, look, writer, density, width, height) }
+        val valueSize = remember(shape, longest, look) {
             // The same size everywhere, except for a value that's much longer than the others.
-            val fits = longest.map { v -> with(density) { valueSize(v, options, showsName, writer, shape.width, shape.height, isTile) } }
+            val fits = longest.map { v -> with(density) { valueSize(v, look, writer, shape.width, shape.height) } }
             maxOf(fits.min(), minOf(fits.max(), with(density) { 20.dp.toPx() }))
         }
         val valueRoom = remember(valueSize, longest) { longest.maxOf { writer.width(it, valueSize) } }
         CellGrid(values.size, shape, GAP, padding = PaddingValues(start = outer, end = outer, bottom = outer), stretchLast = true) { i, cell ->
-            StatCell(values[i], i, motion, options, showsName, valueSize, valueRoom, writer, isDark, isTile, from, to, onOpen, cell)
+            StatCell(values[i], i, motion, look, valueSize, valueRoom, writer, isDark, from, to, onOpen, cell)
         }
     }
 }
 
+/** What all cells of a panel have in common. */
+private data class StatLook(
+    val options: StatOptions,
+    val isAlone: Boolean,
+    val showsName: Boolean,
+    val isTile: Boolean,
+    /** Some of the values have a change to show. */
+    val hasChange: Boolean,
+) {
+    /** The change is below the value, in the same place for all of them. A single value has it beside, if it fits. */
+    val stacksChange: Boolean get() = hasChange && !isAlone
+    val canBeRow: Boolean get() = showsName && options.isWide && options.textMode != "name" && !options.isCentered
+}
+
 private fun statGrid(
-    count: Int, longest: List<ReducedValue>, options: StatOptions, showsName: Boolean, writer: ValueWriter, density: Density, width: Dp, height: Dp,
+    count: Int, longest: List<ReducedValue>, look: StatLook, writer: ValueWriter, density: Density, width: Dp, height: Dp,
 ): GridShape {
-    fun minHeight(columns: Int) = when {
-        columns == 1 -> 40.dp * density.fontScale.coerceIn(1f, 1.4f)
-        showsName -> 56.dp * density.fontScale.coerceIn(1f, 1.3f)
-        else -> 40.dp
-    }
+    val scale = density.fontScale.coerceIn(1f, 1.4f)
+    fun minHeight(columns: Int): Dp = when {
+        // As a row, with the change below the value when there's no room beside it.
+        columns == 1 && width >= NARROWEST_ROW && look.canBeRow -> if (look.hasChange && width < CHANGE_BESIDE) 52.dp else 40.dp
+        look.showsName -> if (look.hasChange) 78.dp else 58.dp
+        else -> if (look.hasChange) 58.dp else 40.dp
+    } * scale
     if (count == 1) return gridShape(1, 1, width, height, GAP, 0.dp)
-    if (options.orientation == "horizontal") return gridShape(count, 1, width, height, GAP, minHeight(1))
+    if (look.options.orientation == "horizontal") return gridShape(count, 1, width, height, GAP, minHeight(1))
     val columns = gridShape(count, count, width, height, GAP, minHeight(count))
-    if (options.orientation == "vertical" && columns.width >= 72.dp) return columns
+    if (look.options.orientation == "vertical" && columns.width >= 72.dp) return columns
     return bestGrid(count, width, height, GAP, 80.dp, ::minHeight) { shape ->
-        val size = with(density) { longest.minOf { valueSize(it, options, showsName, writer, shape.width, shape.height, true) }.toDp() }
-        val name = if (showsName) longest.maxOf { it.title.length } * 7f + 24f else 0f
+        val size = with(density) { longest.minOf { valueSize(it, look, writer, shape.width, shape.height) }.toDp() }
+        val name = if (look.showsName) longest.maxOf { it.title.length } * 7f + 24f else 0f
         minOf(size.value, 44f) * (0.6f + 0.4f * minOf(1f, shape.width.value / name.coerceAtLeast(1f)))
     }
 }
 
-/** Where things go in a cell, in pixels. Text and graph never share the same place. */
-private class StatSpace(density: Density, val width: Float, val height: Float, options: StatOptions, showsName: Boolean, isTile: Boolean) {
-    val side = with(density) { if (isTile) minOf(12.dp.toPx(), width * 0.1f) else 16.dp.toPx() }
+/** Where a name and a value next to each other still can be read. */
+private val NARROWEST_ROW = 150.dp
+private val CHANGE_BESIDE = 260.dp
+
+/** Where things go in a cell, in pixels. */
+private class StatSpace(density: Density, val width: Float, val height: Float, look: StatLook) {
+    private val options = look.options
     /** Name, graph and value next to each other, for low and wide cells. */
-    val isRow = showsName && options.isWide && options.textMode != "name" && !options.isCentered && width > height * 2.5f &&
-        with(density) { width > 220.dp.toPx() || height < 52.dp.toPx() }
-    val showsValue = options.textMode != "name" && options.textMode != "none"
-    val showsName = showsName && (isRow || height > with(density) { 44.dp.toPx() } || !showsValue)
+    val isRow = look.canBeRow && width > height * 2.5f && with(density) {
+        width >= NARROWEST_ROW.toPx() && (look.isTile && width > 220.dp.toPx() || height < 60.dp.toPx())
+    }
+    val side = with(density) { if (look.isTile) minOf(12.dp.toPx(), width * 0.1f) else 16.dp.toPx() }
+    val showsName = look.showsName && (isRow || height > with(density) { 44.dp.toPx() } || !options.showsValue)
+    /** There's only room for a hint of the graph behind the text. */
+    val isGraphBehind = options.hasGraph && options.showsValue && !isRow && look.isTile &&
+        with(density) { height < (if (showsName) 84.dp else 60.dp).toPx() + if (look.hasChange) 18.dp.toPx() else 0f }
+    /** Of the height, for a graph below the text. */
+    private val graphShare = if (showsName && height < with(density) { 110.dp.toPx() }) 0.3f else 0.38f
     val graph = with(density) {
         when {
-            !options.hasGraph || isRow || height < (if (showsName) 68.dp else 48.dp).toPx() -> 0f
+            !options.hasGraph || isRow || isGraphBehind || height < 48.dp.toPx() -> 0f
             options.textMode == "none" -> height * 0.8f
-            else -> (height * 0.4f).coerceAtMost(maxOf(120.dp.toPx(), height * 0.3f))
+            else -> (height * graphShare).coerceAtMost(maxOf(120.dp.toPx(), height * 0.3f))
         }
     }
-    val top = with(density) { if (isTile) minOf(10.dp.toPx(), height * 0.1f) else minOf(2.dp.toPx(), height * 0.04f) }
-    val bottom = with(density) { if (graph > 0f) graph + 2.dp.toPx() else minOf((if (isTile) 10.dp else 14.dp).toPx(), height * 0.12f) }
-    val inner = (width - 2 * side).coerceAtLeast(1f)
+    val top = with(density) {
+        when {
+            look.isTile -> minOf(10.dp.toPx(), height * 0.1f)
+            options.isUntitled -> minOf(10.dp.toPx(), height * 0.12f)
+            else -> minOf(2.dp.toPx(), height * 0.04f)
+        }
+    }
+    val bottom = with(density) { if (graph > 0f) graph + 2.dp.toPx() else minOf((if (look.isTile) 10.dp else 14.dp).toPx(), height * 0.12f) }
+    /** For texts. A number without a tile may come a little closer to the end of the card. */
+    val inner = (width - side - if (look.isTile || isRow) side else with(density) { 10.dp.toPx() }).coerceAtLeast(1f)
     val room = (height - top - bottom).coerceAtLeast(1f)
     val nameSize = with(density) {
-        options.sizes.title?.toPx()?.coerceIn(1f, maxOf(1f, height * 0.4f)) ?: minOf(
-            13.dp.toPx() * fontScale.coerceAtMost(1.5f) * (1f + ((minOf(width, height * 1.6f) - 160.dp.toPx()) / 1200.dp.toPx()).coerceIn(0f, 0.6f)),
-            height * if (isRow) 0.34f else 0.27f,
+        val scale = fontScale.coerceAtMost(1.5f)
+        options.sizes.title?.let { maxOf(it, 12.dp * scale) }?.toPx()?.coerceIn(1f, maxOf(1f, height * 0.4f))
+            // Like the titles of the cards beside it.
+            ?: if (options.isUntitled && !look.isTile) minOf(14.dp.toPx() * scale, height * 0.2f)
+            else minOf(
+                13.dp.toPx() * scale * (1f + ((minOf(width, height * 1.6f) - 160.dp.toPx()) / 1200.dp.toPx()).coerceIn(0f, 0.6f)),
+                height * if (isRow) 0.34f else if (look.hasChange) 0.2f else 0.27f,
+            )
+    }
+    val nameHeight = if (showsName && !isRow) nameSize * 1.3f else 0f
+    val changeSize = with(density) {
+        options.sizes.percent?.toPx()?.coerceIn(1f, maxOf(1f, height * 0.3f)) ?: minOf(
+            maxOf((if (look.isTile) 12.dp else 13.dp).toPx() * fontScale.coerceAtMost(1.4f), room * 0.17f),
+            room * if (isRow || !look.stacksChange) 0.4f else 0.24f, 28.dp.toPx(),
         )
     }
-    val changeSize = with(density) {
-        options.sizes.percent?.toPx()?.coerceIn(1f, maxOf(1f, height * 0.3f))
-            ?: minOf(maxOf(13.dp.toPx() * fontScale.coerceAtMost(1.4f), room * 0.17f), room * 0.4f, 28.dp.toPx())
+    val isChangeBeside = isRow && width >= with(density) { CHANGE_BESIDE.toPx() }
+    val changeHeight = if (look.stacksChange && !isChangeBeside) changeSize * 1.25f else 0f
+    val numberWidth = if (!isRow) inner else inner * if (isChangeBeside) 0.42f else 0.5f
+    val numberHeight = with(density) {
+        val free = when {
+            isRow -> height * 0.9f
+            // As much as with a graph, so that cards beside each other have numbers of the same size.
+            graph == 0f && !look.isTile -> minOf(room, height * (1 - graphShare) - top - 2.dp.toPx()) - nameHeight
+            else -> room - nameHeight
+        }
+        (free - changeHeight).coerceAtLeast(1f)
     }
 }
 
-private fun Density.valueSize(
-    value: ReducedValue, options: StatOptions, showsName: Boolean, writer: ValueWriter, width: Dp, height: Dp, isTile: Boolean,
-): Float {
-    val space = StatSpace(this, width.toPx(), height.toPx(), options, showsName, isTile)
-    val chosen = options.sizes.value?.toPx()
-    if (space.isRow) return writer.fit(value, space.inner * 0.42f, minOf(space.height * 0.8f, (chosen ?: 30.dp.toPx()) * ValueWriter.LINE))
-    val most = chosen ?: (28.dp.toPx() + 0.14f * minOf(space.width, space.height * 1.6f))
-    val room = space.room - if (space.showsName) space.nameSize * 1.3f else 0f
-    return minOf(writer.fit(value, space.inner, room), most)
+private fun Density.valueSize(value: ReducedValue, look: StatLook, writer: ValueWriter, width: Dp, height: Dp): Float {
+    val space = StatSpace(this, width.toPx(), height.toPx(), look)
+    // A size was chosen for a place on a large screen. In a card of its own here, it doesn't have to be that small.
+    val chosen = look.options.sizes.value?.let { if (look.isTile) it else maxOf(it, 28.dp) }?.toPx()
+    val most = when {
+        chosen != null -> chosen
+        space.isRow -> 30.dp.toPx()
+        // Not much bigger in a narrow card than a longer number beside it can be.
+        else -> minOf(28.dp.toPx() + 0.14f * minOf(space.width, space.height * 1.6f), space.width * 0.28f)
+    }
+    return minOf(writer.fit(value, space.numberWidth, space.numberHeight), most)
 }
 
 /** The change in percent without its sign, or null when there's none to speak of. */
@@ -200,28 +261,28 @@ internal fun changeText(change: Double): String? = when {
 
 @Composable
 private fun StatCell(
-    value: ReducedValue, index: Int, motion: ValueMotion, options: StatOptions, showsName: Boolean,
-    valueSize: Float, valueRoom: Float, writer: ValueWriter, isDark: Boolean, isTile: Boolean, from: Long, to: Long, onOpen: (ReducedValue) -> Unit, modifier: Modifier,
+    value: ReducedValue, index: Int, motion: ValueMotion, look: StatLook, valueSize: Float, valueRoom: Float, writer: ValueWriter,
+    isDark: Boolean, from: Long, to: Long, onOpen: (ReducedValue) -> Unit, modifier: Modifier,
 ) {
+    val options = look.options
     val scheme = MaterialTheme.colorScheme
     val measurer = rememberTextMeasurer(8)
     val label = labelStyle()
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val data = value.color.visibleOr(if (options.isColored) Color.Unspecified else scheme.primary)
-    val isColored = options.isColored && data.isSpecified
-    val tile = if (isTile) scheme.surfaceContainerHigh else scheme.surfaceContainerLow
+    val isColored = options.isColored && data.isSpecified && !value.isNeutral
+    val tile = if (look.isTile) scheme.surfaceContainerHigh else scheme.surfaceContainerLow
     val target = if (isColored) data else tile
     val fill by animateColorAsState(target, tween(400), label = "fill")
     val content = when {
         isColored -> data.content()
+        value.isNeutral -> scheme.onSurfaceVariant
         options.colorMode == "none" || options.isColored -> scheme.onSurface
-        // The color of the lowest threshold would say that all is well.
-        value.isMissing -> scheme.onSurfaceVariant
         else -> value.color.visibleOr(scheme.onSurface).readableOn(tile)
     }
     val number by animateColorAsState(content, tween(400), label = "number")
     val quiet = if (isColored) content.copy(alpha = content.alpha * 0.85f) else scheme.onSurfaceVariant
-    val change = value.change?.takeIf { options.showsChange && !it.isNaN() }
+    val change = value.change?.takeIf { look.hasChange && !it.isNaN() }
     val changeColor = when {
         change == null || change == 0.0 -> quiet
         isColored || options.changeColors == "same_as_value" -> content
@@ -234,16 +295,16 @@ private fun StatCell(
         val trend = value.trend
         if (options.hasGraph && trend != null) sparkline(trend, value.times, from, to, 160) else emptyList()
     }
-    val description = describe(value, showsName || options.textMode == "name", change)
+    val description = describe(value, look.showsName || options.textMode == "name", change)
     val open = stringResource(R.string.dash_stat_open_links)
 
     Spacer(
         modifier.fillMaxSize()
-            .clip(if (isTile) MaterialTheme.shapes.medium else RectangleShape)
+            .clip(if (look.isTile) MaterialTheme.shapes.medium else RectangleShape)
             .then(if (value.links.isEmpty()) Modifier else Modifier.clickable(onClickLabel = open) { onOpen(value) })
             .semantics { contentDescription = description }
             .drawWithCache {
-                val space = StatSpace(this, size.width, size.height, options, showsName, isTile)
+                val space = StatSpace(this, size.width, size.height, look)
                 fun text(s: String, sizePx: Float, room: Float, lines: Int = 1) = measurer.label(this, s, sizePx, room, label, lines)
 
                 /** From the left, for something [width] wide that is [start] away from where reading starts. */
@@ -256,26 +317,25 @@ private fun StatCell(
                 val canName = space.showsName || options.textMode == "name"
 
                 // How big the number is, and whether the change fits next to it.
-                val nameHeight = if (canName && !space.isRow) space.nameSize * 1.3f else 0f
                 var changeBeside = false
-                val numberSpace = if (space.isRow) space.inner * 0.5f else space.inner
-                val numberSpaceHigh = if (space.isRow) space.height else space.room - nameHeight
-                var big = if (space.showsValue) minOf(valueSize, writer.fit(value, numberSpace, numberSpaceHigh)) else 0f
-                if (changeLabel != null && !space.isRow && space.showsValue) {
+                var big = if (options.showsValue) minOf(valueSize, writer.fit(value, space.numberWidth, space.numberHeight)) else 0f
+                if (changeLabel != null && !look.stacksChange) {
                     val beside = minOf(big, writer.fit(value, space.inner - gap - changeWidth, space.height))
-                    val below = minOf(big, writer.fit(value, space.inner, (space.room - nameHeight - changeLabel.size.height).coerceAtLeast(1f)))
+                    val below = minOf(big, writer.fit(value, space.inner, (space.numberHeight - changeLabel.size.height).coerceAtLeast(1f)))
                     changeBeside = beside >= below * 0.92f
                     big = if (changeBeside) beside else below
                 }
                 // Long texts are easier to read in a few lines than tiny in one.
                 val legible = minOf(15.dp.toPx() * fontScale.coerceAtMost(1.3f), maxOf(space.room / 2.45f, minOf(12.dp.toPx(), space.room * 0.7f)))
-                val isLong = space.showsValue && value.value.icon == null && big < legible && value.text.length > 12
-                if (isLong) big = legible
-                val iconSide = if (value.value.icon == null || !space.showsValue) 0f else big
+                val isWordy = value.text.length > 24 || value.text.length > 12 && ' ' in value.text
+                val isLong = options.showsValue && value.value.icon == null && big < legible && isWordy
+                if (isLong) big = minOf(legible, writer.fitWords(value, space.numberWidth) * 0.98f).coerceAtLeast(legible * 0.6f)
+                val iconSide = if (value.value.icon == null || !options.showsValue) 0f else big
                 val iconRoom = if (iconSide == 0f) 0f else iconSide * 1.2f
                 val numberLayout = when {
-                    !space.showsValue || value.text.isEmpty() -> null
-                    isLong -> writer.layout(value, big, maxLines = (numberSpaceHigh / (big * ValueWriter.LINE)).toInt().coerceIn(1, 6), maxWidth = numberSpace)
+                    !options.showsValue || value.text.isEmpty() -> null
+                    isLong -> (space.numberHeight / (big * ValueWriter.LINE)).toInt().coerceIn(1, 6)
+                        .let { lines -> writer.layout(value, big, maxLines = lines, maxWidth = space.numberWidth) }
                     else -> writer.layout(value, big)
                 }
                 val numberWidth = numberLayout?.size?.width?.toFloat() ?: 0f
@@ -294,8 +354,8 @@ private fun StatCell(
                     val end = space.inner - maxOf(iconRoom + numberWidth, minOf(valueRoom, space.inner * 0.5f))
                     numberRoom = numberWidth
                     numberAlign = if (isLtr) TextAlign.Right else TextAlign.Left
-                    val changeUnder = changeLabel != null && numberHeight * 0.9f + changeLabel.size.height <= size.height * 0.94f
-                    val block = if (changeUnder) numberHeight * 0.94f + changeLabel.size.height else numberHeight
+                    val changeUnder = changeLabel != null && !space.isChangeBeside
+                    val block = if (changeLabel != null && changeUnder) numberHeight * 0.94f + changeLabel.size.height else numberHeight
                     numberPlace = Offset(left(space.side + space.inner - iconRoom - numberWidth, iconRoom + numberWidth), (size.height - block) / 2)
                     var free = if (changeLabel == null) end else if (changeUnder) minOf(end, space.inner - changeWidth) else end - gap - changeWidth
                     changePlace = when {
@@ -309,7 +369,7 @@ private fun StatCell(
                     val graphStart = space.side + space.inner * 0.34f
                     val hasGraph = runs.isNotEmpty() && size.width > 240.dp.toPx() && graphStart + graphWidth <= space.side + free
                     val nameRoom = if (hasGraph) space.inner * 0.34f - gap * 1.5f else free
-                    val nameLines = if (size.height > space.nameSize * 3.2f) 2 else 1
+                    val nameLines = if (size.height > space.nameSize * 2.75f) 2 else 1
                     nameLayout = if (nameRoom < 24.dp.toPx()) null else text(value.title, space.nameSize, nameRoom, nameLines)
                     namePlace = if (nameLayout == null) Offset.Zero
                         else Offset(left(space.side, nameLayout.size.width.toFloat()), (size.height - nameLayout.size.height) / 2)
@@ -318,7 +378,7 @@ private fun StatCell(
                     spark = if (hasGraph) sparkShape(runs.thinned((graphWidth / 4.dp.toPx()).toInt()), graphBox) else null
                 } else {
                     val isNameBig = options.textMode == "name"
-                    val nameLines = if (space.room - numberHeight > space.nameSize * 3.6f && isTile || isNameBig) 2 else 1
+                    val nameLines = if (space.room - numberHeight - space.changeHeight > space.nameSize * 3.6f && look.isTile || isNameBig) 2 else 1
                     var nameSize = space.nameSize
                     if (isNameBig) {
                         // The name takes the place of the number.
@@ -331,9 +391,13 @@ private fun StatCell(
                     val changeHeight = if (changeLabel == null || changeBeside) 0f else changeLabel.size.height.toFloat()
                     val block = (nameLayout?.size?.height ?: 0) + numberHeight + changeHeight
                     val slack = ((space.room - block) / 2).coerceAtLeast(0f)
-                    // With a graph the text stays at the top and the graph takes the room that's left.
-                    var y = space.top + if (space.graph > 0f) minOf(slack, 6.dp.toPx()) else slack
-                    val graph = if (space.graph == 0f) 0f else (size.height - y - block - gap).coerceIn(space.graph, maxOf(space.graph, size.height * 0.6f))
+                    // With a graph the text stays at the top and the graph takes the room that's left. Cards beside each other look
+                    // the same then, whether they have a graph or not.
+                    val staysUp = size.height < 220.dp.toPx() && (space.graph > 0f || !look.isTile && !options.isCentered)
+                    var y = space.top + if (staysUp) minOf(slack, (if (look.isTile) 6.dp else 4.dp).toPx()) else if (space.graph > 0f) slack * 0.6f else slack
+                    val graph = if (space.isGraphBehind) size.height * 0.6f
+                        else if (space.graph == 0f) 0f
+                        else (size.height - y - block - gap).coerceIn(space.graph, maxOf(space.graph, minOf(size.height * 0.6f, 200.dp.toPx())))
                     fun start(width: Float) = if (options.isCentered) (size.width - width) / 2 else left(space.side, width)
                     namePlace = nameLayout?.let { Offset(start(it.size.width.toFloat()), y).also { _ -> y += it.size.height } } ?: Offset.Zero
                     val line = iconRoom + numberWidth + if (changeBeside) gap + changeWidth else 0f
@@ -346,7 +410,7 @@ private fun StatCell(
                         y + (numberLayout?.firstBaseline ?: 0f) - changeLabel.firstBaseline,
                     ) else Offset(start(changeWidth), y + numberHeight)
                     val graphBox = Rect(0f, size.height - graph + sparkWidth, size.width, size.height - maxOf(graph * 0.2f, sparkWidth * 1.5f))
-                    spark = if (space.graph == 0f || runs.isEmpty()) null
+                    spark = if (graph == 0f || runs.isEmpty()) null
                         else sparkShape(runs.thinned((size.width / 3.dp.toPx()).toInt()), graphBox, size.height)
                 }
                 val sparkColor = if (isColored) content.copy(alpha = 0.7f) else value.color.visibleOr(scheme.primary)
@@ -360,9 +424,10 @@ private fun StatCell(
                     if (isColored) {
                         val shades = listOf(fill.shifted(8f, -0.05f), fill.shifted(-8f, 0.04f))
                         if (options.colorMode == "background_solid") drawRect(fill) else drawRect(Brush.linearGradient(shades))
-                    } else if (isTile) drawRect(fill)
+                    } else if (look.isTile) drawRect(fill)
                     if (spark != null) clipRect(right = size.width * motion.reveal) {
-                        drawSpark(spark, sparkColor, sparkWidth, if (space.isRow) 0f else 0.3f)
+                        if (space.isGraphBehind) drawSpark(spark, sparkColor, 0f, 0.36f)
+                        else drawSpark(spark, sparkColor, sparkWidth, if (space.isRow) 0f else 0.3f)
                     }
                     if (nameLayout != null) drawText(nameLayout, if (options.textMode == "name") number else quiet, namePlace)
                     if (icon != null && iconSide > 0f) drawIcon(icon, number, iconPlace, iconSide)

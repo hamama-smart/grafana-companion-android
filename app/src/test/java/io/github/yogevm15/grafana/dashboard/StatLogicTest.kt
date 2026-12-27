@@ -82,7 +82,9 @@ class StatLogicTest {
         assertFalse(gridShape(4, 2, 200.dp, 200.dp, 6.dp, 60.dp).scrolls)
         val many = gridShape(25, 2, 200.dp, 200.dp, 6.dp, 60.dp)
         assertTrue(many.scrolls)
-        assertEquals(60.dp, many.height)
+        // Rows get a bit higher, so that half of one shows at the bottom.
+        assertTrue(many.height >= 60.dp)
+        assertEquals(0.55f, (200.dp - (many.height + 6.dp) * 2) / many.height, 0.01f)
         assertEquals(13, many.rows)
         // Two rows of two rather than three and a hole.
         assertEquals(2, bestGrid(4, 400.dp, 200.dp, 6.dp, 120.dp, { 40.dp }) { 1f }.columns.coerceAtLeast(2))

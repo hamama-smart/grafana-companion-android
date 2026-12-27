@@ -136,5 +136,5 @@ internal fun DrawScope.drawSpark(spark: SparkShape, color: Color, width: Float, 
         val fade = listOf(color.copy(alpha = fill * color.alpha), color.copy(alpha = 0.04f * color.alpha))
         drawPath(spark.area, Brush.verticalGradient(fade, spark.top, spark.floor))
     }
-    drawPath(spark.line, color, style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    if (width > 0f) drawPath(spark.line, color, style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
