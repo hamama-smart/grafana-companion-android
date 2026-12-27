@@ -9,6 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -33,8 +34,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.assistant.engine.obj
+import io.github.yogevm15.grafana.dashboard.chart.ChartWithLegend
 import io.github.yogevm15.grafana.dashboard.chart.LegendItem
 import io.github.yogevm15.grafana.dashboard.chart.LegendOptions
+import io.github.yogevm15.grafana.dashboard.chart.ScaleOptions
 import io.github.yogevm15.grafana.dashboard.chart.TooltipRow
 import io.github.yogevm15.grafana.dashboard.chart.isolate
 import io.github.yogevm15.grafana.dashboard.chart.toggle
@@ -55,9 +58,9 @@ fun HistogramPanel(props: PanelProps, modifier: Modifier = Modifier) {
     val data = remember(props.frames, props.panel, countName) { histogram(props.frames, HistogramOptions(props.panel.options), countName) }
     if (data == null) return Note(stringResource(R.string.dash_category_needs_numbers), modifier)
     // Null until someone uses the legend; until then the dashboard decides.
-    var chosen by remember(props.id) { mutableStateOf<Set<String>?>(null) }
+    var chosen by rememberSaveable(props.id) { mutableStateOf<ArrayList<String>?>(null) }
     val names = data.series.map { it.name }
-    val hidden = chosen ?: remember(data) { data.series.filter { it.field.isHidden("viz") }.mapTo(mutableSetOf()) { it.name } }
+    val hidden = remember(data, chosen) { chosen?.toSet() ?: data.series.filter { it.field.isHidden("viz") }.mapTo(mutableSetOf()) { it.name } }
     val shown = remember(data, hidden) { data.series.indices.filter { data.series[it].name !in hidden } }
     val legend = remember(props.panel) { LegendOptions.of(props.panel.options) }
     val fallback = MaterialTheme.colorScheme.primary
@@ -67,8 +70,9 @@ fun HistogramPanel(props: PanelProps, modifier: Modifier = Modifier) {
             LegendItem(s.name, item.color, item.values, s.name in hidden, item.numbers)
         }
     }
-    ChartFrame(items, legend, { chosen = isolate(it, names, hidden) }, { chosen = toggle(it, hidden) }, modifier, props.isExpanded) { m ->
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Buckets(props, data, shown, m) }
+    val direction = LocalLayoutDirection.current
+    ChartWithLegend(items, legend, { chosen = ArrayList(isolate(it, names, hidden)) }, { chosen = ArrayList(toggle(it, hidden)) }, props.isExpanded, modifier) { m ->
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Buckets(props, data, shown, direction, m) }
     }
 }
 
@@ -101,12 +105,14 @@ private fun Density.planHistogram(
     val config = data.series[shown[0]].field.config
     val isPercent = stacking == Stacking.PERCENT
     val isWhole = !isPercent && shown.all { s -> data.series[s].values.all { it % 1.0 == 0.0 } }
-    val target = ((height - line * 2) / 40.dp.toPx()).toInt().coerceIn(1, 6)
+    val target = ((height - line * 2) / 30.dp.toPx()).toInt().coerceIn(1, 6)
     val unit = if (isPercent) "percentunit" else config.unit.takeIf { it == "short" }
-    val scale = valueScale(0.0, if (isPercent) 1.0 else high, 1.0, ScaleOptions(), target, isWhole) { v, decimals -> formatNumber(v, unit, decimals).full }
+    val scale = barScale(0.0, if (isPercent) 1.0 else high, 1.0, ScaleOptions(hasZero = true, max = if (isPercent) 1.0 else null), target)
+        .let { if (isWhole) it.wholeTicks() else it }
+    val labels = scale.labels(unit) { v, decimals -> tickText(v, unit, decimals) }
     val options = AxisOptions(config)
     val axis = if (options.placement == "hidden") null
-    else ValueAxisMarks(scale, scale.labels.map { measurer.label(it, styles.axis) }, options, Color.Unspecified, options.placement == "right")
+    else ValueAxisMarks(scale, labels.map { measurer.label(it, styles.axis) }, options, Color.Unspecified, options.placement == "right")
     val room = axis?.let { a -> a.labels.maxOf { it.size.width } + gap } ?: 0f
     val top = (if (axis != null) line / 2 else 0f) + if (axis?.options?.label != null) line + 2.dp.toPx() else 0f
     val plot = Rect(if (axis?.isFar == false) room else 0f, top, max(1f, width - if (axis?.isFar == true) room else 0f), max(top + 1, height - line - gap))
@@ -179,7 +185,7 @@ private fun Density.planHistogram(
 }
 
 @Composable
-private fun Buckets(props: PanelProps, data: Histogram, shown: List<Int>, modifier: Modifier) = BoxWithConstraints(modifier) {
+private fun Buckets(props: PanelProps, data: Histogram, shown: List<Int>, direction: LayoutDirection, modifier: Modifier) = BoxWithConstraints(modifier) {
     val scheme = MaterialTheme.colorScheme
     val styles = labelStyles()
     val measurer = rememberTextMeasurer(48)
@@ -264,5 +270,5 @@ private fun Buckets(props: PanelProps, data: Histogram, shown: List<Int>, modifi
             Picked(data.range(b), if (tooltip.isShown) rows else emptyList(), around, true, more)
         }
     }
-    PickedCard(card, { props.host.openLinks(card?.title.orEmpty(), it) })
+    PickedCard(card, direction, { props.host.openLinks(card?.title.orEmpty(), it) })
 }

@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -41,6 +42,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.assistant.ui.chart.fullTime
+import io.github.yogevm15.grafana.dashboard.chart.ChartWithLegend
 import io.github.yogevm15.grafana.dashboard.chart.LegendOptions
 import io.github.yogevm15.grafana.dashboard.chart.TooltipRow
 import io.github.yogevm15.grafana.dashboard.chart.isolate
@@ -64,17 +66,21 @@ fun BarChartPanel(props: PanelProps, modifier: Modifier = Modifier) {
     if (data.category == null || data.series.isEmpty()) return Note(stringResource(R.string.dash_category_needs_numbers), modifier)
 
     // Null until someone uses the legend; until then the dashboard decides.
-    var chosen by remember(props.id) { mutableStateOf<Set<String>?>(null) }
+    var chosen by rememberSaveable(props.id) { mutableStateOf<ArrayList<String>?>(null) }
     val names = data.series.map { it.name }
-    val hidden = chosen ?: remember(data) { data.series.filter { it.isHidden("viz") }.mapTo(mutableSetOf()) { it.name } }
+    val hidden = remember(data, chosen) { chosen?.toSet() ?: data.series.filter { it.isHidden("viz") }.mapTo(mutableSetOf()) { it.name } }
     val shown = remember(data, hidden) { data.series.indices.filter { data.series[it].name !in hidden } }
     val legend = remember(props.panel) { LegendOptions.of(props.panel.options) }
     val fallback = MaterialTheme.colorScheme.primary
     val items = remember(data, hidden, legend, props.isDark, fallback) { legendItems(data.series, hidden, legend.calcs, props.isDark, fallback) }
 
-    ChartFrame(items, legend, { if (it in names) chosen = isolate(it, names, hidden) }, { if (it in names) chosen = toggle(it, hidden) }, modifier, props.isExpanded) { m ->
+    val direction = LocalLayoutDirection.current
+    ChartWithLegend(
+        items, legend, { if (it in names) chosen = ArrayList(isolate(it, names, hidden)) }, { if (it in names) chosen = ArrayList(toggle(it, hidden)) },
+        props.isExpanded, modifier,
+    ) { m ->
         // Numbers and time run left to right in every language.
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Bars(props, data, shown, options, m) }
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Bars(props, data, shown, options, direction, m) }
     }
 }
 
@@ -82,7 +88,10 @@ fun BarChartPanel(props: PanelProps, modifier: Modifier = Modifier) {
 private data class Pick(val row: Int, val series: Int)
 
 @Composable
-private fun Bars(props: PanelProps, data: BarData, shown: List<Int>, options: BarOptions, modifier: Modifier) = BoxWithConstraints(modifier) {
+private fun Bars(
+    props: PanelProps, data: BarData, shown: List<Int>, options: BarOptions, /** Of texts; the chart itself never turns around. */ direction: LayoutDirection,
+    modifier: Modifier,
+) = BoxWithConstraints(modifier) {
     val scheme = MaterialTheme.colorScheme
     val styles = labelStyles()
     val measurer = rememberTextMeasurer(64)
@@ -125,7 +134,7 @@ private fun Bars(props: PanelProps, data: BarData, shown: List<Int>, options: Ba
 
     val description = remember(data, shown, name) {
         val parts = shown.take(6).map { resources.describe(data.series[it], name) }
-        resources.getString(R.string.dash_category_bars, data.rows, parts.joinToString("; "))
+        resources.getQuantityString(R.plurals.dash_category_bars, data.rows, data.rows, parts.joinToString("; "))
     }
     val line = scheme.outlineVariant.copy(alpha = 0.6f)
     Spacer(
@@ -212,11 +221,11 @@ private fun Bars(props: PanelProps, data: BarData, shown: List<Int>, options: Ba
             val all = shown.filter { !data.series[it].isHidden("tooltip") }.map { i ->
                 val field = data.series[i]
                 val v = field.field.numbers.getOrElse(p.row) { Double.NaN }
-                v to TooltipRow(field.name, valueText(data, shown, i, p.row, options.stacking), barTint(plan, i, p.row, fills[i].color), i == p.series)
+                v to TooltipRow(field.title, valueText(data, shown, i, p.row, options.stacking), barTint(plan, i, p.row, fills[i].color), i == p.series)
             }
             val (rows, more) = tooltip.rows(all, most)
             val rest = data.rest.filter { !it.isHidden("tooltip") && !it.isHidden("viz") }.take(3)
-                .map { TooltipRow(it.name, it.at(p.row).full) }.filter { it.value.isNotEmpty() }
+                .map { TooltipRow(it.title, it.at(p.row).full) }.filter { it.value.isNotEmpty() }
             val title = if (data.category!!.type == FieldType.TIME && data.category.config.unit == null) {
                 (data.category.field.values.getOrNull(p.row) as? Number)
                     ?.let { fullTime(it.toLong(), props.window.to - props.window.from, props.zone, locale) } ?: name(p.row)
@@ -224,7 +233,7 @@ private fun Bars(props: PanelProps, data: BarData, shown: List<Int>, options: Ba
             Picked(title, if (tooltip.isShown) rows + rest else emptyList(), around, plan.isVertical, more, data.series[p.series].links(p.row))
         }
     }
-    PickedCard(card, { props.host.openLinks(card?.title.orEmpty(), it) })
+    PickedCard(card, direction, { props.host.openLinks(card?.title.orEmpty(), it) })
 }
 
 /** How strong the bars are that aren't picked. */

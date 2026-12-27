@@ -12,6 +12,8 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.yogevm15.grafana.dashboard.chart.ScaleOptions
+import io.github.yogevm15.grafana.dashboard.chart.ValueScale
 import io.github.yogevm15.grafana.dashboard.field.DisplayField
 import io.github.yogevm15.grafana.dashboard.field.formatNumber
 import io.github.yogevm15.grafana.dashboard.frame.FieldType
@@ -108,6 +110,13 @@ internal class CategoryLabels(
         if ((group - phase).mod(every) != 0) null else known.getOrPut(group) { measurer.label(text(rows[group]), style, width, lines) }
 }
 
+/** Whether a line ends in the middle of a word. */
+internal fun TextLayoutResult.hasBrokenWord(): Boolean = (0 until lineCount - 1).any { line ->
+    val end = getLineEnd(line)
+    val text = layoutInput.text
+    end in 1 until text.length && text[end - 1].isLetterOrDigit() && text[end].isLetterOrDigit()
+}
+
 internal fun TextMeasurer.label(text: String, style: TextStyle, width: Int = Constraints.Infinity, lines: Int = 1) =
     measure(text, style, TextOverflow.Ellipsis, softWrap = lines > 1, maxLines = lines, constraints = Constraints(maxWidth = width.coerceAtLeast(1)))
 
@@ -183,19 +192,16 @@ internal fun Density.planBars(
             if (v > 0) lowest = min(lowest, v)
         }
         val configs = own.map { fields[it].config }
-        var scaling = ScaleOptions.of(configs)
-        if (options.stacking == Stacking.PERCENT) {
-            scaling = ScaleOptions(if (low < 0) -1.0 else 0.0, if (high > 0) 1.0 else 0.0)
-        }
+        val isPercent = options.stacking == Stacking.PERCENT
+        val scaling = if (isPercent) ScaleOptions(min = if (low < 0) -1.0 else 0.0, max = if (high > 0) 1.0 else 0.0) else scaleOptions(configs)
         val first = fields[own.first()]
-        val target = (if (isVertical) (height - line * 2) / 40.dp.toPx() else width / 88.dp.toPx()).toInt().coerceIn(1, 6)
-        val scale = valueScale(low, high, lowest, scaling, target) { v, decimals ->
-            if (options.stacking == Stacking.PERCENT) formatNumber(v, "percentunit", decimals).full else first.tick(v, decimals)
-        }
+        val target = (if (isVertical) (height - line * 2) / 30.dp.toPx() else width / 88.dp.toPx()).toInt().coerceIn(1, 6)
+        val scale = barScale(low, high, lowest, scaling, target)
+        val labels = scale.labels(scaling.unit) { v, decimals -> if (isPercent) tickText(v, "percentunit", decimals) else first.tick(v, decimals) }
         val axis = AxisOptions(first.config)
         val color = if (axis.isSeriesColored) first.color.orElse(fallback) else Color.Unspecified
         val isFar = if (axis.placement == "right") true else g > 0
-        ValueAxisMarks(scale, scale.labels.map { measurer.label(it, styles.axis) }, axis, color, isFar)
+        ValueAxisMarks(scale, labels.map { measurer.label(it, styles.axis) }, axis, color, isFar)
     }
     // There's room for one axis on each side. The values of the others are in the tooltip.
     val visible = axes.filter { it.options.placement != "hidden" }.distinctBy { it.isFar }
@@ -238,7 +244,8 @@ internal fun Density.planBars(
             ?.let { right -= it }
     }
 
-    if (isVertical && !isTime && options.rotation != 0f && widest > (right - left) / rows.size) {
+    val named = (right - left) / rows.size * labelStep(options, rows.size, right - left, widest.toFloat())
+    if (isVertical && !isTime && options.rotation != 0f && widest + 8.dp.toPx() > named) {
         // Turned names of the first or last group reach beyond it.
         val beyond = (min(widest.toFloat(), height * 0.4f) * cos(Math.toRadians(options.rotation.toDouble()))).toFloat() - (right - left) / rows.size / 2
         if (options.rotation > 0) right -= beyond.coerceIn(0f, width * 0.2f) else left = max(left, beyond.coerceIn(0f, width * 0.2f))
@@ -335,8 +342,15 @@ private fun namesFit(rows: Int, name: (Int) -> String, width: Float, measurer: T
     if (rows > 60 || width < 8) return false
     return (0 until rows).all { row ->
         val text = measurer.label(name(row), style, width.toInt(), 2)
-        !text.didOverflowHeight && text.multiParagraph.intrinsics.minIntrinsicWidth <= width + 0.5f
+        !text.didOverflowHeight && !text.hasBrokenWord()
     }
+}
+
+/** Every how many groups a name is wanted. The distance is meant for wide screens; here it's enough that the names stay apart. */
+private fun Density.labelStep(options: BarOptions, groups: Int, room: Float, widest: Float): Int {
+    if (options.spacing == 0f) return 1
+    val distance = min(abs(options.spacing) * density, widest + 12.dp.toPx())
+    return ceil(groups / max(1f, floor(room / distance))).toInt().coerceAtLeast(1)
 }
 
 /** The names below upright bars, and how much height they take. */
@@ -346,7 +360,7 @@ private fun Density.verticalNames(
 ): Pair<CategoryLabels, Float> {
     val space = 8.dp.toPx()
     val phase: (Int) -> Int = { every -> if (options.spacing < 0) (rows.size - 1) % every else 0 }
-    val asked = if (options.spacing == 0f) 1 else ceil(rows.size / max(1f, floor(room / (abs(options.spacing) * density)))).toInt().coerceAtLeast(1)
+    val asked = labelStep(options, rows.size, room, widest.toFloat())
     val fits = widest + space <= step * asked
     if (options.rotation != 0f && !isTime && !fits) {
         val angle = Math.toRadians(abs(options.rotation).toDouble())
