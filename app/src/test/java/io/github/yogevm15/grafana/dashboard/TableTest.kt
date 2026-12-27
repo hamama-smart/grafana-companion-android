@@ -60,28 +60,23 @@ class TableTest {
         assertTrue(none.hasHeader)
         assertEquals(RowSize.SMALL, none.rowSize)
         assertEquals(0, none.pinned)
-        assertNull(none.oldFooter)
-        val some = TableOptions.of(JSONObject("""{"frameIndex": 2, "showHeader": false, "cellHeight": "lg", "frozenColumns": {"left": 2}, "sortBy": [{"displayName": "A", "desc": true}, {}],
-            "footer": {"show": true, "reducer": ["sum"], "fields": ["A"], "enablePagination": true}}"""))
+        val some = TableOptions.of(JSONObject("""{"frameIndex": 2, "showHeader": false, "cellHeight": "lg", "frozenColumns": {"left": 2}, "enablePagination": true,
+            "sortBy": [{"displayName": "A", "desc": true}, {}]}"""))
         assertEquals(2, some.frameIndex)
         assertFalse(some.hasHeader)
         assertEquals(RowSize.LARGE, some.rowSize)
         assertEquals(listOf(SortBy("A", true)), some.sortBy)
-        assertEquals(listOf("sum") to listOf("A"), some.oldFooter)
         assertTrue(some.showsCount)
-        assertEquals(listOf("countAll") to null, TableOptions.of(JSONObject("""{"footer": {"show": true, "reducer": ["count"], "countRows": true}}""")).oldFooter)
     }
 
-    @Test fun readsCellTypesOldAndNew() {
+    @Test fun readsCellTypes() {
         assertEquals(CellLook.Plain, look("{}"))
         assertEquals(CellLook.Plain, look("""{"cellOptions": {"type": "geo"}}"""))
-        assertEquals(CellLook.ColoredText, look("""{"displayMode": "color-text"}"""))
         assertEquals(CellLook.Filled(true, false), look("""{"cellOptions": {"type": "color-background"}}"""))
+        assertEquals(CellLook.ColoredText, look("""{"cellOptions": {"type": "color-text"}}"""))
         assertEquals(CellLook.Filled(false, true), look("""{"cellOptions": {"type": "color-background", "mode": "basic", "applyToRow": true}}"""))
-        assertEquals(CellLook.Filled(true, false), look("""{"displayMode": "color-background"}"""))
-        assertEquals(CellLook.Filled(false, false), look("""{"displayMode": "color-background-solid"}"""))
-        assertEquals(GaugeMode.LCD, (look("""{"displayMode": "lcd-gauge"}""") as CellLook.Gauge).mode)
-        assertEquals(GaugeMode.BASIC, (look("""{"displayMode": "basic"}""") as CellLook.Gauge).mode)
+        assertEquals(GaugeMode.LCD, (look("""{"cellOptions": {"type": "gauge", "mode": "lcd"}}""") as CellLook.Gauge).mode)
+        assertEquals(GaugeMode.BASIC, (look("""{"cellOptions": {"type": "gauge", "mode": "basic"}}""") as CellLook.Gauge).mode)
         assertEquals(GaugeMode.GRADIENT, (look("""{"cellOptions": {"type": "gauge"}}""") as CellLook.Gauge).mode)
         assertFalse((look("""{"cellOptions": {"type": "gauge", "valueDisplayMode": "hidden"}}""") as CellLook.Gauge).hasValue)
         // Settings for all columns don't make sense for each.
@@ -107,7 +102,7 @@ class TableTest {
 
     @Test fun leavesOutHiddenColumns() {
         val frame = DisplayFrame(Frame(), listOf(
-            shown(numbers("a")), shown(numbers("b"), """{"hidden": true}"""), shown(numbers("c"), """{"hideFrom": {"viz": true}}"""),
+            shown(numbers("a")), shown(numbers("c"), """{"hideFrom": {"viz": true}}"""),
             shown(numbers("d"), """{"hideFrom": {"viz": false}}"""),
         ))
         assertEquals(listOf("a", "d"), tableColumns(frame).map { it.name })
@@ -178,9 +173,9 @@ class TableTest {
     }
 
     @Test fun calculatesFooters() {
-        val name = TableColumn(shown(texts("name", "a", "b")), listOf("countAll"))
-        val value = TableColumn(shown(numbers("value", 1, 2)), listOf("countAll", "lastNotNull"))
-        val text = TableColumn(shown(texts("text", "a", "b")), listOf("sum"))
+        val name = column(texts("name", "a", "b"), """{"footer": {"reducers": ["countAll"]}}""")
+        val value = column(numbers("value", 1, 2), """{"footer": {"reducers": ["countAll", "lastNotNull"]}}""")
+        val text = column(texts("text", "a", "b"), """{"footer": {"reducers": ["sum"]}}""")
         assertNull(footerOf(listOf(column(numbers("a"))), intArrayOf(), "Count"))
         val footer = footerOf(listOf(name, value, text), intArrayOf(1, 0), "Count")!!
         assertEquals("2", footer[0].single().value)
