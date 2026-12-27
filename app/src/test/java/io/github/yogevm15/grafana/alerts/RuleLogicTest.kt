@@ -1,5 +1,6 @@
 package io.github.yogevm15.grafana.alerts
 
+import androidx.compose.runtime.mutableStateOf
 import io.github.yogevm15.grafana.alerts.ui.rule.Coverage
 import io.github.yogevm15.grafana.alerts.ui.rule.Quiet
 import io.github.yogevm15.grafana.alerts.ui.rule.SilenceEnd
@@ -20,6 +21,7 @@ import io.github.yogevm15.grafana.alerts.ui.rule.time
 import io.github.yogevm15.grafana.alerts.ui.rule.timeOf
 import io.github.yogevm15.grafana.alerts.ui.rule.turnsOf
 import io.github.yogevm15.grafana.alerts.ui.rule.valueText
+import io.github.yogevm15.grafana.alerts.ui.rule.InstanceList
 import io.github.yogevm15.grafana.alerts.ui.rule.worstFirst
 import io.github.yogevm15.grafana.alerts.ui.spanParts
 import io.github.yogevm15.grafana.dashboard.HOUR
@@ -109,6 +111,20 @@ class RuleLogicTest {
         assertEquals(listOf(RuleState.FIRING, RuleState.PENDING, RuleState.NORMAL, RuleState.NORMAL), worstFirst(rule.instances).map { it.state })
         val quiet = listOf(rule.instances[1].copy(silencedBy = listOf("x")), rule.instances[1].copy(since = NOW))
         assertFalse(worstFirst(quiet).first().isSilenced)
+    }
+
+    @Test fun `what narrows the instances down can be taken away again`() {
+        val query = mutableStateOf("node")
+        val filter = mutableStateOf<RuleState?>(RuleState.FIRING)
+        val calm = List(12) { RuleInstance(mapOf("host" to "node-$it"), RuleState.NORMAL, null, null) }
+        val list = InstanceList(calm, listOf("host"), mutableStateOf(true), query, filter)
+        // There were more of them, and some were firing, a moment ago.
+        assertTrue(list.hasSearch)
+        assertEquals(listOf(RuleState.FIRING to 0, RuleState.NORMAL to 12), list.counts)
+        list.filter = null
+        list.query = ""
+        assertFalse(list.hasSearch)
+        assertEquals(listOf(RuleState.NORMAL to 12), list.counts)
     }
 
     @Test fun `words of the rule`() {
