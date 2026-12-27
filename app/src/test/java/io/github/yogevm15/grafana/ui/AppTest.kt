@@ -104,6 +104,7 @@ class AppTest {
         tab("Browse").performClick()
         waitFor { vm.browse.value.result != null }
         rule.onNodeWithText("Ops").performClick()
+        waitFor { rule.onAllNodes(hasText("Web servers")).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("Web servers").performClick()
         rule.waitForIdle()
         assertTrue(vm.backStack.value.current is Destination.Page)

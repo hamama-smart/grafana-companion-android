@@ -1,5 +1,6 @@
 package io.github.yogevm15.grafana.dashboard
 
+import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -47,6 +48,7 @@ import io.github.yogevm15.grafana.dashboard.vars.ScopedVar
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -76,6 +78,56 @@ class DashboardScreenTest {
         rule.waitForIdle()
         assertNull(controller.state.value.openPanel)
         rule.onNodeWithText("Error rate").assertIsDisplayed()
+    }
+
+    /** The list would lie over the panel, unseen, and take every touch. */
+    private fun assertOnlyThePanelIsThere() {
+        rule.waitForIdle()
+        rule.onNodeWithText("Error rate").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Next panel").performClick()
+        rule.waitForIdle()
+        assertNotEquals(FakeDashboard.orders.id, controller.state.value.openPanel)
+    }
+
+    @Test fun `a back gesture that is taken back leaves the panel as it was`() {
+        for (progress in listOf(0f, 0.5f)) {
+            controller.openPanel(FakeDashboard.orders.id)
+            if (progress == 0f) show()
+            rule.waitForIdle()
+            val dispatcher = rule.activity.onBackPressedDispatcher
+            rule.runOnUiThread { dispatcher.dispatchOnBackStarted(BackEventCompat(0f, 900f, 0f, BackEventCompat.EDGE_LEFT)) }
+            rule.waitForIdle()
+            rule.runOnUiThread { dispatcher.dispatchOnBackProgressed(BackEventCompat(progress * 100, 900f, progress, BackEventCompat.EDGE_LEFT)) }
+            rule.waitForIdle()
+            rule.runOnUiThread { dispatcher.dispatchOnBackCancelled() }
+            assertOnlyThePanelIsThere()
+        }
+    }
+
+    @Test fun `a panel that is closed while it opens is gone, and the other way round`() {
+        show()
+        rule.waitForIdle()
+        for (frames in 0..12) {
+            fun set(id: String?) = rule.runOnUiThread { controller.openPanel(id) }
+            fun wait() = repeat(frames) { rule.mainClock.advanceTimeByFrame() }
+            rule.mainClock.autoAdvance = false
+            set(FakeDashboard.orders.id)
+            wait()
+            set(null)
+            rule.mainClock.autoAdvance = true
+            rule.waitForIdle()
+            rule.onNodeWithContentDescription("Next panel").assertDoesNotExist()
+            set(FakeDashboard.orders.id)
+            rule.waitForIdle()
+            rule.mainClock.autoAdvance = false
+            set(null)
+            wait()
+            set(FakeDashboard.orders.id)
+            rule.mainClock.autoAdvance = true
+            assertOnlyThePanelIsThere()
+            set(null)
+            rule.waitForIdle()
+        }
     }
 
     @Test fun `the title opens a chart, and the next one is a step away`() {

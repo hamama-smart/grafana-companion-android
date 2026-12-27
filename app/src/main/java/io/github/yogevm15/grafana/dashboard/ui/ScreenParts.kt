@@ -171,11 +171,12 @@ internal fun rememberBackTransition(isOpen: Boolean, onBack: () -> Unit): Transi
         LaunchedEffect(isOpen) {
             if (state.currentState != isOpen) {
                 state.animateTo(isOpen)
-            } else if (state.fraction > 0f) {
-                // The gesture was taken back.
-                animate(state.fraction, 0f, animationSpec = tween(200)) { value, _ ->
-                    launch { if (value > 0f) state.seekTo(value) else state.snapTo(isOpen) }
-                }
+            } else if (state.targetState != isOpen) {
+                // The gesture was taken back, or what had just begun to open is closed again. Even when nothing has moved
+                // yet, both screens are there by now, and the one that isn't seen would take the touches of the other.
+                val from = state.fraction
+                if (from > 0f) animate(from, 0f, animationSpec = tween(200)) { value, _ -> launch { if (value > 0f) state.seekTo(value) } }
+                state.snapTo(isOpen)
             }
         }
     }
