@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -167,39 +168,44 @@ fun StatusPanel(props: PanelProps, modifier: Modifier = Modifier) {
         val density = LocalDensity.current
         val lineStyle = if (maxHeight < 130.dp) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium
         val line = with(density) { lineStyle.lineHeight.toDp() } + 4.dp
-        val title = with(density) { MaterialTheme.typography.titleLarge.lineHeight.toDp() } * if (name == null) 1f else 1.7f
-        val room = if (props.isExpanded) Int.MAX_VALUE else ((maxHeight - 28.dp - title) / line).toInt().coerceAtLeast(0)
+        // On a third of a phone, words would be cut off after a few letters.
+        val isNarrow = maxWidth < 160.dp
+        val titleStyle = if (isNarrow) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge
+        // Only between words, never within one.
+        val titleLines = if (isNarrow && name != null && ' ' in name) 2 else 1
+        val title = with(density) { titleStyle.lineHeight.toDp() } * if (name == null) 1f else titleLines + 0.8f
+        val room = if (props.isExpanded) Int.MAX_VALUE else ((maxHeight - 30.dp - title) / line).toInt().coerceAtLeast(0)
         val most = options.opt("maxAlertNumber").asDouble()?.toInt()?.takeIf { it >= 0 } ?: Int.MAX_VALUE
         val alerts = shown.filterNot { it.isNote }
         val notes = shown.filter { it.isNote }
         // The line that says how many are left out needs room as well.
         val fits = minOf(most, if (alerts.size + notes.size > room) (room - 1).coerceAtLeast(0) else room)
         Column(
-            Modifier.fillMaxSize().then(if (props.isExpanded) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(horizontal = 16.dp, vertical = 12.dp),
+            Modifier.fillMaxSize().then(if (props.isExpanded) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(horizontal = if (isNarrow) 8.dp else 16.dp, vertical = 12.dp),
             Arrangement.Center, Alignment.CenterHorizontally,
         ) {
             Row(
                 if (url.isNullOrBlank()) Modifier else Modifier.clickable { props.host.openUrl(url) }, Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
             ) {
-                Icon(whole.icon, null, Modifier.size(24.dp), tint = inkOf(whole))
+                Icon(whole.icon, null, Modifier.size(if (isNarrow) 20.dp else 24.dp), tint = inkOf(whole))
                 Text(
-                    name ?: stringResource(whole.label), color = inkOf(whole), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    name ?: stringResource(whole.label), color = inkOf(whole), style = titleStyle, fontWeight = FontWeight.SemiBold,
+                    maxLines = titleLines, overflow = TextOverflow.Ellipsis,
                 )
             }
             if (name != null) Text(stringResource(whole.label), color = inkOf(whole).copy(alpha = 0.85f), style = MaterialTheme.typography.labelLarge)
             if (fits > 0 && alerts.isNotEmpty()) Spacer(Modifier.size(6.dp))
-            alerts.take(fits).forEach { Line(it, inkOf(it.health), props) }
+            alerts.take(fits).forEach { Line(it, inkOf(it.health), lineStyle, props) }
             val left = alerts.size - minOf(fits, alerts.size) + if (fits - alerts.size >= notes.size) 0 else notes.size - (fits - alerts.size).coerceAtLeast(0)
-            notes.take((fits - alerts.size).coerceAtLeast(0)).forEach { Line(it, inkOf(it.health).copy(alpha = 0.8f), props) }
+            notes.take((fits - alerts.size).coerceAtLeast(0)).forEach { Line(it, inkOf(it.health).copy(alpha = 0.8f), lineStyle, props) }
             if (left > 0) Text(pluralStringResource(R.plurals.dash_community_more, left, left), color = ink.copy(alpha = 0.85f), style = MaterialTheme.typography.labelMedium)
         }
     }
 }
 
 @Composable
-private fun Line(line: StatusLine, color: Color, props: PanelProps) = Text(
+private fun Line(line: StatusLine, color: Color, style: TextStyle, props: PanelProps) = Text(
     line.text, Modifier.fillMaxWidth().then(if (line.links.isEmpty()) Modifier else Modifier.clickable { props.open(line.name, line.links) }).padding(vertical = 2.dp),
-    color = color, style = MaterialTheme.typography.bodyMedium.tabular, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
+    color = color, style = style.tabular, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
     fontWeight = if (line.isBold) FontWeight.Bold else FontWeight.Medium, fontStyle = if (line.isItalic) FontStyle.Italic else FontStyle.Normal,
 )

@@ -115,6 +115,13 @@ class CommunityTouchTest {
         rule.onNodeWithText("7").assertIsDisplayed()
     }
 
+    @Test fun statusesAreReadableOnNarrowCards() {
+        rule.setContent { Themed(Look.LIGHT) { PANEL_TYPES.getValue("vonage-status-panel").view(props(panel("vonage-status-panel"), loads), Modifier.size(117.dp, 112.dp)) } }
+        val lines = mutableListOf<TextLayoutResult>()
+        rule.onNodeWithText("Critical").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(lines) }
+        assertFalse(lines.single().isLineEllipsized(0))
+    }
+
     @Test fun statusPanelsLeadToTheirCluster() {
         show(panel("vonage-status-panel", """{"clusterName":"Shop","clusterUrl":"/d/shop"}"""), loads)
         rule.onNodeWithText("Shop").performClick()
