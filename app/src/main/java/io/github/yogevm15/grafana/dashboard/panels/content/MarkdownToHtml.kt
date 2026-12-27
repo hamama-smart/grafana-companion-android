@@ -22,6 +22,13 @@ private val FENCE = Regex("^\\s*(`{3,}(?=[^`]*$)|~{3,})")
 private val UNDERLINE = Regex("^ {0,3}(=+|-{2,})\\s*$")
 private val NOT_A_TITLE = Regex("^\\s*([#>|`~]|[-*+]\\s|\\d+[.)]\\s)")
 
+private val LIST_START = Regex("^ {0,3}([-*+]|\\d{1,9}[.)])\\s")
+private val INDENTED = Regex("^( {4}|\t)")
+
+/** "[docs]: https://example.com", which says where [the documentation][docs] leads. */
+private val REFERENCE = Regex("^ {0,3}\\[([^\\]^][^\\]]*)]:\\s*<?([^\\s>]+)>?(?:\\s+(?:\"[^\"]*\"|'[^']*'|\\([^)]*\\)))?\\s*$")
+private val REFERRING = Regex("\\[([^\\[\\]\\n]+)](?:\\[([^\\[\\]\\n]*)]|(?![(:\\[]))")
+
 /** These keep their inside as it is until they're closed, also across empty lines. */
 private val WHOLE = setOf("pre", "script", "style", "textarea", "svg")
 
@@ -49,9 +56,14 @@ private class Saved {
         val lines = markdown.split('\n')
         val out = mutableListOf<String>()
         val prose = mutableListOf<String>()
+        val addresses = addresses(lines)
         fun flush() {
             if (prose.isEmpty()) return
-            val text = IMAGE.replace(prose.joinToString("\n")) { m ->
+            val linked = prose.joinToString("\n").let { all -> if (addresses.isEmpty()) all else REFERRING.replace(all) { m ->
+                val (label, name) = m.destructured
+                addresses[name.ifEmpty { label }.lowercase()]?.let { "[$label]($it)" } ?: m.value
+            } }
+            val text = IMAGE.replace(linked) { m ->
                 val (alt, src, width, height) = m.destructured
                 val size = (if (width.isEmpty()) "" else " width=\"$width\"") + if (height.isEmpty()) "" else " height=\"$height\""
                 save(m.value, "<img src=\"${escapeHtml(src)}\" alt=\"${escapeHtml(alt)}\"$size>")
@@ -60,6 +72,7 @@ private class Saved {
             prose.clear()
         }
         var fence: String? = null
+        var isInList = false
         var i = 0
         while (i < lines.size) {
             val line = lines[i]
@@ -84,16 +97,41 @@ private class Saved {
                     i = end
                     continue
                 }
+                REFERENCE.matches(line) -> Unit
+                // Code can also just be indented, but in a list that means it belongs to the item above.
+                !isInList && INDENTED.containsMatchIn(line) && line.isNotBlank() && prose.lastOrNull().isNullOrBlank() -> {
+                    flush()
+                    val end = (i until lines.size).firstOrNull { lines[it].isNotBlank() && !INDENTED.containsMatchIn(lines[it]) } ?: lines.size
+                    out += listOf("", CODE) + lines.subList(i, end).map { INDENTED.replace(it, "") }.dropLastWhile { it.isBlank() } + listOf(CODE, "")
+                    i = end
+                    continue
+                }
                 // A title underlined with = or -.
                 UNDERLINE.matches(line) && prose.lastOrNull()?.let { it.isNotBlank() && '|' !in it && !NOT_A_TITLE.containsMatchIn(it) } == true &&
                     (prose.size == 1 || prose[prose.size - 2].isBlank()) ->
                     prose += (if ('=' in line) "# " else "## ") + prose.removeAt(prose.lastIndex).trim()
-                else -> prose += line
+                else -> {
+                    if (line.isNotBlank()) isInList = LIST_START.containsMatchIn(line) || isInList && (line[0].isWhitespace() || prose.lastOrNull()?.isNotBlank() == true)
+                    prose += line
+                }
             }
             i++
         }
         flush()
         return out.joinToString("\n")
+    }
+
+    /** What the names of links stand for. */
+    private fun addresses(lines: List<String>): Map<String, String> {
+        val out = HashMap<String, String>()
+        var fence: String? = null
+        for (line in lines) {
+            val mark = FENCE.find(line)?.groupValues?.get(1)
+            if (fence != null) { if (mark != null && mark.startsWith(fence) && line.trim() == mark) fence = null }
+            else if (mark != null) fence = mark
+            else REFERENCE.find(line)?.let { m -> out.putIfAbsent(m.groupValues[1].lowercase(), m.groupValues[2]) }
+        }
+        return out
     }
 
     private fun source(text: String) = MARKS.replace(text) { sources.getOrNull(indexOf(it.value)).orEmpty() }
@@ -168,6 +206,7 @@ private class Saved {
     }
 
     private companion object {
+        const val CODE = "~~~~~~~~"
         val ENTITY_AHEAD = Regex("&(#\\d+|#[xX][0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]+);")
     }
 }
