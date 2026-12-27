@@ -29,7 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -39,6 +39,7 @@ import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.assistant.engine.arr
 import io.github.yogevm15.grafana.assistant.engine.obj
 import io.github.yogevm15.grafana.assistant.engine.objects
+import io.github.yogevm15.grafana.dashboard.chart.SvgPainter
 import io.github.yogevm15.grafana.dashboard.chart.tabular
 import io.github.yogevm15.grafana.dashboard.field.DisplayField
 import io.github.yogevm15.grafana.dashboard.field.DisplayFrame
@@ -50,9 +51,10 @@ import io.github.yogevm15.grafana.dashboard.model.text
 import io.github.yogevm15.grafana.dashboard.net.GrafanaRest
 import io.github.yogevm15.grafana.dashboard.panels.PanelProps
 import io.github.yogevm15.grafana.dashboard.panels.category.Note
-import io.github.yogevm15.grafana.dashboard.panels.content.cachedPicture
+import io.github.yogevm15.grafana.dashboard.panels.content.AnyPicture
+import io.github.yogevm15.grafana.dashboard.panels.content.cachedAnyPicture
 import io.github.yogevm15.grafana.dashboard.panels.content.fullAddress
-import io.github.yogevm15.grafana.dashboard.panels.content.loadPicture
+import io.github.yogevm15.grafana.dashboard.panels.content.loadAnyPicture
 import io.github.yogevm15.grafana.dashboard.panels.stat.content
 import org.json.JSONObject
 
@@ -155,13 +157,13 @@ fun MediaPanel(props: PanelProps, modifier: Modifier = Modifier) {
 private sealed interface Loaded {
     data object Waiting : Loaded
     data object Failed : Loaded
-    class Done(val image: ImageBitmap) : Loaded
+    class Done(val picture: AnyPicture) : Loaded
 }
 
 private suspend fun load(source: String, fallback: String?, rest: GrafanaRest?): Loaded {
     for (one in listOfNotNull(source, fallback)) {
         val address = fullAddress(one, rest) ?: continue
-        loadPicture(address, rest)?.let { return Loaded.Done(it) }
+        loadAnyPicture(address, rest)?.let { return Loaded.Done(it) }
     }
     return Loaded.Failed
 }
@@ -169,7 +171,7 @@ private suspend fun load(source: String, fallback: String?, rest: GrafanaRest?):
 @Composable
 private fun Picture(picture: ShownPicture, props: PanelProps, fallback: String?, modifier: Modifier) {
     val rest = props.host.rest
-    val start = remember(picture.source) { fullAddress(picture.source, rest)?.let(::cachedPicture)?.let { Loaded.Done(it) } ?: Loaded.Waiting }
+    val start = remember(picture.source) { fullAddress(picture.source, rest)?.let(::cachedAnyPicture)?.let { Loaded.Done(it) } ?: Loaded.Waiting }
     val loaded by produceState(start, picture.source, fallback, rest) { if (value !is Loaded.Done) value = load(picture.source, fallback, rest) }
     val scheme = MaterialTheme.colorScheme
     Box(
@@ -177,7 +179,15 @@ private fun Picture(picture: ShownPicture, props: PanelProps, fallback: String?,
         Alignment.Center,
     ) {
         when (val now = loaded) {
-            is Loaded.Done -> Image(now.image, picture.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+            is Loaded.Done -> {
+                val painter = remember(now) {
+                    when (val shown = now.picture) {
+                        is AnyPicture.Pixels -> BitmapPainter(shown.image)
+                        is AnyPicture.Shapes -> SvgPainter(shown.drawing)
+                    }
+                }
+                Image(painter, picture.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+            }
             Loaded.Waiting -> Box(Modifier.fillMaxSize().background(scheme.surfaceContainerHigh))
             Loaded.Failed -> Icon(Icons.Rounded.BrokenImage, picture.name.ifEmpty { stringResource(R.string.dash_community_picture_missing) }, Modifier.size(28.dp), tint = scheme.outline)
         }

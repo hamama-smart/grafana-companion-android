@@ -16,6 +16,7 @@ import io.github.yogevm15.grafana.dashboard.field.DisplayField
 import io.github.yogevm15.grafana.dashboard.field.DisplayFrame
 import io.github.yogevm15.grafana.dashboard.field.ResolvedLink
 import io.github.yogevm15.grafana.dashboard.frame.FieldType
+import io.github.yogevm15.grafana.dashboard.model.Panel
 import io.github.yogevm15.grafana.dashboard.panels.PanelProps
 import kotlinx.coroutines.delay
 
@@ -54,3 +55,8 @@ internal fun DisplayFrame.field(name: String?, type: FieldType? = null): Display
 
 /** Opens [links] when there are any; for what is touched without a window with values. */
 internal fun PanelProps.open(title: String, links: List<ResolvedLink>) { if (links.isNotEmpty()) host.openLinks(title, links) }
+
+/** The same place on the screen with another panel and data, for one that is drawn as [panel]. */
+internal fun PanelProps.with(panel: Panel, frames: List<DisplayFrame>) = PanelProps(
+    id, panel, frames, window, zone, isDark, interpolator, annotations, exemplars, cursor, isExpanded, host, columns, rows, isStreaming,
+)
