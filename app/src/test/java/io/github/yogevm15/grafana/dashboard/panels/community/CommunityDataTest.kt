@@ -228,6 +228,11 @@ class CommunityDataTest {
         assertEquals(listOf("66%", "No data", "down", ""), listOf(table.fields[1].at(0).full, table.fields[1].at(1).full, table.fields[2].at(0).full, table.fields[2].at(1).full))
     }
 
+    @Test fun boomTablesDontShowTags() {
+        val table = boomTable(shown(series("<b>Total</b>" to listOf(1.0))), JSONObject("""{"patterns":[{"pattern":"Total","row_name":"_series_","col_name":"<i>N</i>","displayTemplate":"<u>_value_</u>"}]}"""), false, Interpolator.None)!!
+        assertEquals(listOf("Total", "N", "1.00"), listOf(table.fields[0].field.values[0], table.fields[1].name, table.fields[1].at(0).full))
+    }
+
     @Test fun tracksPairLatitudesWithLongitudes() {
         val time = Field("Time", FieldType.TIME, listOf(1L, 2L, 3L))
         val track = trackOf(shown(listOf(Frame(fields = listOf(time, numbers("a", 0, 50, 51))), Frame(fields = listOf(time, numbers("b", 0, 8, null))))))!!

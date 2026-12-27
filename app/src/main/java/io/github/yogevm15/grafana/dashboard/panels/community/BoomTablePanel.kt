@@ -74,7 +74,7 @@ private class Pattern(private val json: JSONObject, private val interpolator: In
         val raw = formatNumber(v, json.text("format"), json.opt("decimals").asDouble()?.toInt() ?: 2).full
         val text = (transformed(v) ?: template).replace("_value_raw_", raw).replace("_value_", raw)
         val ink = if (hasGround) pick("bgColor", v, json.text("defaultBGColor"), "bgColors") else pick("textColor", v, json.text("defaultTextColor"), "textColors")
-        return DisplayValue(ICON.replace(text, "").trim(), v, color = ink?.let(::color) ?: Color.Unspecified, isColorByValue = ink != null)
+        return DisplayValue(plain(text), v, color = ink?.let(::color) ?: Color.Unspecified, isColorByValue = ink != null)
     }
 
     /** The part of a [list] like "green|orange|red" for [v]: by the value itself, or by the thresholds, each when it's switched on. */
@@ -100,6 +100,8 @@ private class Pattern(private val json: JSONObject, private val interpolator: In
 
 /** Icons of a font this app doesn't have. */
 private val ICON = Regex("(^|\\s)_(fa|img)-\\S*_(?=\\s|$)")
+private val TAG = Regex("</?[a-zA-Z][^>]*>")
+private fun plain(text: String) = ICON.replace(TAG.replace(text, ""), "").trim()
 private val LABEL = Regex("(\\w+)=~?\"([^\"]*)\"")
 
 /** `_0_`, `_1_`… are the parts of a name; with the delimiter "tag" it's `{{label}}`. */
@@ -120,7 +122,7 @@ internal fun boomTable(frames: List<DisplayFrame>, options: JSONObject, isDark: 
         val pattern = patterns.firstOrNull { it.fits(field.name) } ?: rest
         val value = reduce(field.field, pattern.calc)
         if (pattern.hides(numberOf(value))) return@mapNotNull null
-        fun name(template: String) = interpolator.replace(ICON.replace(parts(template.replace("_series_", field.name), field.name, pattern), "")).trim()
+        fun name(template: String) = interpolator.replace(plain(parts(template.replace("_series_", field.name), field.name, pattern))).trim()
         val row = name(pattern.row)
         Entry(field.name, row, name(pattern.column).replace("_row_name_", row), value ?: Double.NaN, pattern)
     }
