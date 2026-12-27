@@ -673,6 +673,25 @@ class LiveDashboardTest {
     }
 
     @Test
+    fun `back from a link to another tab shows the first one again`() = runTest {
+        val source = FakeDashboards {
+            dashboard(
+                queryPanel(1), queryPanel(2), layout = Layout.Tabs(listOf(1, 2).map { Section("Tab $it", Layout.Grid(listOf(GridItem("panel-$it", 0, 0, 24, 8)))) }),
+            )
+        }.apply { arranging = { dashboard, variables, span -> arrangeAsGrafana(dashboard, variables, span) } }
+        val live = open(source)
+        pass(500)
+        val first = live.path()
+        live.go("d/abc?dtab=tab-2&refresh=30s&timezone=utc")
+        pass(500)
+        assertTrue(live.path(), "dtab=tab-2" in live.path())
+        live.goBack()
+        pass(500)
+        assertEquals(first, live.path())
+        assertNull(live.state.value.refresh)
+    }
+
+    @Test
     fun `tabs have the names that Grafana gives them in the address`() = runTest {
         val titles = listOf("Overview", "Disk & I/O", "רשת", "CPU", "CPU")
         val source = FakeDashboards {

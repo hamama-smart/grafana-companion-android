@@ -428,6 +428,11 @@ class LiveDashboard(
         val target = history.removeLastOrNull()?.let(DashboardAddress::of) ?: return
         _canGoBack.value = history.isNotEmpty()
         apply(target)
+        // A link only says what it changes, but this is all there was.
+        address = address.copy(timezone = target.timezone)
+        pickedRefresh = target.refresh
+        val tabs = (state.value.layout as? Placed.Tabs)?.tabs.orEmpty()
+        if (tabs.isNotEmpty()) _state.update { it.copy(selectedTabs = it.selectedTabs - tabs.first().id) }
     }
 
     private fun apply(target: DashboardAddress) {
