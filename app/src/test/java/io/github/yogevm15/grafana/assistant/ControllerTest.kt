@@ -761,4 +761,18 @@ class ControllerTest {
         assertTrue(result.take(3000), "metric_55" in result)
         assertTrue(result.length.toString(), result.length < 21_000)
     }
+
+    @Test
+    fun `a panel and times are understood as models write them`() = runBlocking {
+        ready()
+        suspend fun path(args: String): String {
+            grafana.replies.clear()
+            grafana.replies += Reply.calls("open_dashboard" to args)
+            grafana.replies += Reply.text("There")
+            return ask("Open it").lastExchange!!.steps.filterIsInstance<Step.Tool>().single().link!!.path
+        }
+        assertEquals("/d/abc?viewPanel=2", path("""{"uid":"abc","panel_id":2}"""))
+        assertEquals("/d/abc?viewPanel=panel-2", path("""{"uid":"abc","panel_id":"panel-2"}"""))
+        assertEquals("/d/abc?from=1700000000000&to=1700003600000", path("""{"uid":"abc","from":1700000000000,"to":1700003600000}"""))
+    }
 }

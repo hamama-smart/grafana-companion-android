@@ -160,6 +160,9 @@ object AppTools {
 
     private fun encode(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
+    /** A text or a number: models write times and ids as either. */
+    private fun JSONObject.word(key: String): String? = opt(key)?.takeIf { it is String || it is Number }?.toString()?.trim()?.ifEmpty { null }
+
     private suspend fun dashboard(uid: String, env: ToolEnv): Pair<JSONObject?, ToolResult?> {
         val res = env.session.get("api/dashboards/uid/${encode(uid)}")
         val body = parseObject(res.body)
@@ -197,9 +200,9 @@ object AppTools {
         if (error != null) return error
         val title = body?.obj("dashboard")?.str("title") ?: uid
         val query = listOfNotNull(
-            args.int("panel_id")?.let { "viewPanel=$it" },
-            args.str("from")?.ifEmpty { null }?.let { "from=${encode(it)}" },
-            args.str("to")?.ifEmpty { null }?.let { "to=${encode(it)}" },
+            args.word("panel_id")?.let { "viewPanel=${encode(it)}" },
+            args.word("from")?.let { "from=${encode(it)}" },
+            args.word("to")?.let { "to=${encode(it)}" },
         ).joinToString("&")
         val path = "/d/${encode(uid)}" + if (query.isEmpty()) "" else "?$query"
         val opened = env.open(path)
@@ -219,7 +222,7 @@ object AppTools {
         }
         val path = explorePath(
             env.session.user.orgId, uid, JSONArray(queries),
-            args.str("from")?.ifEmpty { null } ?: "now-1h", args.str("to")?.ifEmpty { null } ?: "now",
+            args.word("from") ?: "now-1h", args.word("to") ?: "now",
         )
         val opened = env.open(path)
         return ToolResult(
