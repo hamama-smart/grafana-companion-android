@@ -88,7 +88,7 @@ class HostileAnswersTest {
         check()
     }
 
-    private val frames by lazy { parseAnswers(ANSWER).byRefId.values.flatMap { it.frames } }
+    private val frames by lazy { parseAnswers(ANSWER.byteInputStream()).byRefId.values.flatMap { it.frames } }
 
     private fun use(panels: Collection<Panel>) = panels.forEach { panel ->
         for (t in panel.transformations) try {
@@ -104,7 +104,7 @@ class HostileAnswersTest {
     @Test fun answers() {
         val config = parseClassic("u", JSONObject(CLASSIC)).panels.values.first().fieldConfig
         json("frames", ANSWER, 1500) { json ->
-            parseAnswers(json.toString()).byRefId.values.forEach { answer ->
+            parseAnswers(json.toString().byteInputStream()).byRefId.values.forEach { answer ->
                 processFields(answer.frames, config, FieldEnv(true, UTC, to = NOW)).forEach { frame ->
                     frame.fields.forEach { f -> f.field.values.forEach { v -> f.display(v).full } }
                     Trace.of(frame)

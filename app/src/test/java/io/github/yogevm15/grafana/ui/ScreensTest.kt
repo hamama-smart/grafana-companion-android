@@ -47,6 +47,7 @@ import io.github.yogevm15.grafana.ui.screens.ConnectScreen
 import io.github.yogevm15.grafana.ui.screens.HomeActions
 import io.github.yogevm15.grafana.ui.screens.HomeScreen
 import io.github.yogevm15.grafana.ui.screens.LoginFrame
+import io.github.yogevm15.grafana.ui.screens.firstLetter
 import io.github.yogevm15.grafana.ui.theme.GrafanaCompanionTheme
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -252,5 +253,12 @@ class ScreensTest {
             }
         }
         assertTrue(rule.onNodeWithText("Ärger").getUnclippedBoundsInRoot().left < rule.onNodeWithText("zebra").getUnclippedBoundsInRoot().left)
+    }
+
+    @Test
+    fun `a name that starts with an emoji keeps it whole`() {
+        assertEquals("\uD83E\uDD8A", "\uD83E\uDD8A Fox".firstLetter())
+        assertEquals("m", "maya".firstLetter())
+        assertEquals("", "".firstLetter())
     }
 }

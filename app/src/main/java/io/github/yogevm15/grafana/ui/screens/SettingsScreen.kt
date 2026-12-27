@@ -196,7 +196,7 @@ private fun AccountRow(user: GrafanaUser) {
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    user.displayName.trim().take(1).uppercase(), style = MaterialTheme.typography.headlineSmall,
+                    user.displayName.trim().firstLetter().uppercase(), style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
             }
@@ -346,3 +346,6 @@ internal fun SignOutDialog(server: String, onDismiss: () -> Unit, onConfirm: (de
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
     )
 }
+
+/** An emoji takes two characters, and half of one is a broken letter. */
+internal fun String.firstLetter(): String = if (isEmpty()) "" else take(Character.charCount(codePointAt(0)))

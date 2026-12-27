@@ -1,7 +1,6 @@
 package io.github.yogevm15.grafana.assistant
 
 import android.Manifest
-import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -205,7 +204,13 @@ private fun rememberContentActions(
                     null -> Unit
                 }
             },
-            copy = { text -> context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(null, text)) },
+            copy = { text ->
+                try {
+                    context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(null, text))
+                } catch (_: RuntimeException) {
+                    // Too long for the clipboard.
+                }
+            },
             explorePath = { language, code -> exploreQuery(language, code, controller.state.value.datasources, controller.session.user.orgId) },
             exploreChart = { spec -> open(explorePath(controller.session.user.orgId, spec)) },
             openPath = { open(it) },
@@ -218,8 +223,8 @@ private fun rememberContentActions(
 
 private fun Context.start(intent: Intent) = try {
     startActivity(intent)
-} catch (_: ActivityNotFoundException) {
-    // Nothing on this phone opens it.
+} catch (_: RuntimeException) {
+    // Nothing on this phone opens it, or a chat is too long to pass on.
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

@@ -74,7 +74,7 @@ class HostilePanelsTest {
             val answer = if (n == 0 || n % 3 == 2 || data.isEmpty()) data else mutations.of(JSONObject(data)).toString()
             val parsed = parseClassic("u", JSONObject().put("schemaVersion", 42).put("panels", JSONArray().put(panel))).panels.values.firstOrNull() ?: return@mapNotNull null
             if (parsed.type !in PANEL_TYPES) return@mapNotNull null
-            val frames = if (answer.isEmpty()) emptyList() else runCatching { parseAnswers(answer) }.getOrNull()?.byRefId?.values.orEmpty().flatMap { it.frames }
+            val frames = if (answer.isEmpty()) emptyList() else runCatching { parseAnswers(answer.byteInputStream()) }.getOrNull()?.byRefId?.values.orEmpty().flatMap { it.frames }
             Case("${parsed.type} $n", parsed, applyTransformationsSafely(frames, parsed.transformations, TransformEnv(zone = UTC, from = NOW - HOUR, to = NOW)).first, "$panel\n    $answer")
         }
     }
