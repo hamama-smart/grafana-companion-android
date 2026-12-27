@@ -95,10 +95,12 @@ private class HtmlParser(private val s: String) {
         var nameEnd = at + 1
         while (nameEnd < end && (s[nameEnd].isLetterOrDigit() || s[nameEnd] in "-:")) nameEnd++
         val tag = s.substring(at + 1, nameEnd).lowercase()
-        val isClosed = s.getOrNull(end - 1) == '/'
-        if (tag in DROPPED) return if (isClosed) end + 1 else after("</$tag", end)
+        val hasSlash = s.getOrNull(end - 1) == '/'
+        if (tag in DROPPED) return if (hasSlash) end + 1 else after("</$tag", end)
         val attributes = LinkedHashMap<String, String>()
-        for (m in ATTRIBUTE.findAll(s.substring(nameEnd, end.coerceAtLeast(nameEnd)))) {
+        // As the end of an address without quotes the slash belongs to it.
+        val last = if (hasSlash && tag in VOID) end - 1 else end
+        for (m in ATTRIBUTE.findAll(s.substring(nameEnd, last.coerceAtLeast(nameEnd)))) {
             val (name, a, b, c) = m.destructured
             attributes.putIfAbsent(name.lowercase(), decodeEntities(a.ifEmpty { b.ifEmpty { c } }))
         }
@@ -106,8 +108,9 @@ private class HtmlParser(private val s: String) {
         CLOSES[tag]?.let { (closed, until) -> closeOpen(closed, until) }
         val element = Element(tag, attributes)
         open.last().children += element
-        if (tag == "iframe") return if (isClosed) end + 1 else after("</iframe", end)
-        if (tag !in VOID && !isClosed && open.size < MAX_DEPTH) open += element
+        if (tag == "iframe") return if (hasSlash) end + 1 else after("</iframe", end)
+        // Browsers don't care about the slash: the text after <a href="…"/> is the link's.
+        if (tag !in VOID && open.size < MAX_DEPTH) open += element
         return end + 1
     }
 

@@ -52,6 +52,13 @@ class TextTest {
         assertEquals("<b>open", parsed("<b>open").removeSuffix("</>"))
     }
 
+    @Test fun anAddressWithoutQuotesMayEndWithASlash() {
+        assertEquals("https://grafana.com/", lines("<a href=https://grafana.com/>Grafana</a> and").single().runs.first().look.link)
+        // Browsers ignore the slash, and people write it.
+        assertEquals("https://a.b", lines("<a href=\"https://a.b\" target=\"_blank\"/>Repo</a> and").single().runs.first().look.link)
+        assertEquals("80px", (parseHtml("<img src=a.png width=80px/>").children.single() as Element).attributes["width"])
+    }
+
     @Test fun cellsOverSeveralRowsKeepTheirPlace() {
         val table = all(page("<table><tr><th rowspan=2>Host</th><th colspan=2>CPU</th></tr><tr><th>user</th><th>sys</th></tr><tr><td>web</td><td>1</td><td>2</td></tr></table>")).filterIsInstance<HtmlTable>().single()
         assertEquals(listOf("0:0", "0:1", "1:1", "1:2", "2:0", "2:1", "2:2"), table.places().map { "${it.row}:${it.column}" })
