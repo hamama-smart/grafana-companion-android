@@ -10,6 +10,7 @@ import io.github.yogevm15.grafana.dashboard.query.TimeWindow
 import io.github.yogevm15.grafana.dashboard.query.roundInterval
 import io.github.yogevm15.grafana.data.GrafanaUser
 import io.github.yogevm15.grafana.util.TimeRange
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.math.floor
@@ -19,10 +20,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** The time range as of one moment. */
-internal class Moment(val range: TimeRange, val now: Instant, val zone: ZoneId) {
+internal class Moment(val range: TimeRange, val now: Instant, val zone: ZoneId, private val weekStart: DayOfWeek = DayOfWeek.SUNDAY) {
     val window: TimeWindow by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        val to = parseTime(range.to, now, zone, roundUp = true) ?: now.toEpochMilli()
-        TimeWindow(parseTime(range.from, now, zone, roundUp = false) ?: (to - SIX_HOURS), to)
+        // Without a setting for it, the fiscal year is the calendar year.
+        fun at(text: String, roundUp: Boolean) = parseTime(text.replace("/f", "/"), now, zone, roundUp, weekStart)
+        val to = at(range.to, roundUp = true) ?: now.toEpochMilli()
+        TimeWindow(at(range.from, roundUp = false) ?: (to - SIX_HOURS), to)
     }
 
     private companion object {

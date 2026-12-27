@@ -107,7 +107,7 @@ class PanelQueryRunner internal constructor(
     /** Never throws for a failed query, but does when the session has ended ([io.github.yogevm15.grafana.data.UnauthorizedException]). */
     suspend fun run(panel: Panel, asked: QueryContext): QueryResult = withContext(work) {
         val options = panel.queryOptions
-        val window = panelWindow(options, asked.range, asked.now, asked.zone, asked.interpolator)
+        val window = panelWindow(options, asked.range, asked.now, asked.zone, asked.interpolator, asked.dashboard.weekStart)
         if (panel.queries.isEmpty()) return@withContext QueryResult(emptyList(), window)
         val sources = try {
             dataSources()
@@ -160,7 +160,7 @@ class PanelQueryRunner internal constructor(
         // A range that ended stays as it is.
         val isOpen = feeds.isNotEmpty() && context.range.to.startsWith("now")
         result(window, if (!isOpen) null else updatesOf(feeds, window.span) {
-            result(panelWindow(options, context.range, Instant.ofEpochMilli(clock()), context.zone, context.interpolator))
+            result(panelWindow(options, context.range, Instant.ofEpochMilli(clock()), context.zone, context.interpolator, context.dashboard.weekStart))
         })
     }
 
@@ -411,7 +411,7 @@ class PanelQueryRunner internal constructor(
     }
 
     private suspend fun annotationsOf(query: AnnotationQuery, context: QueryContext): List<Annotation> {
-        val window = Moment(context.range, context.now, context.zone).window
+        val window = Moment(context.range, context.now, context.zone, context.dashboard.weekStart).window
         val sources = dataSources()
         val source = if (query.isBuiltIn) null else sources.resolve(query.dataSource, context.interpolator) ?: return emptyList()
         val target = query.query.obj("target") ?: query.query

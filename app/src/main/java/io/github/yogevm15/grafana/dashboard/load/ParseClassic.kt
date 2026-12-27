@@ -43,6 +43,7 @@ fun parseClassic(
         description = dashboard.text("description"),
         tags = dashboard.arr("tags")?.strings().orEmpty(),
         timezone = dashboard.text("timezone"),
+        weekStart = weekStartOf(dashboard.text("weekStart")),
         time = TimeRange(time?.text("from") ?: "now-6h", time?.text("to") ?: "now"),
         refresh = dashboard.str("refresh")?.ifBlank { null },
         refreshIntervals = picker?.arr("refresh_intervals")?.strings().orEmpty(),

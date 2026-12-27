@@ -1,7 +1,6 @@
 package io.github.yogevm15.grafana.dashboard.state
 
 import io.github.yogevm15.grafana.assistant.engine.explorePath
-import io.github.yogevm15.grafana.assistant.engine.parseTime
 import io.github.yogevm15.grafana.assistant.net.HttpStatusException
 import io.github.yogevm15.grafana.dashboard.frame.Frame
 import io.github.yogevm15.grafana.dashboard.frame.QueryNotice
@@ -26,6 +25,7 @@ import io.github.yogevm15.grafana.dashboard.transform.TransformEnv
 import io.github.yogevm15.grafana.dashboard.transform.applyTransformationsSafely
 import io.github.yogevm15.grafana.dashboard.transform.gazetteersFor
 import io.github.yogevm15.grafana.dashboard.vars.Interpolator
+import io.github.yogevm15.grafana.dashboard.vars.Moment as MomentOfRange
 import io.github.yogevm15.grafana.dashboard.vars.ScopedVar
 import io.github.yogevm15.grafana.dashboard.vars.VariableState
 import io.github.yogevm15.grafana.dashboard.vars.intervalMs
@@ -37,6 +37,7 @@ import io.github.yogevm15.grafana.data.UnauthorizedException
 import io.github.yogevm15.grafana.util.TimeRange
 import java.io.IOException
 import java.time.DateTimeException
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.coroutines.ContinuationInterceptor
@@ -319,9 +320,7 @@ class LiveDashboard(
     private val refreshInterval: String? get() = (pickedRefresh ?: dashboard?.refresh)?.takeIf { millisOf(it) != null }
 
     private fun window(): TimeWindow {
-        val now = moment.now
-        val to = parseTime(range.to, now, zone, roundUp = true) ?: now.toEpochMilli()
-        val from = parseTime(range.from, now, zone, roundUp = false) ?: (to - 6 * HOUR_MS)
+        val (from, to) = MomentOfRange(range, moment.now, zone, dashboard?.weekStart ?: DayOfWeek.SUNDAY).window
         return TimeWindow(minOf(from, to), maxOf(from, to))
     }
 
@@ -901,7 +900,6 @@ class LiveDashboard(
         /** These don't show data. Queries that were left in them aren't run. */
         val WITHOUT_DATA = setOf("text", "dashlist", "alertlist", "annolist", "news")
         const val TIMED = "*time"
-        const val HOUR_MS = 3_600_000L
 
         /** How long a panel off the screen, or the app in the background, still counts as in use. */
         const val GRACE_MS = 5_000L

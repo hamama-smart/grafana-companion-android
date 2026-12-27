@@ -19,8 +19,12 @@ import io.github.yogevm15.grafana.dashboard.model.asDouble
 import io.github.yogevm15.grafana.dashboard.model.text
 import io.github.yogevm15.grafana.dashboard.query.DataSources
 import io.github.yogevm15.grafana.util.TimeRange
+import java.time.DayOfWeek
 import org.json.JSONArray
 import org.json.JSONObject
+
+/** Without a setting it's Sunday on the web, wherever the user is. */
+internal fun weekStartOf(name: String?): DayOfWeek = DayOfWeek.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: DayOfWeek.SUNDAY
 
 /**
  * Reads `spec` of `dashboard.grafana.app/v2` (also v2beta1 and v2alpha1). [library] has the models of panels that live
@@ -44,6 +48,7 @@ fun parseV2(
         description = spec.text("description"),
         tags = spec.arr("tags")?.strings().orEmpty(),
         timezone = time.text("timezone"),
+        weekStart = weekStartOf(time.text("weekStart")),
         time = TimeRange(time.text("from") ?: "now-6h", time.text("to") ?: "now"),
         refresh = time.text("autoRefresh"),
         refreshIntervals = time.arr("autoRefreshIntervals")?.strings().orEmpty(),
