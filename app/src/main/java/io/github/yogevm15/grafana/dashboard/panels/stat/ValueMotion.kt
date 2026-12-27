@@ -1,6 +1,7 @@
 package io.github.yogevm15.grafana.dashboard.panels.stat
 
 import android.animation.ValueAnimator
+import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -40,11 +41,12 @@ internal class ValueMotion(private val values: List<ReducedValue>, private val e
     /** Goes from 0 to 1 once, when the panel is first seen. */
     val reveal: Float get() = if (isFirst) progress.value else 1f
 
-    suspend fun run() {
-        if (ValueAnimator.areAnimatorsEnabled()) progress.animateTo(1f, tween(700, easing = Decelerate)) else progress.snapTo(1f)
+    suspend fun run(isRapid: Boolean) {
+        if (ValueAnimator.areAnimatorsEnabled() && !isRapid) progress.animateTo(1f, tween(700, easing = Decelerate)) else progress.snapTo(1f)
     }
 }
 
+private const val RAPID_MS = 2000L
 private val Decelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
 
 /** The text to show. A missing value is a dash, unless a mapping says to show nothing. */
@@ -70,9 +72,14 @@ internal fun rememberMotion(values: List<ReducedValue>, fraction: (ReducedValue)
         Snapshot.withoutReadObservation { ValueMotion(values, FloatArray(values.size) { fraction(values[it]) }, last[0], !hasAppeared) }
     }
     SideEffect { last[0] = motion }
+    val changedAt = remember { longArrayOf(0) }
     LaunchedEffect(motion) {
+        val now = SystemClock.uptimeMillis()
+        // Values that stream in would keep the panel moving, and the phone busy, all the time.
+        val isRapid = changedAt[0] != 0L && now - changedAt[0] < RAPID_MS
+        changedAt[0] = now
         hasAppeared = true
-        motion.run()
+        motion.run(isRapid)
     }
     return motion
 }

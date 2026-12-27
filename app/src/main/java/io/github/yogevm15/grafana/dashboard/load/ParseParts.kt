@@ -159,6 +159,7 @@ internal class PanelReader(private val library: Map<String, JSONObject>) {
                 minInterval = panel.text("interval")?.trimStart('>', ' '),
                 timeFrom = panel.text("timeFrom"),
                 timeShift = panel.text("timeShift"),
+                timeCompare = panel.text("timeCompare"),
                 hideTimeOverride = panel.isOn("hideTimeOverride"),
             ),
             libraryPanelName = panel.obj("libraryPanel")?.let { it.text("name") ?: it.text("uid") },

@@ -13,6 +13,7 @@ import io.github.yogevm15.grafana.dashboard.model.CursorSync
 import io.github.yogevm15.grafana.dashboard.model.Dashboard
 import io.github.yogevm15.grafana.dashboard.model.Option
 import io.github.yogevm15.grafana.dashboard.query.Annotation
+import io.github.yogevm15.grafana.dashboard.query.LiveClient
 import io.github.yogevm15.grafana.dashboard.query.QueryProblem
 import io.github.yogevm15.grafana.dashboard.query.TimeWindow
 import io.github.yogevm15.grafana.dashboard.vars.Interpolator
@@ -72,6 +73,8 @@ data class PanelState(
     /** "pending", "alerting" or "ok" when alert rules watch the panel. */
     val alertState: String? = null,
     val loadedAt: Long = 0,
+    /** Newer data comes in by itself all the time. */
+    val isStreaming: Boolean = false,
     /** Those that came with the panel's own data, for this panel only. */
     val annotations: List<Annotation> = emptyList(),
 )
@@ -79,6 +82,9 @@ data class PanelState(
 /** What a dashboard screen can do. Everything is called on the main thread and returns at once. */
 interface DashboardController {
     val state: StateFlow<DashboardState>
+
+    /** For panels that listen to the server themselves; null without a connection. */
+    val live: LiveClient? get() = null
 
     /** The data of a panel, by [io.github.yogevm15.grafana.dashboard.load.PlacedPanel.id]. It's loaded while someone collects it. */
     fun panel(id: String): StateFlow<PanelState>

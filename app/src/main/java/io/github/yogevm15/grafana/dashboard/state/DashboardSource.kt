@@ -16,6 +16,7 @@ import io.github.yogevm15.grafana.dashboard.query.Annotation
 import io.github.yogevm15.grafana.dashboard.query.DataSourceInfo
 import io.github.yogevm15.grafana.dashboard.query.DataSources
 import io.github.yogevm15.grafana.dashboard.query.Dialect
+import io.github.yogevm15.grafana.dashboard.query.LiveClient
 import io.github.yogevm15.grafana.dashboard.query.PanelQueryRunner
 import io.github.yogevm15.grafana.dashboard.query.QueryContext
 import io.github.yogevm15.grafana.dashboard.query.QueryEnv
@@ -56,6 +57,12 @@ interface DashboardSource {
     /** A list of places on the server, for transformations that look something up in it. */
     suspend fun gazetteer(path: String): Gazetteer? = null
 
+    /** Messages of the server as they happen; null when there's no such connection. */
+    val live: LiveClient? get() = null
+
+    /** Ends all connections, when the user signs out. */
+    fun close() = Unit
+
     /** One of the [queries] of a panel as [target] understands it, with its variables filled in, for Explore. Its interval stays open. */
     fun filledIn(query: PanelQuery, queries: List<PanelQuery>, target: DataSourceInfo?, interpolator: Interpolator, filters: List<AdHocFilter>): JSONObject {
         if (target == null) return interpolator.replaceAll(query.model, OPEN) as JSONObject
@@ -89,7 +96,8 @@ interface VariableValues {
 /** The dashboards of the signed-in user. */
 class GrafanaDashboards(private val rest: GrafanaRest) : DashboardSource {
     private val loader = DashboardLoader(rest)
-    private val runner = PanelQueryRunner(rest, ::dataSources)
+    override val live = LiveClient.of(rest) { dataSources().liveNamespace ?: rest.orgId.toString() }
+    private val runner = PanelQueryRunner(rest, live, ::dataSources)
     private val lock = Mutex()
     private var sources: DataSources? = null
     private val last = object : LinkedHashMap<String, Dashboard>(16, 0.75f, true) {
@@ -109,6 +117,8 @@ class GrafanaDashboards(private val rest: GrafanaRest) : DashboardSource {
     override suspend fun dataSources(): DataSources = lock.withLock {
         sources ?: DataSources.parse(rest.getObject("api/frontend/settings")).also { sources = it }
     }
+
+    override fun close() = runner.close()
 
     override suspend fun query(panel: Panel, context: QueryContext) = runner.run(panel, context)
     override suspend fun annotations(context: QueryContext, enabled: Map<String, Boolean>) = runner.annotations(context, enabled)

@@ -69,12 +69,14 @@ internal fun candleShapes(c: Candles, layout: ChartLayout, density: Density): Ca
         val path = prices.getOrPut(color) { Path() }
         val highY = layout.y(axis, high)
         val lowY = layout.y(axis, low)
+        val openY = if (open.isFinite()) layout.y(axis, open) else highY
+        val closeY = if (close.isFinite()) layout.y(axis, close) else openY
         if (!open.isFinite() || !close.isFinite() || half == 0) {
-            path.addRect(Rect(x - stick / 2, highY, x + stick / 2, maxOf(lowY, highY + 1)))
+            // Too many for bodies. The next price may lie outside of this one's range, when it stands in for the close.
+            val top = minOf(highY, openY, closeY)
+            path.addRect(Rect(x - stick / 2, top, x + stick / 2, maxOf(lowY, openY, closeY, top + 1)))
             continue
         }
-        val openY = layout.y(axis, open)
-        val closeY = layout.y(axis, close)
         if (c.areBars) {
             path.addRect(Rect(x - stick / 2, highY, x + stick / 2, maxOf(lowY, highY + 1)))
             path.addRect(Rect(x - half, openY - stick / 2, x - stick / 2, openY + stick / 2))

@@ -17,6 +17,8 @@ import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.json.JSONObject
 import java.io.IOException
@@ -46,6 +48,8 @@ class TestSession(override val baseUrl: HttpUrl, override val user: GrafanaUser 
 
     /** Used instead of the user's settings on a shared server, which stay as they are. */
     var settings: Map<String, String>? = null
+
+    override fun openSocket(request: Request, listener: WebSocketListener): WebSocket = client.newWebSocket(request, listener)
 
     @OptIn(InternalCoroutinesApi::class)
     override suspend fun open(request: Request): Response {

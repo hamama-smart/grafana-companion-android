@@ -69,9 +69,10 @@ fun panel(type: String, options: String = "{}", fieldConfig: String = "{}", titl
 fun props(
     panel: Panel, frames: List<Frame>, isDark: Boolean = false, isExpanded: Boolean = false, window: TimeWindow = TimeWindow(NOW - 6 * HOUR, NOW),
     annotations: List<Annotation> = emptyList(), cursor: ChartCursor = ChartCursor(), host: PanelHost = PanelHost.None,
+    exemplars: List<Annotation> = emptyList(),
 ) = PanelProps(
     panel.key, panel, processFields(frames, panel.fieldConfig, FieldEnv(isDark, UTC, from = window.from, to = window.to, panelType = panel.type)), window, UTC, isDark,
-    annotations = annotations, isExpanded = isExpanded, cursor = cursor, host = host,
+    annotations = annotations, exemplars = exemplars, isExpanded = isExpanded, cursor = cursor, host = host,
 )
 
 enum class Look(val isDark: Boolean, val hasWallpaper: Boolean) { LIGHT(false, false), DARK(true, false), BLUE_LIGHT(false, true), BLUE_DARK(true, true) }

@@ -109,7 +109,13 @@ fun frameOfObjects(list: JSONArray, refId: String? = null, name: String? = null)
         is JSONObject -> first.keys().asSequence().toList().associateWith { key -> all.map { (it as? JSONObject)?.opt(key).orNull() } }
         else -> mapOf("Value" to all)
     }
-    return Frame(name, refId, columns.map { (key, values) -> field(JSONObject().put("name", key), values, all.size, null, null) })
+    return frameOfColumns(columns.toList(), name, refId)
+}
+
+/** Columns that don't say what they hold: it's guessed from their names and values. */
+internal fun frameOfColumns(columns: List<Pair<String, List<Any?>>>, name: String?, refId: String?): Frame {
+    val rows = columns.maxOfOrNull { it.second.size } ?: 0
+    return Frame(name, refId, columns.map { (key, values) -> field(JSONObject().put("name", key), values, rows, null, null) })
 }
 
 private fun parseMeta(json: JSONObject?): FrameMeta {
@@ -128,6 +134,7 @@ private fun parseMeta(json: JSONObject?): FrameMeta {
         executedQuery = json.text("executedQueryString"),
         custom = json.obj("custom") ?: JSONObject(),
         topic = json.text("dataTopic"),
+        channel = json.text("channel"),
     )
 }
 
@@ -140,7 +147,8 @@ private fun field(schema: JSONObject, values: List<Any?>, rows: Int, entities: J
     val texts = enumTexts ?: enum?.arr("text")
     val type = when (val t = schema.text("type")) {
         "time" -> FieldType.TIME
-        "number" -> FieldType.NUMBER
+        // Some sources call it a number and send true and false, which is also what Grafana shows then.
+        "number" -> if (values.firstOrNull { it != null } is Boolean && values.all { it == null || it is Boolean }) FieldType.BOOLEAN else FieldType.NUMBER
         "string" -> FieldType.STRING
         "boolean" -> FieldType.BOOLEAN
         "enum" -> null
@@ -149,7 +157,8 @@ private fun field(schema: JSONObject, values: List<Any?>, rows: Int, entities: J
     }
     if (type == null || enumTexts != null) {
         val named = all(values, rows) { v -> (v as? Number)?.let { texts?.opt(it.toInt()).orNull()?.toString() ?: it.toInt().toString() } }
-        return Field(name, FieldType.STRING, named, labels, config.copy(mappings = config.mappings + enumColors(enum, texts)))
+        val states = texts?.let { all -> List(all.length()) { all.opt(it).orNull()?.toString().orEmpty() } }
+        return Field(name, FieldType.STRING, named, labels, config.copy(mappings = config.mappings + enumColors(enum, texts)), states)
     }
     val special = entities?.let { e ->
         listOf(Double.NaN to "NaN", Double.POSITIVE_INFINITY to "Inf", Double.NEGATIVE_INFINITY to "NegInf")
@@ -243,7 +252,7 @@ private fun guessType(name: String, values: List<Any?>): FieldType {
 
 private val NUMBER = Regex("""\s*-?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?\s*""")
 
-private fun columnsOf(json: Any?): List<List<Any?>> = when (json) {
+internal fun columnsOf(json: Any?): List<List<Any?>> = when (json) {
     is Columns -> json.list
     is JSONArray -> (0 until json.length()).map { columnOf(json.opt(it)) }
     else -> emptyList()

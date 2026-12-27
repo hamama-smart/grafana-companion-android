@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dash_trace_no_profile">אין פרופיל בנתונים האלה.</string>
+    <string name="dash_trace_search_functions">חיפוש פונקציות</string>
+    <string name="dash_trace_table">טבלה</string>
+    <string name="dash_trace_graph">תרשים להבות</string>
+    <string name="dash_trace_hide_chains">קיצור שרשראות קריאות</string>
+    <string name="dash_trace_by_package">צבע לפי חבילה</string>
+    <string name="dash_trace_by_value">צבע לפי ערך</string>
+    <string name="dash_trace_diff_usual">מירוק לאדום</string>
+    <string name="dash_trace_diff_blind">מכחול לכתום</string>
+    <plurals name="dash_trace_functions">
+        <item quantity="one">פונקציה אחת</item>
+        <item quantity="two">%1$d פונקציות</item>
+        <item quantity="other">%1$d פונקציות</item>
+    </plurals>
+    <plurals name="dash_trace_more_calls">
+        <item quantity="one">עוד אחת</item>
+        <item quantity="two">עוד %1$d</item>
+        <item quantity="other">עוד %1$d</item>
+    </plurals>
+    <string name="dash_trace_found">נמצאו %1$s</string>
+    <string name="dash_trace_symbol">פונקציה</string>
+    <string name="dash_trace_self">עצמי</string>
+    <string name="dash_trace_total">סה״כ</string>
+    <string name="dash_trace_baseline">לפני</string>
+    <string name="dash_trace_comparison">אחרי</string>
+    <string name="dash_trace_difference">שינוי</string>
+    <string name="dash_trace_ascending">סדר עולה</string>
+    <string name="dash_trace_descending">סדר יורד</string>
+    <string name="dash_trace_focus">מיקוד</string>
+    <string name="dash_trace_around">הצגת קוראים ונקראים</string>
+    <string name="dash_trace_highlight">הדגשה בכל מקום</string>
+    <string name="dash_trace_copy_name">העתקת השם</string>
+    <string name="dash_trace_remove">הסרת %1$s</string>
+    <string name="dash_trace_flame_description">תרשים להבות של %1$s. הכי הרבה: %2$s, ‏%3$s.</string>
+
+    <string name="dash_trace_none">אין מעקב בנתונים האלה.</string>
+    <string name="dash_trace_search_spans">חיפוש מקטעים</string>
+    <plurals name="dash_trace_spans">
+        <item quantity="one">מקטע אחד</item>
+        <item quantity="two">%1$d מקטעים</item>
+        <item quantity="other">%1$d מקטעים</item>
+    </plurals>
+    <plurals name="dash_trace_services">
+        <item quantity="one">שירות אחד</item>
+        <item quantity="two">%1$d שירותים</item>
+        <item quantity="other">%1$d שירותים</item>
+    </plurals>
+    <plurals name="dash_trace_errors">
+        <item quantity="one">שגיאה אחת, מעבר אליה</item>
+        <item quantity="two">%1$d שגיאות, מעבר לבאה</item>
+        <item quantity="other">%1$d שגיאות, מעבר לבאה</item>
+    </plurals>
+    <string name="dash_trace_error">שגיאה</string>
+    <string name="dash_trace_only_errors">שגיאות</string>
+    <string name="dash_trace_path">נתיב קריטי</string>
+    <string name="dash_trace_preset">הסינון של לוח הבקרה</string>
+    <string name="dash_trace_open">הרחבה</string>
+    <string name="dash_trace_close">כיווץ</string>
+    <string name="dash_trace_open_all">הרחבת הכול</string>
+    <string name="dash_trace_close_all">כיווץ הכול</string>
+    <string name="dash_trace_zoom_out">הצגת כל הזמן</string>
+    <string name="dash_trace_copy_id">העתקת מזהה המעקב</string>
+    <string name="dash_trace_copy_span">העתקת מזהה המקטע</string>
+    <string name="dash_trace_previous">המקטע הקודם</string>
+    <string name="dash_trace_next">המקטע הבא</string>
+    <string name="dash_trace_caller">נקרא על ידי %1$s</string>
+    <string name="dash_trace_after">אחרי %1$s</string>
+    <string name="dash_trace_lost">מי שקרא למקטע הזה חסר במעקב.</string>
+    <string name="dash_trace_clocks">נראה שהוא מתחיל לפני מי שקרא לו. ייתכן שהשעונים של השניים שונים.</string>
+    <string name="dash_trace_tags">מאפיינים</string>
+    <string name="dash_trace_event">אירוע %1$s</string>
+    <string name="dash_trace_event_of">אירוע %1$d, %2$s</string>
+    <string name="dash_trace_references">מקטעים מקושרים</string>
+    <string name="dash_trace_other">מעקב %1$s</string>
+    <string name="dash_trace_stack">מחסנית קריאות</string>
+    <string name="dash_trace_process">שירות</string>
+</resources>

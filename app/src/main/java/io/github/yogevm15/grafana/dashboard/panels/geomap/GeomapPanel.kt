@@ -3,7 +3,6 @@ package io.github.yogevm15.grafana.dashboard.panels.geomap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
-import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -22,6 +21,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -29,7 +29,7 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -139,8 +139,8 @@ private fun Map(props: PanelProps, base: TileSource?, look: MapLook, layers: Lis
     val painter = remember(camera, colors, fontScale) { LayerPainter(camera, density.density, fontScale, colors) }
     val nameStyle = remember(colors, fontScale) { NameStyle(colors, density.density, fontScale) }
     val names = remember(tiles) { ShownNames() }
-    /** Goes up with each frame while something fades in. */
-    var frame by remember { mutableIntStateOf(0) }
+    /** The time of the frame while something fades in, else 0. */
+    var frame by remember { mutableLongStateOf(0) }
     var pictures by remember { mutableIntStateOf(0) }
     val heat = remember { mutableStateOf(emptyMap<String, HeatImage>()) }
 
@@ -172,8 +172,10 @@ private fun Map(props: PanelProps, base: TileSource?, look: MapLook, layers: Lis
     }
     LaunchedEffect(allTiles, names) {
         snapshotFlow { allTiles.sumOf { it.version } + names.version }.collectLatest {
-            val until = SystemClock.uptimeMillis() + TileLayer.FADE_MS.toLong() + 50
-            while (SystemClock.uptimeMillis() < until) withFrameNanos { frame++ }
+            val start = withFrameMillis { it }
+            do withFrameMillis { frame = it } while (frame - start < Fades.MS + 50)
+            allTiles.forEach { it.endFades() }
+            names.fades.end()
             frame = 0
         }
     }
@@ -250,14 +252,13 @@ private fun Map(props: PanelProps, base: TileSource?, look: MapLook, layers: Lis
                         // Above the end of the map there's more sea, and below it more ice.
                         if (base is PaintedTiles) camera.screenY(0.0).let { if (it > 0) drawRect(colors.water, size = size.copy(height = it)) }
                         // Reading them brings the next frame.
-                        val isFading = frame > 0
+                        val now = frame
                         pictures.hashCode()
-                        val now = if (isFading) SystemClock.uptimeMillis() else Long.MAX_VALUE
                         tiles?.let { drawTiles(canvas, it, camera, view.noRepeat, now) }
                         for (name in names.now) for (copy in camera.copies) {
                             val x = camera.screenX(name.x + copy)
                             val y = camera.screenY(name.y)
-                            if (x > -80 * density.density && x < size.width + 80 * density.density && y > -20 * density.density && y < size.height + 20 * density.density) nameStyle.draw(this, name, x, y, names.fade(name, now))
+                            if (x > -80 * density.density && x < size.width + 80 * density.density && y > -20 * density.density && y < size.height + 20 * density.density) nameStyle.draw(this, name, x, y, names.fades.at(name.name, now))
                         }
                         var next = 0
                         for (layer in layers.orEmpty()) if (layer is TilesLayer) more.getOrNull(next++)?.let { drawTiles(canvas, it, camera, view.noRepeat, now) } else painter.draw(canvas, layer, heat.value[layer.name], reveal())
@@ -302,22 +303,20 @@ private fun Map(props: PanelProps, base: TileSource?, look: MapLook, layers: Lis
     }
 }
 
-/** The names of places on the map now, and since when. */
+/** The names of places on the map now. */
 private class ShownNames {
     var version by mutableIntStateOf(0)
         private set
     var now by mutableStateOf(emptyList<PlacedName>())
         private set
-    private var since = emptyMap<PlaceName, Long>()
+    val fades = Fades<PlaceName>()
 
     fun show(names: List<PlacedName>) {
-        val time = SystemClock.uptimeMillis()
-        since = names.associate { it.name to (since[it.name] ?: time) }
+        val before = now.mapTo(HashSet()) { it.name }
+        names.forEach { if (it.name !in before) fades.start(it.name) }
         now = names
         version++
     }
-
-    fun fade(name: PlacedName, at: Long): Float = ((at - (since[name.name] ?: 0)) / TileLayer.FADE_MS).coerceIn(0f, 1f)
 }
 
 /** What the view has to hold when it's told to show all data. */

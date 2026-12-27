@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -48,6 +49,11 @@ import io.github.yogevm15.grafana.assistant.engine.obj
 import io.github.yogevm15.grafana.assistant.ui.chart.axisLabels
 import io.github.yogevm15.grafana.assistant.ui.chart.fullTime
 import io.github.yogevm15.grafana.assistant.ui.chart.timeRange
+import io.github.yogevm15.grafana.dashboard.chart.Diamond
+import io.github.yogevm15.grafana.dashboard.chart.Mark
+import io.github.yogevm15.grafana.dashboard.chart.OpenMarks
+import io.github.yogevm15.grafana.dashboard.chart.drawDiamonds
+import io.github.yogevm15.grafana.dashboard.chart.marksOf
 import io.github.yogevm15.grafana.dashboard.chart.TooltipRow
 import io.github.yogevm15.grafana.dashboard.field.ResolvedLink
 import io.github.yogevm15.grafana.dashboard.model.asDouble
@@ -69,12 +75,14 @@ fun HeatmapPanel(props: PanelProps, modifier: Modifier = Modifier) {
     } ?: return
     val picked = remember(heat) { Picked<TouchedCell>() }
     val isMine by remember(props.cursor, props.id) { derivedStateOf { props.cursor.source == props.id || !heat.grid.isTime } }
+    val openMarks = remember { OpenMarks() }
     val description = stringResource(R.string.dash_matrix_heatmap_description, heat.format(heat.range.min), heat.format(heat.range.max))
     Column(modifier.semantics { contentDescription = description }) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Cells(heat, props, { picked.now?.takeIf { isMine } }, picked, Modifier.fillMaxSize())
+                Cells(heat, props, { picked.now?.takeIf { isMine } }, picked, openMarks, Modifier.fillMaxSize())
             }
+            openMarks.Card(props.zone, props.host) { heat.formatBucket(it) }
             val now = picked.now
             if (now != null && isMine && options.obj("tooltip")?.text("mode") != "none") CellTip(heat, now, props) {
                 picked.close()
@@ -104,6 +112,9 @@ private class Heat(val grid: HeatGrid, val options: JSONObject, isDark: Boolean)
     }
 
     fun format(v: Double): String = cellFormat.format(v)
+
+    /** A value on the vertical axis, unlike [format], which is for how often there was one. */
+    fun formatBucket(v: Double): String = heatAxis(grid, options).let { ValueFormat(it.unit ?: "short", it.decimals).format(v) }
     fun color(v: Double): Color = colors[range.step(v, palette.size)]
     /** Where on the color bar a value is. */
     fun part(v: Double): Float = if (range.max > range.min) ((v - range.min) / (range.max - range.min)).coerceIn(0.0, 1.0).toFloat() else 1f
@@ -142,6 +153,7 @@ private fun heatAxis(grid: HeatGrid, options: JSONObject): HeatAxis {
 private class HeatLayout(
     val plot: Rect, val from: Double, val to: Double, val axis: HeatAxis,
     val yLabels: List<Pair<Float, TextLayoutResult>>, val xLabels: List<AxisLabel>, val isRight: Boolean,
+    val marks: List<Mark> = emptyList(), val diamonds: List<Diamond> = emptyList(),
 ) {
     fun x(v: Double): Float = plot.left + plot.width * ((v - from) / (to - from)).coerceIn(-10.0, 11.0).toFloat()
     fun y(v: Double): Float = axis.scale.at(v).let { if (axis.isReversed) plot.top + plot.height * it else plot.bottom - plot.height * it }
@@ -184,15 +196,26 @@ private fun CacheDrawScope.layOut(heat: Heat, props: PanelProps, measurer: TextM
         else NumberScale(from, scaled.to).ticks(count, null)
         spread(ticks.zip(axisLabels(ticks, null, null)) { v, text -> AxisLabel(scaled.x(v), measurer.measure(text, style, maxLines = 1)) }, 6.dp.toPx())
     }
-    return HeatLayout(plot, from, scaled.to, axis, measured.map { (v, text) -> scaled.y(v) to text }.filter { it.first in plot.top - 1..plot.bottom + 1 }, xLabels, isRight)
+    val marks = if (grid.isTime) marksOf(props.annotations, from, scaled.to, props.isDark) else emptyList()
+    val diamonds = if (!grid.isTime) emptyList() else props.exemplars.filter { it.time >= from && it.time <= scaled.to }.mapNotNull { e ->
+        val value = e.exemplar!!.value
+        // Buckets with names go by the first one the value fits into.
+        val at = if (grid.names == null) value else grid.names.indexOfFirst { name -> name.toDoubleOrNull()?.let { it >= value } ?: ("Inf" in name) }.takeIf { it >= 0 }?.let { it + 0.5 }
+        at?.let { Diamond(e, Offset(scaled.x(e.time.toDouble()), scaled.y(it).coerceIn(plot.top, plot.bottom)), style.color) }
+    }
+    return HeatLayout(
+        plot, from, scaled.to, axis, measured.map { (v, text) -> scaled.y(v) to text }.filter { it.first in plot.top - 1..plot.bottom + 1 }, xLabels, isRight,
+        marks, diamonds,
+    )
 }
 
 @Composable
-private fun Cells(heat: Heat, props: PanelProps, touched: () -> TouchedCell?, picked: Picked<TouchedCell>, modifier: Modifier) {
+private fun Cells(heat: Heat, props: PanelProps, touched: () -> TouchedCell?, picked: Picked<TouchedCell>, openMarks: OpenMarks, modifier: Modifier) {
     val scheme = MaterialTheme.colorScheme
     val measurer = rememberTextMeasurer(32)
     val style = axisStyle()
     val reveal = rememberReveal()
+    val density = LocalDensity.current
     val grid = heat.grid
     val options = heat.options
     /** Written while drawing, read by touches. */
@@ -215,7 +238,12 @@ private fun Cells(heat: Heat, props: PanelProps, touched: () -> TouchedCell?, pi
     }
     Spacer(
         modifier.pointing(
-            onTap = { at ->
+            onTap = onTap@{ at ->
+                val layout = shown[0]
+                if (layout != null && openMarks.tap(at, layout.marks, layout.plot, with(density) { 24.dp.toPx() }, layout.diamonds, layout::x)) {
+                    picked.pick(null)
+                    return@onTap current.second.cursor.leave(current.second.id)
+                }
                 val cell = find(at)
                 val before = picked.recent()
                 if (cell == null || before != null && before.column == cell.column && before.row == cell.row) {
@@ -267,7 +295,8 @@ private fun Cells(heat: Heat, props: PanelProps, touched: () -> TouchedCell?, pi
                         val text = numbers?.get(v)?.takeIf { topLeft.x >= plot.left && columns.end[c] <= plot.right } ?: continue
                         drawText(text, color.readable(scheme.surfaceContainerLow), Offset(topLeft.x + (size.width - text.size.width) / 2, topLeft.y + (size.height - text.size.height) / 2))
                     }
-                    if (grid.isTime) drawAnnotations(props, plot.bottom, { layout.x(it.toDouble()) }, plot.left, plot.right)
+                    if (grid.isTime) drawAnnotations(layout.marks, plot.bottom, { layout.x(it.toDouble()) }, plot.left, plot.right)
+                    drawDiamonds(layout.diamonds, scheme.surfaceContainerLow)
                     val mine = touched()
                     if (mine != null && mine.column < grid.columns && mine.row < grid.rows) {
                         val outline = 2.dp.toPx()

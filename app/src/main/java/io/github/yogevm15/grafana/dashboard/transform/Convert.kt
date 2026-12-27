@@ -98,7 +98,7 @@ private fun toStates(field: Field, config: JSONObject?): Field {
     val states = texts.toSet()
     val results = texts.withIndex().associate { (i, text) -> text to MappingResult(text, colors?.opt(i) as? String ?: CLASSIC_NAMES[i % CLASSIC_NAMES.size], index = i) }
     return field.mapTo(FieldType.STRING) { v -> v?.let(::jsText)?.takeIf { it in states } }
-        .copy(config = field.config.copy(mappings = field.config.mappings + ValueMapping.Values(results)))
+        .run { Field(name, type, values, labels, field.config.copy(mappings = field.config.mappings + ValueMapping.Values(results)), texts) }
 }
 
 /** The value a JSON text stands for, or null when it's no JSON. */

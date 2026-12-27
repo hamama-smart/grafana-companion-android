@@ -181,6 +181,31 @@ internal class TileStore(
     }
 }
 
+/** Lets things that were missing appear softly. Times are those of frames, in ms; 0 while nothing moves. */
+internal class Fades<T : Any> {
+    /** When each was first drawn; [WAITING] until then. */
+    private val since = HashMap<T, Long>()
+
+    fun start(thing: T) { since[thing] = WAITING }
+
+    fun at(thing: T, now: Long): Float {
+        val start = since[thing] ?: return 1f
+        if (start == WAITING) {
+            if (now > 0) since[thing] = now
+            return 0f
+        }
+        return if (now == 0L) 1f else ((now - start) / MS).coerceIn(0f, 1f)
+    }
+
+    /** What nobody has looked at so far is simply there. */
+    fun end() = since.clear()
+
+    companion object {
+        const val MS = 220f
+        private const val WAITING = -1L
+    }
+}
+
 /** The tiles of one layer of one map. Reading [version] while drawing brings another frame when a tile has come. */
 @Stable
 internal class TileLayer(
@@ -194,7 +219,7 @@ internal class TileLayer(
         private set
     private val jobs = HashMap<Tile, Job>()
     private val failedAt = HashMap<Tile, Long>()
-    private val cameAt = HashMap<Tile, Long>()
+    private val fades = Fades<Tile>()
     private var hasLoaded = false
 
     /** How wide a picture is made, in pixels. */
@@ -213,14 +238,14 @@ internal class TileLayer(
     fun names(tile: Tile): List<PlaceName>? = (source as? PaintedTiles)?.let { store.names(tile, it.language) }
 
     /** How visible a tile is that came a moment ago. */
-    fun fade(tile: Tile, now: Long): Float = cameAt[tile]?.let { ((now - it) / FADE_MS).coerceIn(0f, 1f) } ?: 1f
+    fun fade(tile: Tile, now: Long): Float = fades.at(tile, now)
+    fun endFades() = fades.end()
 
     /** Loads [tiles], the most important first, and forgets about others that were on their way. */
     fun want(tiles: List<Tile>) {
         val wanted = tiles.toSet()
         val gone = jobs.keys - wanted
         gone.forEach { jobs.remove(it)?.cancel() }
-        cameAt.keys.retainAll(wanted)
         val now = SystemClock.elapsedRealtime()
         for (tile in tiles) {
             if (tile in jobs || picture(tile) != null || failedAt[tile]?.let { now - it < RETRY_MS } == true) continue
@@ -228,7 +253,7 @@ internal class TileLayer(
             val job = scope.launch(start = CoroutineStart.LAZY) {
                 try {
                     store.load(source, tile, size, density)
-                    cameAt[tile] = SystemClock.uptimeMillis()
+                    fades.start(tile)
                     hasLoaded = true
                     failedAt.clear()
                     isOffline = false
@@ -249,7 +274,6 @@ internal class TileLayer(
     val hasFailed: Boolean get() = failedAt.isNotEmpty()
 
     companion object {
-        const val FADE_MS = 220f
         const val RETRY_MS = 10_000L
     }
 }

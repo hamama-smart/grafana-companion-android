@@ -17,6 +17,8 @@ class Field(
     val values: List<Any?>,
     val labels: Map<String, String> = emptyMap(),
     val config: FieldConfig = FieldConfig(),
+    /** All values it can have, in their order, when a STRING was a number for each of them ("enum" in Grafana). */
+    val states: List<String>? = null,
 ) {
     val size: Int get() = values.size
 
@@ -39,7 +41,7 @@ class Field(
     fun copy(
         name: String = this.name, type: FieldType = this.type, values: List<Any?> = this.values,
         labels: Map<String, String> = this.labels, config: FieldConfig = this.config,
-    ) = Field(name, type, values, labels, config)
+    ) = Field(name, type, values, labels, config, states.takeIf { type == FieldType.STRING })
 
     override fun toString() = "$name:$type$labels$values"
 }
@@ -60,6 +62,17 @@ class Frame(
     override fun toString() = "Frame($name, $refId, $fields)"
 }
 
+private const val EARLIER_BY = "earlierBy"
+
+/** How many ms earlier its data is than that of the panel, when it's only there to compare with; else 0. */
+val Frame.earlierBy: Long get() = meta.custom.optLong(EARLIER_BY)
+
+internal fun Frame.earlier(by: Long): Frame {
+    val custom = JSONObject().also { copy -> meta.custom.keys().forEach { copy.put(it, meta.custom.opt(it)) } }.put(EARLIER_BY, by)
+    // As the page calls them, so transformations and overrides find them.
+    return copy(refId = refId?.let { "$it-compare" }, meta = meta.run { FrameMeta(type, preferredVisualization, notices, executedQuery, dataSourceType, custom, topic) })
+}
+
 class FrameMeta(
     /** Such as "timeseries-multi", "table", "log-lines" or "heatmap-rows". */
     val type: String? = null,
@@ -73,6 +86,10 @@ class FrameMeta(
     val custom: JSONObject = JSONObject(),
     /** Such as "annotations" when it isn't data to draw as series. */
     val topic: String? = null,
+    /** The channel of Grafana Live where more rows of it come in. */
+    val channel: String? = null,
+    /** The data source it came from, for panels that ask it for more. */
+    val dataSourceUid: String? = null,
 )
 
 class QueryNotice(/** info, warning or error. */ val severity: String, val text: String, val link: String? = null)

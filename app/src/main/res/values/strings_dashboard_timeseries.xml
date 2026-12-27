@@ -35,4 +35,6 @@
     <string name="dash_timeseries_close">Close</string>
     <string name="dash_timeseries_volume">Volume</string>
     <string name="dash_timeseries_change">Change</string>
+    <string name="dash_timeseries_compared">Compared to %1$s</string>
+    <string name="dash_timeseries_previous">previous period</string>
 </resources>
