@@ -162,7 +162,7 @@ private fun Rows(timeline: Timeline, props: PanelProps, isSamples: Boolean, hidd
     }
 
     val list = rememberLazyListState()
-    val picked = remember(timeline) { Picked<Touched>() }
+    val picked = rememberPicked<Touched>(props, timeline)
     /** While a held finger moves over the rows, they don't scroll with it. */
     var isHeld by remember { mutableStateOf(false) }
     val isMine by remember(props.cursor, props.id) { derivedStateOf { props.cursor.source == props.id } }
