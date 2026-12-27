@@ -127,8 +127,8 @@ class NodeGraphScreensTest {
 
     @Test fun expandedMore() = draw("nodegraph-expanded-more", Look.BLUE_LIGHT, Triple(graph("900 services"), Graphs.random(900, 7, 3000), 820.dp), isExpanded = true) {
         pick("api-308, Average")
-        rule.onNodeWithText("Show 7 neighbours").performClick()
-        rule.waitUntil(20_000) { ShadowLooper.idleMainLooper(); rule.onAllNodesWithText("Show 7 neighbours").fetchSemanticsNodes().isEmpty() }
+        rule.onNodeWithText("Show 7 neighbors").performClick()
+        rule.waitUntil(20_000) { ShadowLooper.idleMainLooper(); rule.onAllNodesWithText("Show 7 neighbors").fetchSemanticsNodes().isEmpty() }
     }
 
     /** Taps, two fingers and a second tap do what they should, on a card and on the full screen. */

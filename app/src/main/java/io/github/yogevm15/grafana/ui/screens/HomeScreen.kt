@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -69,6 +68,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.R
+import io.github.yogevm15.grafana.dashboard.ui.isolated
 import io.github.yogevm15.grafana.data.DashboardSummary
 import io.github.yogevm15.grafana.data.FiringAlert
 import io.github.yogevm15.grafana.data.RecentDashboard
@@ -81,8 +81,8 @@ import io.github.yogevm15.grafana.ui.components.SkeletonRows
 import io.github.yogevm15.grafana.ui.components.StaleBanner
 import io.github.yogevm15.grafana.ui.components.StateAction
 import io.github.yogevm15.grafana.ui.components.StateMessage
+import io.github.yogevm15.grafana.ui.components.WithButton
 import io.github.yogevm15.grafana.ui.components.joinDetails
-import io.github.yogevm15.grafana.ui.components.ownDirection
 import io.github.yogevm15.grafana.ui.components.problemText
 import io.github.yogevm15.grafana.ui.components.rowColors
 import io.github.yogevm15.grafana.ui.components.rowShapes
@@ -179,14 +179,12 @@ private fun LazyGridScope.alerts(
 ) {
     if (alerts.isEmpty()) {
         fullWidth("no-alerts") {
-            Row(
+            WithButton(
                 Modifier.padding(start = 4.dp, top = 4.dp, bottom = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                { TextButton(onClick = actions.onOpenAlerts) { Text(stringResource(R.string.alerts_list_see_all)) } },
             ) {
                 Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
                 Text(stringResource(R.string.home_no_alerts), Modifier.weight(1f), MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = actions.onOpenAlerts) { Text(stringResource(R.string.alerts_list_see_all)) }
             }
         }
         return
@@ -248,7 +246,7 @@ private fun AlertRow(
             null
         },
     ) {
-        Text(ownDirection(alert.name), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(alert.name.isolated(), maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -346,9 +344,9 @@ private fun StarredCard(dashboard: DashboardSummary, onOpen: () -> Unit, modifie
             Icon(Icons.Rounded.SpaceDashboard, contentDescription = null, modifier = Modifier.size(24.dp))
             Spacer(Modifier.size(12.dp))
             Column {
-                Text(ownDirection(dashboard.title), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(dashboard.title.isolated(), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 dashboard.folderTitle?.let {
-                    Text(ownDirection(it), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(it.isolated(), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

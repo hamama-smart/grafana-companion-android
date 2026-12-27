@@ -8,7 +8,7 @@
     <string name="dash_shell_open_rows">פתיחת כל השורות</string>
     <string name="dash_shell_close_rows">סגירת כל השורות</string>
     <string name="dash_shell_annotations">הערות</string>
-    <string name="dash_shell_annotations_text">אירועים שמסומנים על הגרפים</string>
+    <string name="dash_shell_annotations_text">אירועים שמסומנים על התרשימים</string>
     <string name="dash_shell_about">על הדשבורד</string>
     <string name="dash_shell_reload">טעינת הדשבורד מחדש</string>
     <string name="dash_shell_open_web">פתיחת הדף של Grafana</string>
@@ -21,7 +21,7 @@
     <string name="dash_shell_options_search">חיפוש או הקלדת ערך</string>
     <string name="dash_shell_options_failed">לא ניתן לטעון את הערכים</string>
     <string name="dash_shell_options_empty">אין ערכים</string>
-    <string name="dash_shell_use_custom">שימוש ב־“%1$s”</string>
+    <string name="dash_shell_use_custom">שימוש ב־”%1$s“</string>
     <string name="dash_shell_select_none">ביטול הבחירה</string>
     <string name="dash_shell_apply_count">החלה (%1$d)</string>
     <string name="dash_shell_filter_add">הוספת מסנן</string>
@@ -72,13 +72,13 @@
     <string name="dash_shell_no_data_source">מקור הנתונים %1$s חסר</string>
     <string name="dash_shell_needs_browser">נתונים מ־%1$s מוצגים רק בדף של Grafana</string>
     <string name="dash_shell_not_allowed">אין לך גישה לנתונים האלה</string>
-    <string name="dash_shell_type_missing">פאנל “%1$s” מוצג רק בדף של Grafana</string>
+    <string name="dash_shell_type_missing">פאנל ”%1$s“ מוצג רק בדף של Grafana</string>
     <string name="dash_shell_library_missing">לא ניתן לטעון את פאנל הספרייה</string>
     <string name="dash_shell_missing_transformations">מוצג בלי חלק מהטרנספורמציות</string>
     <string name="dash_shell_missing_transformations_text">לא זמינות באפליקציה: %1$s</string>
     <string name="dash_shell_previous">הפאנל הקודם</string>
     <string name="dash_shell_next">הפאנל הבא</string>
-    <string name="dash_shell_position">%1$d / %2$d</string>
+    <string name="dash_shell_position">\u2066%1$d / %2$d\u2069</string>
 
     <!-- Inspect -->
     <string name="dash_shell_data">נתונים</string>
@@ -100,6 +100,6 @@
     <string name="dash_shell_not_found_title">הדשבורד לא נמצא</string>
     <string name="dash_shell_not_found_text">ייתכן שהוא הועבר או נמחק.</string>
     <string name="dash_shell_no_permission_title">אין גישה</string>
-    <string name="dash_shell_no_permission_text">אפשר לבקש ממנהל/ת Grafana הרשאה לראות את הדשבורד.</string>
+    <string name="dash_shell_no_permission_text">אפשר לבקש ממנהל Grafana הרשאה לראות את הדשבורד.</string>
     <string name="dash_shell_unreadable_title">האפליקציה לא יכולה להציג את הדשבורד</string>
 </resources>

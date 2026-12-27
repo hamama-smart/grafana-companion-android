@@ -36,7 +36,7 @@ internal fun labelStyles(): LabelStyles {
     val scheme = MaterialTheme.colorScheme
     val type = MaterialTheme.typography.labelSmall
     return remember(scheme, type) {
-        val style = type.copy(fontFeatureSettings = "tnum", letterSpacing = 0.sp, textDirection = TextDirection.Content, fontWeight = FontWeight.Medium)
+        val style = type.copy(fontFeatureSettings = "tnum", letterSpacing = 0.sp, textDirection = TextDirection.ContentOrLtr, fontWeight = FontWeight.Medium)
         LabelStyles(style.copy(color = scheme.onSurfaceVariant), style.copy(color = scheme.onSurface))
     }
 }

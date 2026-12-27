@@ -30,7 +30,7 @@
     <string name="dash_content_state_firing">פעילה</string>
     <string name="dash_content_state_pending">בהמתנה</string>
     <string name="dash_content_state_recovering">בהתאוששות</string>
-    <string name="dash_content_state_normal">תקין</string>
+    <string name="dash_content_state_normal">תקינה</string>
     <string name="dash_content_state_no_data">אין נתונים</string>
     <string name="dash_content_state_error">שגיאה</string>
     <plurals name="dash_content_alert_rules">

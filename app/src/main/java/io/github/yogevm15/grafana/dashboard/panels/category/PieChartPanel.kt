@@ -83,6 +83,7 @@ import io.github.yogevm15.grafana.dashboard.chart.TooltipRow
 import io.github.yogevm15.grafana.dashboard.chart.toggle
 import io.github.yogevm15.grafana.dashboard.field.contrastText
 import io.github.yogevm15.grafana.dashboard.panels.PanelProps
+import io.github.yogevm15.grafana.dashboard.ui.isolated
 import kotlin.math.PI
 import kotlin.math.asin
 import kotlin.math.max
@@ -228,22 +229,22 @@ private fun PieLegend(
             ) {
                 Box(Modifier.size(10.dp).background(slice.color, CircleShape))
                 val ink = if (isPicked) scheme.onSecondaryContainer else scheme.onSurface
-                val value = @Composable { if (options.legendHasValue) Text(slice.text, color = ink, style = style, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+                val value = @Composable { if (options.legendHasValue) Text(slice.text.isolated(), color = ink, style = style, fontWeight = FontWeight.SemiBold, maxLines = 1) }
                 val share = @Composable { m: Modifier ->
                     if (options.legendHasPercent) {
                         val text = if (isHidden || total <= 0 || slice.value < 0) "–" else percentText(slice.weight / total, slice.decimals)
                         val color = if (options.legendHasValue && !isPicked) scheme.onSurfaceVariant else ink
-                        Text(text, m, color, style = style, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End, maxLines = 1, softWrap = false)
+                        Text(text.isolated(), m, color, style = style, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End, maxLines = 1, softWrap = false)
                     }
                 }
                 if (shape.isTall) {
                     Column(Modifier.weight(1f)) {
-                        Text(slice.title, color = if (isPicked) ink else scheme.onSurfaceVariant, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(slice.title.isolated(), color = if (isPicked) ink else scheme.onSurfaceVariant, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { value(); share(Modifier) }
                     }
                     return@Row
                 }
-                Text(slice.title, Modifier.weight(1f), if (isPicked) ink else scheme.onSurfaceVariant, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(slice.title.isolated(), Modifier.weight(1f), if (isPicked) ink else scheme.onSurfaceVariant, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 value()
                 // Shares line up below each other.
                 share(if (options.legendHasValue) Modifier.width(with(LocalDensity.current) { SHARE_WIDTH.toDp() }) else Modifier)
@@ -459,8 +460,8 @@ private fun Center(value: String, name: String, share: String?, room: Dp) {
             name, Modifier.widthIn(max = room * 0.84f), MaterialTheme.colorScheme.onSurfaceVariant, style = type.labelMedium, textAlign = TextAlign.Center,
             maxLines = if (room >= 100.dp) 2 else 1, overflow = TextOverflow.Ellipsis,
         )
-        Text(value, style = fitting.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
-        if (share != null) Text(share, style = type.labelMedium.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        Text(value.isolated(), style = fitting.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+        if (share != null) Text(share.isolated(), style = type.labelMedium.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
     }
 }
 

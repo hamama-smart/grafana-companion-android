@@ -163,7 +163,7 @@ private fun timeLabels(range: TimeRange, window: TimeWindow, zone: ZoneId): List
     val isNamed = name != stringResource(R.string.time_custom_range, range.from, range.to)
     val (from, to) = range.absolute ?: (window.from to window.to).takeIf { !isNamed && window.span > 0 } ?: return listOf(name)
     val context = LocalContext.current
-    return remember(context, from, to, zone) {
+    return remember(context, from, to, zone, Locale.getDefault()) {
         val date = DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_ALL
         val short = date or DateUtils.FORMAT_NO_YEAR
         val formats = listOf(

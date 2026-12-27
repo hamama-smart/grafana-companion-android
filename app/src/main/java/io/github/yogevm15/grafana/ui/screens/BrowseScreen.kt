@@ -81,6 +81,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.R
+import io.github.yogevm15.grafana.dashboard.ui.isolated
 import io.github.yogevm15.grafana.data.BrowseSort
 import io.github.yogevm15.grafana.data.FolderEntry
 import io.github.yogevm15.grafana.ui.AppState
@@ -95,7 +96,6 @@ import io.github.yogevm15.grafana.ui.components.StaleBanner
 import io.github.yogevm15.grafana.ui.components.StateAction
 import io.github.yogevm15.grafana.ui.components.StateMessage
 import io.github.yogevm15.grafana.ui.components.joinDetails
-import io.github.yogevm15.grafana.ui.components.ownDirection
 import io.github.yogevm15.grafana.ui.components.problemText
 import io.github.yogevm15.grafana.ui.components.rowColors
 import io.github.yogevm15.grafana.ui.components.rowShapes
@@ -158,7 +158,7 @@ fun BrowseScreen(
         )
         Column(Modifier.fillMaxSize().padding(top = inner.calculateTopPadding()).consumeWindowInsets(sides)) {
             SearchField(
-                searchText, if (folder == null) stringResource(R.string.browse_search) else stringResource(R.string.browse_search_folder, folder.title),
+                searchText, if (folder == null) stringResource(R.string.browse_search) else stringResource(R.string.browse_search_folder, folder.title.isolated()),
                 Modifier.padding(sidePadding).padding(bottom = 4.dp),
             )
             RefreshBox(state.isRefreshing, actions.onRefresh, Modifier.fillMaxSize()) {
@@ -303,7 +303,7 @@ private fun FolderRow(entry: FolderEntry, index: Int, count: Int, columns: Int, 
         },
         trailingContent = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null) },
     ) {
-        Text(ownDirection(entry.folder.title), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(entry.folder.title.isolated(), maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -330,7 +330,7 @@ private fun FilterRow(browse: BrowseState, actions: BrowseActions) {
                 onClick = { isPickingTags = true },
                 label = {
                     Text(
-                        if (filter.tags.isEmpty()) stringResource(R.string.browse_tags) else filter.tags.joinToString(", "),
+                        if (filter.tags.isEmpty()) stringResource(R.string.browse_tags) else filter.tags.joinToString(", ") { it.isolated() },
                         Modifier.widthIn(max = 240.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 },
@@ -395,7 +395,7 @@ internal fun TagPicker(tags: List<Pair<String, Int>>, selected: Set<String>, onS
                 FilterChip(
                     selected = tag in selected,
                     onClick = { onSelect(if (tag in selected) selected - tag else selected + tag) },
-                    label = { Text("$tag  $count", Modifier.widthIn(max = 260.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    label = { Text("${tag.isolated()}  $count", Modifier.widthIn(max = 260.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     leadingIcon = if (tag in selected) {
                         { Icon(Icons.Rounded.Check, null, Modifier.size(FilterChipDefaults.IconSize)) }
                     } else {

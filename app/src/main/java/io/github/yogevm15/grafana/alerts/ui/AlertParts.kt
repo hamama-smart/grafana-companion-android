@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -95,7 +96,7 @@ internal fun lookOf(state: RuleState): StateLook {
         RuleState.ERROR -> StateLook(Icons.Rounded.ErrorOutline, colors.errorContainer, colors.onErrorContainer, colors.error, R.string.alert_rule_error)
         RuleState.PENDING -> StateLook(Icons.Rounded.HourglassTop, amber.first, amber.second, warningColor(), R.string.alert_rule_pending)
         RuleState.NO_DATA -> StateLook(
-            Icons.AutoMirrored.Rounded.HelpOutline, colors.surfaceContainerHighest, colors.onSurface, colors.onSurfaceVariant, R.string.alert_rule_no_data,
+            Icons.Rounded.HelpOutline, colors.surfaceContainerHighest, colors.onSurface, colors.onSurfaceVariant, R.string.alert_rule_no_data,
         )
         RuleState.RECOVERING -> StateLook(
             Icons.Rounded.Restore, colors.secondaryContainer, colors.onSecondaryContainer, colors.secondary, R.string.alert_rule_recovering,
@@ -121,9 +122,8 @@ internal fun spanParts(ms: Long, withSeconds: Boolean = false): List<Pair<Int, C
 /** "12 min", "2 h 5 min", "3 d 4 h", which stay on one line. */
 @Composable
 internal fun spanLabel(ms: Long, withSeconds: Boolean = false): String = spanParts(ms, withSeconds).map { (amount, unit) ->
-    stringResource(
+    if (unit == 'd') pluralStringResource(R.plurals.unit_days, amount, amount) else stringResource(
         when (unit) {
-            'd' -> R.string.unit_days
             'h' -> R.string.unit_hours
             'm' -> R.string.unit_minutes
             else -> R.string.unit_seconds

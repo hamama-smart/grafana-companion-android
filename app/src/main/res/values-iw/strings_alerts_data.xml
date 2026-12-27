@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- A mark for the direction goes before numbers, or else the minus would be shown after them. -->
     <!-- How an alert rule works. The first value is the letter of a query, such as "A", or one of these texts. -->
     <string name="alerts_data_last">הערך האחרון של %1$s</string>
     <string name="alerts_data_mean">הממוצע של %1$s</string>
@@ -10,14 +11,14 @@
     <string name="alerts_data_median">החציון של %1$s</string>
     <string name="alerts_data_diff">השינוי של %1$s</string>
     <string name="alerts_data_resampled">%1$s, ערך אחד בכל %2$s</string>
-    <string name="alerts_data_above">%1$s מעל %2$s</string>
-    <string name="alerts_data_at_least">%1$s לפחות %2$s</string>
-    <string name="alerts_data_below">%1$s מתחת ל-%2$s</string>
-    <string name="alerts_data_at_most">%1$s לכל היותר %2$s</string>
-    <string name="alerts_data_equal">%1$s שווה ל-%2$s</string>
-    <string name="alerts_data_not_equal">%1$s שונה מ-%2$s</string>
-    <string name="alerts_data_within">%1$s בין %2$s ל-%3$s</string>
-    <string name="alerts_data_outside">%1$s לא בין %2$s ל-%3$s</string>
+    <string name="alerts_data_above">%1$s מעל \u200E%2$s</string>
+    <string name="alerts_data_at_least">%1$s לפחות \u200E%2$s</string>
+    <string name="alerts_data_below">%1$s מתחת ל־\u200E%2$s</string>
+    <string name="alerts_data_at_most">%1$s לכל היותר \u200E%2$s</string>
+    <string name="alerts_data_equal">%1$s שווה ל־\u200E%2$s</string>
+    <string name="alerts_data_not_equal">%1$s שונה מ־\u200E%2$s</string>
+    <string name="alerts_data_within">%1$s בין \u200E%2$s ל־\u200E%3$s</string>
+    <string name="alerts_data_outside">%1$s לא בין \u200E%2$s ל־\u200E%3$s</string>
     <string name="alerts_data_no_value">אין ערך: %1$s</string>
     <!-- Between two conditions. -->
     <string name="alerts_data_and">וגם</string>

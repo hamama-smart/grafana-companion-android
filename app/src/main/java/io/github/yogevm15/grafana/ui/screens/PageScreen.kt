@@ -63,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.assistant.AssistantPageContext
+import io.github.yogevm15.grafana.dashboard.ui.isolated
 import io.github.yogevm15.grafana.data.DashboardSummary
 import io.github.yogevm15.grafana.ui.Notice
 import io.github.yogevm15.grafana.ui.components.HideSystemBars
@@ -222,8 +223,8 @@ fun PageFrame(
                 Surface {
                     Column {
                         TopAppBar(
-                            title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            subtitle = { if (folder != null) Text(folder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            title = { Text(title.isolated(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            subtitle = { if (folder != null) Text(folder.isolated(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             navigationIcon = {
                                 IconButton(onClick = onClose) {
                                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.action_back))

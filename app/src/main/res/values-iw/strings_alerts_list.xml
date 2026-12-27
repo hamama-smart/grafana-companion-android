@@ -22,7 +22,7 @@
     <string name="alerts_list_state_silenced">מושתקת</string>
     <string name="alerts_list_recording">כלל הקלטה</string>
     <string name="alerts_list_some_firing">%1$d מתוך %2$d פעילות</string>
-    <string name="alerts_list_more_tags">+%1$d</string>
+    <string name="alerts_list_more_tags">\u200E+%1$d</string>
 
     <!-- Sections and messages -->
     <string name="alerts_list_problems">דורש תשומת לב</string>

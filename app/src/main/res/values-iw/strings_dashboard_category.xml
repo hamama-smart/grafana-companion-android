@@ -11,5 +11,5 @@
     </plurals>
     <string name="dash_category_range">%1$s: הגבוה ביותר %2$s (%3$s), הנמוך ביותר %4$s (%5$s)</string>
     <string name="dash_category_pie">תרשים עוגה. %1$s</string>
-    <string name="dash_category_histogram">היסטוגרמה מ-%1$s עד %2$s, הנפוץ ביותר %3$s</string>
+    <string name="dash_category_histogram">היסטוגרמה מ־%1$s עד %2$s, הנפוץ ביותר %3$s</string>
 </resources>

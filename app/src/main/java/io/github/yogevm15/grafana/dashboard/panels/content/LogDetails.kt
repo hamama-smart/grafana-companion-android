@@ -148,7 +148,7 @@ internal fun Facts(title: String?, facts: Map<String, String>, copy: (String) ->
                     Text(
                         value.ifEmpty { "–" },
                         style = MaterialTheme.typography.bodyMedium.copy(
-                            fontFeatureSettings = "tnum", textDirection = TextDirection.Content,
+                            fontFeatureSettings = "tnum", textDirection = TextDirection.ContentOrLtr,
                         ),
                     )
                 }

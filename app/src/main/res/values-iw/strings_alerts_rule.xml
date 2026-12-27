@@ -5,7 +5,7 @@
     <string name="alert_rule_pending">בהמתנה</string>
     <string name="alert_rule_no_data">אין נתונים</string>
     <string name="alert_rule_recovering">בהתאוששות</string>
-    <string name="alert_rule_normal">תקין</string>
+    <string name="alert_rule_normal">תקינה</string>
     <string name="alert_rule_paused">מושהה</string>
     <string name="alert_rule_state_for">%1$s כבר %2$s</string>
     <string name="alert_rule_state_new">%1$s, ממש עכשיו</string>
@@ -60,7 +60,7 @@
     <string name="alert_rule_resume">חידוש הכלל</string>
     <string name="alert_rule_edit">עריכה ב־Grafana</string>
     <string name="alert_rule_pause_title">להשהות את הכלל?</string>
-    <string name="alert_rule_pause_text">Grafana תפסיק לבדוק את %1$s, לכולם, עד שמישהו יחדש. כדי רק להשתיק לזמן מה, עדיפה השתקה.</string>
+    <string name="alert_rule_pause_text">Grafana תפסיק לבדוק את %1$s אצל כולם, עד שמישהו יחדש את הכלל. כדי להשתיק רק לזמן מה, עדיפה השתקה.</string>
     <string name="alert_rule_pause_yes">השהיה</string>
     <string name="alert_rule_paused_done">הכלל הושהה</string>
     <string name="alert_rule_resumed">הכלל חודש</string>
@@ -73,9 +73,9 @@
     <string name="alert_rule_error_title">הבדיקה האחרונה נכשלה</string>
     <string name="alert_rule_copy_error">העתקת השגיאה</string>
 
-    <string name="alert_rule_last">%1$s אחרונות</string>
+    <string name="alert_rule_last">%1$s עד עכשיו</string>
     <string name="alert_rule_limit">סף %1$s</string>
-    <string name="alert_rule_chart_none">אי אפשר לצייר בגרף את מה שהכלל בודק</string>
+    <string name="alert_rule_chart_none">אי אפשר להציג בתרשים את מה שהכלל בודק</string>
     <string name="alert_rule_chart_empty">אין נתונים בזמן הזה</string>
 
     <string name="alert_rule_instances">מופעים</string>
@@ -92,7 +92,7 @@
 
     <string name="alert_rule_history">היסטוריה</string>
     <string name="alert_rule_history_none">לא ידוע על שינויים</string>
-    <string name="alert_rule_changed">מ־%1$s ל־%2$s</string>
+    <string name="alert_rule_changed">מ%1$s ל%2$s</string>
     <string name="alert_rule_and_more">%1$s ועוד %2$d</string>
     <string name="alert_rule_day_quiet">לא הופעלה ביממה האחרונה</string>
     <string name="alert_rule_day_total">%1$s ביממה האחרונה, %2$s בסך הכול</string>

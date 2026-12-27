@@ -48,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.WideNavigationRail
 import androidx.compose.material3.WideNavigationRailItem
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -62,10 +63,12 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -79,6 +82,7 @@ import androidx.navigation3.ui.NavDisplay
 import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.Shortcuts
 import io.github.yogevm15.grafana.data.DashboardSummary
+import io.github.yogevm15.grafana.dashboard.ui.isolated
 import io.github.yogevm15.grafana.ui.components.Loading
 import io.github.yogevm15.grafana.ui.components.problemText
 import io.github.yogevm15.grafana.ui.nav.Destination
@@ -475,13 +479,20 @@ private val TABS = listOf(
 
 @Composable
 private fun TabBar(selected: Tab, alertCount: Int, onSelect: (Tab) -> Unit) {
+    val density = LocalDensity.current
+    // The longest name needs 60 dp. Larger letters than fit would lose the ends of the names.
+    val most = (LocalWindowInfo.current.containerDpSize.width / TABS.size / 60.dp).coerceAtLeast(1f)
     ShortNavigationBar {
         TABS.forEach { item ->
             ShortNavigationBarItem(
                 selected = item.tab == selected,
                 onClick = { onSelect(item.tab) },
                 icon = { TabIcon(item, item.tab == selected, alertCount) },
-                label = { Text(stringResource(item.label), maxLines = 1) },
+                label = {
+                    CompositionLocalProvider(LocalDensity provides if (density.fontScale > most) Density(density.density, most) else density) {
+                        Text(stringResource(item.label), maxLines = 1)
+                    }
+                },
             )
         }
     }
@@ -555,7 +566,7 @@ private fun ShowNotices(vm: AppViewModel, snackbars: SnackbarHostState) {
             snackbars.currentSnackbarData?.dismiss()
             launch {
                 val result = snackbars.showSnackbar(
-                    resources.getString(notice.text, *notice.args.toTypedArray()),
+                    resources.getString(notice.text, *notice.args.map { if (it is String) it.isolated() else it }.toTypedArray()),
                     notice.action?.let { resources.getString(it.label) },
                     duration = if (notice.action == null) SnackbarDuration.Short else SnackbarDuration.Long,
                 )
