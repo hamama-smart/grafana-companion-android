@@ -73,6 +73,8 @@ class FrameMeta(
     val custom: JSONObject = JSONObject(),
     /** Such as "annotations" when it isn't data to draw as series. */
     val topic: String? = null,
+    /** The data source it came from, for panels that ask it for more. */
+    val dataSourceUid: String? = null,
 )
 
 class QueryNotice(/** info, warning or error. */ val severity: String, val text: String, val link: String? = null)

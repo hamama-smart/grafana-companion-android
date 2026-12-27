@@ -186,5 +186,6 @@ internal object PrometheusDialect : Dialect() {
     }
 }
 
-internal fun FrameMeta.with(type: String? = this.type, preferred: String? = preferredVisualization, dataSource: String? = dataSourceType) =
-    FrameMeta(type, preferred, notices, executedQuery, dataSource, custom, topic)
+internal fun FrameMeta.with(
+    type: String? = this.type, preferred: String? = preferredVisualization, dataSource: String? = dataSourceType, uid: String? = dataSourceUid,
+) = FrameMeta(type, preferred, notices, executedQuery, dataSource, custom, topic, uid)

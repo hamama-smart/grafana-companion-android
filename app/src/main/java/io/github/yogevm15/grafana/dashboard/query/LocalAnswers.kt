@@ -34,7 +34,7 @@ internal class LocalEnv(val rest: GrafanaRest, val window: TimeWindow, val now: 
 internal suspend fun answerLocally(query: SourceQuery, env: QueryEnv, local: LocalEnv): LocalAnswer? = when {
     env.source.name == DataSources.GRAFANA || env.source.uid == "grafana" -> grafana(query, env, local)
     env.source.type == "grafana-testdata-datasource" || env.source.type == "testdata" -> testData(query, env, local)
-    env.source.type == "tempo" -> tempo(query, env, local)
+    env.source.type in TRACE_SOURCES -> traces(query, env, local)
     !env.source.hasBackend -> LocalAnswer(problem = QueryProblem.NeedsBrowser(env.source.name))
     else -> null
 }
@@ -166,7 +166,10 @@ private suspend fun testData(query: SourceQuery, env: QueryEnv, local: LocalEnv)
                 ),
             )
         }
-        "node_graph", "flame_graph", "trace" -> LocalAnswer(problem = QueryProblem.NeedsBrowser(env.source.name))
+        "flame_graph" -> LocalAnswer(listOf(madeUpProfile(query.refId, isDiff = model.optBoolean("flamegraphDiff"))))
+        "flame_graph_diff" -> LocalAnswer(listOf(madeUpProfile(query.refId, isDiff = true)))
+        "trace" -> LocalAnswer(listOf(madeUpTrace(query.refId, model.opt("spanCount").asDouble()?.toInt() ?: 10, local.now)))
+        "node_graph" -> LocalAnswer(problem = QueryProblem.NeedsBrowser(env.source.name))
         "server_error_500" -> when {
             input.isNotEmpty() || model.text("errorType") == "server_panic" -> null
             else -> LocalAnswer(problem = QueryProblem.Failed("Scenario returned an error because the input was empty.", query.refId))
@@ -218,13 +221,12 @@ private fun logLines(refId: String, alias: String?, stream: JSONObject, local: L
 }
 
 private val TEMPO_METRICS = Regex("""\|\s*(rate|\w+_over_time|compare|topk|bottomk)\s*\(""")
-private val TRACE_ID = Regex("[0-9a-fA-F]{16,32}")
 
-/** Tempo's search only goes through the page. Metrics and single traces have a server part. */
-private suspend fun tempo(query: SourceQuery, env: QueryEnv, local: LocalEnv): LocalAnswer? {
+/** Tempo's search only goes through the page. Metrics have a server part. */
+internal suspend fun searchTempo(query: SourceQuery, env: QueryEnv, local: LocalEnv): LocalAnswer? {
     val model = query.model
     val search = when (model.text("queryType")) {
-        "traceql" -> env.fill(model.text("query") ?: "{}", "pipe").takeUnless { TEMPO_METRICS.containsMatchIn(it) || TRACE_ID.matches(it.trim()) }
+        "traceql" -> env.fill(model.text("query") ?: "{}", "pipe").takeUnless(TEMPO_METRICS::containsMatchIn)
         "traceqlSearch", "nativeSearch" -> traceQuery(model.arr("filters")?.objects().orEmpty(), env)
         else -> null
     } ?: return null
