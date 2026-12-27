@@ -261,10 +261,16 @@ class PanelQueryRunner internal constructor(
         }
     }
 
+    /** Of the end of the range, as in Grafana: a fixed range in the time of the browser counts as UTC. */
+    private fun utcOffset(context: QueryContext, window: TimeWindow): Int {
+        val isLocal = context.dashboard.timezone.let { it.isNullOrEmpty() || it == "browser" }
+        return if (isLocal && !context.range.isRelative) 0 else context.zone.rules.getOffset(Instant.ofEpochMilli(window.to)).totalSeconds
+    }
+
     private suspend fun runSource(
         source: DataSourceInfo, queries: List<SourceQuery>, panel: Panel, context: QueryContext, step: Step, scoped: Map<String, ScopedVar>,
     ): Part {
-        val env = QueryEnv(source, context.interpolator, scoped, context.adHocFilters[source.uid].orEmpty())
+        val env = QueryEnv(source, context.interpolator, scoped, context.adHocFilters[source.uid].orEmpty(), utcOffset(context, step.window))
         val span = step.window.span.takeIf { context.range.to.startsWith("now") }
         val local = LocalEnv(
             rest, step.window, context.now.toEpochMilli(), step.intervalMs, step.points, feeds, step.liveRows, span, clock,
@@ -321,7 +327,7 @@ class PanelQueryRunner internal constructor(
                 filled.put("refId", t.query.refId).put("hide", t.query.isHidden)
                     .put("datasource", JSONObject().put("type", DataSources.EXPRESSION).put("uid", DataSources.EXPRESSION))
             } else {
-                val env = QueryEnv(t.source!!, context.interpolator, scoped + t.scoped, context.adHocFilters[t.source.uid].orEmpty())
+                val env = QueryEnv(t.source!!, context.interpolator, scoped + t.scoped, context.adHocFilters[t.source.uid].orEmpty(), utcOffset(context, step.window))
                 val same = targets.filter { it.source === t.source }.map { it.query }
                 val model = Dialect.of(t.source, t.query.model).prepare(t.query, same, env) ?: t.query.model
                 sendable(model, t.query.refId, t.source, step).put("hide", t.query.isHidden)

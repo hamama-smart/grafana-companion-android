@@ -25,13 +25,15 @@ internal class QueryEnv(
     val scoped: Map<String, ScopedVar>,
     /** Already filled in. */
     val filters: List<AdHocFilter>,
+    /** How far the time zone of the dashboard is ahead of UTC, in seconds. */
+    val utcOffset: Int = 0,
 ) {
     fun fill(text: String, format: String? = null): String = interpolator.replace(text, scoped, format)
 
     fun fill(model: JSONObject, format: String? = null): JSONObject = interpolator.replaceAll(model, scoped, format) as JSONObject
 
     /** The same without some variables: the data source's server part fills those in on its own. */
-    fun leaving(vararg names: String) = QueryEnv(source, interpolator, scoped + names.associateWith { ScopedVar("\$$it") }, filters)
+    fun leaving(vararg names: String) = QueryEnv(source, interpolator, scoped + names.associateWith { ScopedVar("\$$it") }, filters, utcOffset)
 }
 
 /**

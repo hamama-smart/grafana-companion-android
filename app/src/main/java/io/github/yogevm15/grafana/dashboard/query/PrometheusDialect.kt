@@ -25,6 +25,8 @@ internal object PrometheusDialect : Dialect() {
             "legendFormat" to query.model.text("legendFormat")?.let { own.fill(it) },
             // Only samples of a stretch of time have them.
             "exemplar" to (query.model.optBoolean("exemplar") && query.model.optBoolean("range", true)),
+            // Steps of a day start at midnight there, and not in Greenwich.
+            "utcOffsetSec" to env.utcOffset,
         )
     }
 

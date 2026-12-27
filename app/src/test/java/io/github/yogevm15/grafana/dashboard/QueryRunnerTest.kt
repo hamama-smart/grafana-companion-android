@@ -272,6 +272,19 @@ class QueryRunnerTest {
     }
 
     @Test
+    fun `tells Prometheus where days start`() {
+        fun offset(range: TimeRange, zone: String?) = runBlocking {
+            asked.clear()
+            val at = QueryContext(Dashboard("dash", "D", timezone = zone), range, now, ZoneId.of("Asia/Jerusalem"), FakeVariables(emptyMap()))
+            runner.run(Panel("p", 7, "timeseries", "P", queries = listOf(query("A", "prom", """{"expr":"a"}"""))), at)
+            sent().single().getInt("utcOffsetSec")
+        }
+        assertEquals(7200, offset(TimeRange("now-30d", "now"), null))
+        assertEquals(0, offset(TimeRange("1699900000000", "1700000000000"), "browser"))
+        assertEquals(7200, offset(TimeRange("1699900000000", "1700000000000"), "Asia/Jerusalem"))
+    }
+
+    @Test
     fun `turns cumulative buckets into single ones`() {
         answer = {
             results("A" to listOf(series("A", """{"le":"+Inf"}""", "10,20"), series("A", """{"le":"5"}""", "4,20"), series("A", """{"le":"10"}""", "7", "2000"), series("A", """{"le":"0.5"}""", "1,null")))
