@@ -207,7 +207,7 @@ private fun classicPanel(element: JSONObject): JSONObject? {
     val query = data.obj("queryOptions") ?: JSONObject()
     val panel = JSONObject()
     listOf("id", "title", "description", "transparent", "links").forEach { panel.put(it, spec.opt(it)) }
-    listOf("maxDataPoints", "interval", "timeFrom", "timeShift", "hideTimeOverride").forEach { panel.put(it, query.opt(it)) }
+    listOf("maxDataPoints", "interval", "timeFrom", "timeShift", "timeCompare", "hideTimeOverride").forEach { panel.put(it, query.opt(it)) }
     panel.put("type", viz.text("group") ?: viz.text("kind")).put("pluginVersion", viz.text("version") ?: look.text("pluginVersion"))
     panel.put("options", look.obj("options")).put("fieldConfig", look.obj("fieldConfig"))
     val targets = data.arr("queries")?.objects().orEmpty().mapNotNull { it.obj("spec") }.map { q ->

@@ -29,6 +29,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -59,6 +60,8 @@ import io.github.yogevm15.grafana.assistant.ui.chart.fullTime
 import io.github.yogevm15.grafana.assistant.ui.chart.timeRange
 import io.github.yogevm15.grafana.dashboard.chart.ChartLegend
 import io.github.yogevm15.grafana.dashboard.chart.LegendItem
+import io.github.yogevm15.grafana.dashboard.chart.OpenMarks
+import io.github.yogevm15.grafana.dashboard.chart.marksOf
 import io.github.yogevm15.grafana.dashboard.chart.LegendOptions
 import io.github.yogevm15.grafana.dashboard.chart.TooltipRow
 import io.github.yogevm15.grafana.dashboard.chart.isolate
@@ -164,7 +167,17 @@ private fun Rows(timeline: Timeline, props: PanelProps, isSamples: Boolean, hidd
     var isHeld by remember { mutableStateOf(false) }
     val isMine by remember(props.cursor, props.id) { derivedStateOf { props.cursor.source == props.id } }
     val reveal = rememberReveal()
+    val marks = remember(props.annotations, layout, props.isDark) {
+        marksOf(props.annotations, layout.axis.from.toDouble(), layout.axis.to.toDouble(), props.isDark)
+    }
+    val openMarks = remember { OpenMarks() }
     val current by rememberUpdatedState(Triple(rows, layout, props))
+    val currentMarks by rememberUpdatedState(marks)
+    fun openMark(at: Offset): Boolean {
+        val (_, l, _) = current
+        val top = (height - l.rows - l.foot) / 2
+        return openMarks.tap(at, currentMarks, Rect(l.axis.left, top, l.axis.right, top + l.rows), with(density) { 24.dp.toPx() }) { l.axis.x(it.toLong()) }
+    }
     fun find(at: Offset): Touched? {
         val (all, l, _) = current
         val y = at.y - (height - l.rows - l.foot) / 2
@@ -180,11 +193,16 @@ private fun Rows(timeline: Timeline, props: PanelProps, isSamples: Boolean, hidd
         val t = if (isSamples && found != null) all[found.row].times[found.index] else l.axis.time(at.x)
         p.cursor.point(p.id, t.coerceIn(p.window.from, maxOf(p.window.from, p.window.to)))
     }
+    val direction = LocalLayoutDirection.current
     // Time runs from left to right in every language.
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Box(
             Modifier.fillMaxSize().pointing(
-                onTap = { at ->
+                onTap = onTap@{ at ->
+                    if (openMark(at)) {
+                        picked.pick(null)
+                        return@onTap current.third.cursor.leave(current.third.id)
+                    }
                     val found = find(at)
                     val before = picked.recent()
                     if (found == null || before != null && before.row == found.row && before.index == found.index) {
@@ -224,12 +242,13 @@ private fun Rows(timeline: Timeline, props: PanelProps, isSamples: Boolean, hidd
             }
             Spacer(
                 Modifier.align(Alignment.Center).fillMaxWidth().height(with(density) { (layout.rows + layout.foot).toDp() }).drawBehind {
-                    drawAnnotations(props, layout.rows, layout.axis::x, layout.axis.left, layout.axis.right)
+                    drawAnnotations(marks, layout.rows, layout.axis::x, layout.axis.left, layout.axis.right)
                     val t = props.cursor.shownIn(props.id)?.takeIf { it in layout.axis.from..layout.axis.to } ?: return@drawBehind
                     val x = layout.axis.x(t)
                     drawLine(scheme.onSurface.copy(alpha = 0.7f), Offset(x, 0f), Offset(x, layout.rows), 1.dp.toPx())
                 },
             )
+            openMarks.Card(props.zone, props.host, direction)
         }
     }
     val now = picked.now

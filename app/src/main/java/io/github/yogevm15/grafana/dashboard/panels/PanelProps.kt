@@ -10,6 +10,7 @@ import io.github.yogevm15.grafana.dashboard.field.ResolvedLink
 import io.github.yogevm15.grafana.dashboard.model.Panel
 import io.github.yogevm15.grafana.dashboard.net.GrafanaRest
 import io.github.yogevm15.grafana.dashboard.query.Annotation
+import io.github.yogevm15.grafana.dashboard.query.LiveClient
 import io.github.yogevm15.grafana.dashboard.query.TimeWindow
 import io.github.yogevm15.grafana.dashboard.state.ChartCursor
 import io.github.yogevm15.grafana.dashboard.vars.Interpolator
@@ -29,16 +30,22 @@ class PanelProps(
     val interpolator: Interpolator = Interpolator.None,
     /** Those meant for this panel, by time. */
     val annotations: List<Annotation> = emptyList(),
+    /** Single requests behind the numbers, for charts to show as points: those with an [Annotation.exemplar]. */
+    val exemplars: List<Annotation> = emptyList(),
     val cursor: ChartCursor = ChartCursor(),
     /** It has the whole screen, with room for details, and may take gestures in both directions. */
     val isExpanded: Boolean = false,
     val host: PanelHost = PanelHost.None,
+    /** New data comes in several times a second, too often to move from one to the next. */
+    val isStreaming: Boolean = false,
 )
 
 /** What a panel can ask of the screen around it. */
 interface PanelHost {
     /** Null in previews and tests. */
     val rest: GrafanaRest?
+    /** Null without a connection. */
+    val live: LiveClient? get() = null
     /** Opens one link, or lets the user choose. [title] says what they belong to. */
     fun openLinks(title: String, links: List<ResolvedLink>)
     /** Opens an address below the server, or anywhere else. */

@@ -374,6 +374,8 @@ private class ScreenHost(
     private val controller: DashboardController, private val actions: DashboardActions, override val rest: GrafanaRest?,
     private val show: (Sheet) -> Unit,
 ) : PanelHost {
+    override val live get() = controller.live
+
     override fun openLinks(title: String, links: List<ResolvedLink>) {
         val only = links.singleOrNull() ?: links.firstOrNull { it.oneClick }
         if (only != null) openUrl(only.url) else if (links.isNotEmpty()) show(Sheet.Links(title, links))

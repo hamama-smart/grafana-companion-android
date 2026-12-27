@@ -37,4 +37,6 @@
     <string name="dash_timeseries_close">סגירה</string>
     <string name="dash_timeseries_volume">נפח</string>
     <string name="dash_timeseries_change">שינוי</string>
+    <string name="dash_timeseries_compared">בהשוואה ל־%1$s</string>
+    <string name="dash_timeseries_previous">התקופה הקודמת</string>
 </resources>
