@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.assistant.engine.obj
@@ -45,9 +46,10 @@ private const val UNWRITTEN = "# Title\n\nFor markdown syntax help: [commonmark.
 fun TextPanel(props: PanelProps, modifier: Modifier = Modifier) {
     val options = props.panel.options
     val language = options.obj("code")?.text("language")
-    val content = remember(options, props.interpolator, props.window) {
+    val colors = MaterialTheme.colorScheme
+    val content = remember(options, props.interpolator, colors, props.isDark) {
         val written = if (options.has("content")) options.text("content").orEmpty() else UNWRITTEN
-        props.interpolator.replace(written, format = if (language == "json") "json" else "html")
+        fillTheme(props.interpolator.replace(written, format = if (language == "json") "json" else "html"), colors, props.isDark)
     }
     val scroll = rememberScrollState()
     val inside = modifier.finiteHeight().fadingEdge { scroll.canScrollForward }.verticalScroll(scroll)
@@ -55,14 +57,13 @@ fun TextPanel(props: PanelProps, modifier: Modifier = Modifier) {
         CodeContent(content, language.orEmpty(), options.obj("code")?.optBoolean("showLineNumbers") == true, props.isExpanded, inside)
         return
     }
-    val colors = MaterialTheme.colorScheme
     val palette = HtmlPalette(
         colors.onSurface, colors.onSurfaceVariant, colors.primary, colors.surfaceContainerLow, colors.surfaceContainerHighest,
         colors.outlineVariant,
     )
-    val page = remember(content, options, palette) { layOut(
-        parseHtml(if (options.text("mode") == "html") content else markdownToHtml(content)), palette,
-    ) }
+    val page = remember(content, options, palette) {
+        layOut(parseHtml(if (options.text("mode") == "html") content else markdownToHtml(content)), palette)
+    }
     val actions = remember(props.host) { HtmlActions(props.host.rest, props.host::openUrl) }
     val direction = remember(page) { isRtl(page.words) }?.let { if (it) LayoutDirection.Rtl else LayoutDirection.Ltr } ?: LocalLayoutDirection.current
     Box(inside, if (page.isCentered) Alignment.Center else Alignment.TopStart) {
@@ -116,15 +117,15 @@ private fun AnnotatedString.lines(): List<AnnotatedString> {
     return text.split('\n').map { line -> subSequence(from, from + line.length).also { from += line.length + 1 } }
 }
 
-/** Lets something that scrolls also stand where it may be as tall as it likes. */
-internal fun Modifier.finiteHeight() = layout { measurable, constraints ->
+/** Lets something that scrolls also stand where it may be as tall as it likes, up to [most]. */
+internal fun Modifier.finiteHeight(most: Dp = TALLEST) = layout { measurable, constraints ->
     val limited = if (constraints.hasBoundedHeight) constraints else Constraints(
-        constraints.minWidth, constraints.maxWidth, constraints.minHeight.coerceAtMost(TALLEST), TALLEST,
+        constraints.minWidth, constraints.maxWidth, constraints.minHeight.coerceAtMost(most.roundToPx()), most.roundToPx(),
     )
     measurable.measure(limited).run { layout(width, height) { place(0, 0) } }
 }
 
-private const val TALLEST = 60_000
+private val TALLEST = 15_000.dp
 
 /** Fades out at the bottom while there is more to see. */
 internal fun Modifier.fadingEdge(hasMore: () -> Boolean) =

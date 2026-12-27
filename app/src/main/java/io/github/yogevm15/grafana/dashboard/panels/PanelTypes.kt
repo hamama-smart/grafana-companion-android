@@ -41,8 +41,8 @@ val PANEL_TYPES: Map<String, PanelType> = mapOf(
     "logs" to PanelType(minHeight = 320.dp, maxHeight = 560.dp, isFullBleed = true) { p, m -> LogsPanel(p, m) },
     "logstable" to PanelType(minHeight = 320.dp, maxHeight = 560.dp, isFullBleed = true) { p, m -> LogsPanel(p, m) },
     "text" to PanelType(minHeight = 56.dp, needsNoData = true, hugsContent = true) { p, m -> TextPanel(p, m) },
-    "dashlist" to PanelType(minHeight = 200.dp, needsNoData = true, isFullBleed = true) { p, m -> DashboardListPanel(p, m) },
-    "alertlist" to PanelType(minHeight = 200.dp, needsNoData = true, isFullBleed = true) { p, m -> AlertListPanel(p, m) },
-    "annolist" to PanelType(minHeight = 200.dp, needsNoData = true, isFullBleed = true) { p, m -> AnnotationListPanel(p, m) },
-    "news" to PanelType(minHeight = 240.dp, needsNoData = true, isFullBleed = true) { p, m -> NewsPanel(p, m) },
+    "dashlist" to PanelType(minHeight = 200.dp, needsNoData = true, isFullBleed = true, hugsContent = true) { p, m -> DashboardListPanel(p, m) },
+    "alertlist" to PanelType(minHeight = 200.dp, needsNoData = true, isFullBleed = true, hugsContent = true) { p, m -> AlertListPanel(p, m) },
+    "annolist" to PanelType(minHeight = 200.dp, needsNoData = true, isFullBleed = true, hugsContent = true) { p, m -> AnnotationListPanel(p, m) },
+    "news" to PanelType(minHeight = 240.dp, needsNoData = true, isFullBleed = true, hugsContent = true) { p, m -> NewsPanel(p, m) },
 )
