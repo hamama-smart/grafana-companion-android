@@ -329,6 +329,23 @@ class LiveAlertsTest {
         assertTrue(live.state.value.loadedAt > loadedAt)
     }
 
+    @Test fun `loads at once for someone who comes back after leaving too early`() = runTest {
+        val mayAnswer = java.util.concurrent.CountDownLatch(1)
+        val answer = server.answers.getValue("api/prometheus/grafana/api/v1/rules")
+        server.answers["api/prometheus/grafana/api/v1/rules"] = { mayAnswer.await(); answer(it) }
+        val live = alerts()
+        val job = watch(live)
+        until("asked") { server.count("api/prometheus/grafana/api/v1/rules") > 0 }
+        job.cancel()
+        runCurrent()
+        mayAnswer.countDown()
+        until("stopped") { !live.state.value.isLoading }
+        assertNull(live.state.value.rules)
+        watch(live)
+        // Without any time passing.
+        until("rules") { live.state.value.rules != null }
+    }
+
     @Test fun `goes on loading after the phone's clock was set back`() = runTest {
         var error = 5 * HOUR
         val live = alerts { error }
