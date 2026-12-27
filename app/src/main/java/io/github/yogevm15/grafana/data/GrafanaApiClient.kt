@@ -192,7 +192,7 @@ class GrafanaApiClient(val http: SessionHttp) {
                 }
                 .values
                 .map { group -> parseAlertGroup(group, urls) }
-                .sortedWith(compareBy<FiringAlert> { severityRank(it.severity) }.thenByDescending { it.since ?: 0L })
+                .sortedWith(FiringAlert.WORST_FIRST)
 
         private fun parseAlertGroup(group: List<JSONObject>, urls: GrafanaUrls): FiringAlert {
             val first = group.first()

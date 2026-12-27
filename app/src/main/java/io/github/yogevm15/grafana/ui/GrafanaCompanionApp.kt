@@ -207,7 +207,7 @@ private fun MainScreen(vm: AppViewModel, state: AppState, dark: Boolean, snackba
         }
     }
 
-    TabFrame(stack.currentTab, state.alerts?.size ?: 0, onSelectTab, showBar, showRail, snackbars) { barPadding ->
+    TabFrame(stack.currentTab, state.firing?.size ?: 0, onSelectTab, showBar, showRail, snackbars) { barPadding ->
         Screens(vm, state, dark, homeGrid, barPadding)
     }
 }

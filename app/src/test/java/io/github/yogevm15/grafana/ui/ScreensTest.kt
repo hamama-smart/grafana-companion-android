@@ -39,6 +39,8 @@ import androidx.core.view.WindowInsetsCompat
 import io.github.yogevm15.grafana.data.BrowseFilter
 import io.github.yogevm15.grafana.data.BrowseIndex
 import io.github.yogevm15.grafana.data.ConnectProblem
+import io.github.yogevm15.grafana.data.FiringAlert
+import io.github.yogevm15.grafana.data.OutsideFiring
 import io.github.yogevm15.grafana.ui.components.timeAgo
 import io.github.yogevm15.grafana.ui.nav.Tab
 import io.github.yogevm15.grafana.ui.screens.BrowseActions
@@ -252,5 +254,31 @@ class ScreensTest {
             }
         }
         assertTrue(rule.onNodeWithText("Ärger").getUnclippedBoundsInRoot().left < rule.onNodeWithText("zebra").getUnclippedBoundsInRoot().left)
+    }
+
+    @Test
+    fun `Home shows what fires in data sources, and doesn't claim what it can't know`() {
+        val outside = FiringAlert("KubePodCrashLooping", "Pod is crash looping.", "critical", "kubernetes", 1, System.currentTimeMillis() - 60 * 60_000L, "alerting/Mimir/KubePodCrashLooping/find", "Mimir EU")
+        var state by mutableStateOf(Fakes.ready.copy(alerts = emptyList(), outside = OutsideFiring(listOf(outside))))
+        val opened = mutableListOf<String>()
+        rule.setContent { GrafanaCompanionTheme(darkTheme = false, wallpaperColors = false) { HomeScreen(state, HomeActions(onOpenPage = { opened += it }), PaddingValues()) } }
+        rule.onNodeWithText("Mimir EU", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("KubePodCrashLooping").performClick()
+        assertEquals(listOf(outside.path), opened)
+        state = state.copy(alerts = Fakes.alerts)
+        rule.waitForIdle()
+        assertTrue("sorted among the others", rule.onNodeWithText("KubePodCrashLooping").getUnclippedBoundsInRoot().top < rule.onNodeWithText("High checkout latency").getUnclippedBoundsInRoot().top)
+
+        state = state.copy(alerts = emptyList(), outside = OutsideFiring(isComplete = false))
+        rule.waitForIdle()
+        rule.onNodeWithText("No alerts are firing").assertDoesNotExist()
+        state = state.copy(outside = OutsideFiring(isMissing = true))
+        rule.waitForIdle()
+        rule.onNodeWithText("No alerts are firing").assertDoesNotExist()
+        rule.onNodeWithText("Some alert rules couldn't be read").assertIsDisplayed()
+        rule.onNodeWithText("See all rules").assertIsDisplayed()
+        state = state.copy(outside = OutsideFiring())
+        rule.waitForIdle()
+        rule.onNodeWithText("No alerts are firing").assertIsDisplayed()
     }
 }

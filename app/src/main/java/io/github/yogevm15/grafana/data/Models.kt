@@ -65,6 +65,21 @@ data class FiringAlert(
     val since: Long?,
     /** The page to open for it, below the server's base URL. */
     val path: String?,
+    /** The data source that found it, or null for Grafana itself. */
+    val source: String? = null,
+) {
+    companion object {
+        val WORST_FIRST = compareBy<FiringAlert> { GrafanaApiClient.severityRank(it.severity) }.thenByDescending { it.since ?: 0L }
+    }
+}
+
+/** What fires by the rules of data sources, such as Prometheus. */
+data class OutsideFiring(
+    val alerts: List<FiringAlert> = emptyList(),
+    /** Whether all of them have answered or failed. */
+    val isComplete: Boolean = true,
+    /** Some could not be read. */
+    val isMissing: Boolean = false,
 )
 
 sealed interface AssistantStatus {

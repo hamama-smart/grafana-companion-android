@@ -7,6 +7,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
 import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.alerts.FakeAlerts
+import io.github.yogevm15.grafana.alerts.OutsideAlerts
+import io.github.yogevm15.grafana.alerts.SampleAlerts
 import io.github.yogevm15.grafana.alerts.RuleId
 import io.github.yogevm15.grafana.assistant.AssistantPageContext
 import io.github.yogevm15.grafana.assistant.AssistantSessions
@@ -893,5 +895,49 @@ class AppViewModelTest {
     fun `an answer nested without end doesn't end the app`() {
         val vm = atSignIn("{\"a\":".repeat(100_000) + "1" + "}".repeat(100_000))
         assertEquals(Offer.Unknown, vm.signIn.state.value.offer)
+    }
+
+    @Test
+    fun `what fires in a data source counts, and is only known for the user it belongs to`() {
+        grafana.isFiring = false
+        alerts.outside.value = OutsideAlerts()
+        val vm = signedIn()
+        assertFalse("not before all have answered", vm.state.value.isQuiet)
+        val rule = SampleAlerts.rules.single { it.name == "KubePodCrashLooping" }
+        alerts.outside.value = OutsideAlerts(listOf(rule))
+        waitFor("the rule") { vm.state.value.firing?.size == 1 }
+        val row = vm.state.value.firing!!.single()
+        assertEquals(listOf("KubePodCrashLooping", "warning", "Mimir EU"), listOf(row.name, row.severity, row.source))
+        assertEquals(1, row.count)
+        vm.openPage(row.path!!)
+        assertEquals("KubePodCrashLooping", (vm.backStack.value.current as Destination.AlertRule).id.name)
+        vm.back()
+
+        alerts.outside.value = OutsideAlerts(isComplete = true, isMissing = true)
+        waitFor("one that failed") { vm.state.value.areAlertsMissing }
+        assertFalse(vm.state.value.isQuiet)
+        alerts.outside.value = OutsideAlerts(isComplete = true)
+        waitFor("quiet") { vm.state.value.isQuiet }
+
+        alerts.outside.value = OutsideAlerts(listOf(rule), isComplete = true)
+        waitFor("the rule") { vm.state.value.firing?.size == 1 }
+        vm.signOut {}
+        waitFor("signed out") { vm.state.value.phase == Phase.LOGIN }
+        assertNull(vm.state.value.firing)
+        alerts.outside.value = OutsideAlerts(listOf(rule, rule))
+        settle()
+        assertNull("too late", vm.state.value.firing)
+    }
+
+    @Test
+    fun `alerts of data sources are asked for while a tab shows them`() {
+        val vm = signedIn()
+        assertEquals(1, alerts.outside.subscriptionCount.value)
+        vm.refresh()
+        waitFor("asked") { "refresh outside" in alerts.calls }
+        vm.openPage("d/a")
+        waitFor("nobody looks") { alerts.outside.subscriptionCount.value == 0 }
+        vm.back()
+        waitFor("back") { alerts.outside.subscriptionCount.value == 1 }
     }
 }
