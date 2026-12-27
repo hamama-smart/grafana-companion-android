@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -82,6 +81,7 @@ import io.github.yogevm15.grafana.ui.components.SkeletonRows
 import io.github.yogevm15.grafana.ui.components.StaleBanner
 import io.github.yogevm15.grafana.ui.components.StateAction
 import io.github.yogevm15.grafana.ui.components.StateMessage
+import io.github.yogevm15.grafana.ui.components.WithButton
 import io.github.yogevm15.grafana.ui.components.joinDetails
 import io.github.yogevm15.grafana.ui.components.problemText
 import io.github.yogevm15.grafana.ui.components.rowColors
@@ -177,14 +177,12 @@ private fun LazyGridScope.alerts(
 ) {
     if (alerts.isEmpty()) {
         fullWidth("no-alerts") {
-            Row(
+            WithButton(
                 Modifier.padding(start = 4.dp, top = 4.dp, bottom = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                { TextButton(onClick = actions.onOpenAlerts) { Text(stringResource(R.string.alerts_list_see_all)) } },
             ) {
                 Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
                 Text(stringResource(R.string.home_no_alerts), Modifier.weight(1f), MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = actions.onOpenAlerts) { Text(stringResource(R.string.alerts_list_see_all)) }
             }
         }
         return

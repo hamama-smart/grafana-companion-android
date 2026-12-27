@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,6 +29,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -91,6 +94,25 @@ fun StateMessage(
     }
 }
 
+/** Whether large letters on a small screen leave no room for a text and something else side by side. */
+@Composable
+fun hasLittleRoom(): Boolean = LocalWindowInfo.current.containerDpSize.width / LocalDensity.current.fontScale < 260.dp
+
+/** A text and a button: next to each other, or below each other when there's little room. */
+@Composable
+fun WithButton(modifier: Modifier = Modifier, button: @Composable () -> Unit, content: @Composable RowScope.() -> Unit) {
+    val row = @Composable { more: Modifier, end: @Composable () -> Unit ->
+        Row(more, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            content()
+            end()
+        }
+    }
+    if (hasLittleRoom()) Column(modifier) {
+        row(Modifier.padding(end = 12.dp)) {}
+        Box(Modifier.align(Alignment.End)) { button() }
+    } else row(modifier, button)
+}
+
 /** Says that the lists are not current. */
 @Composable
 fun StaleBanner(problem: RefreshProblem, onRetry: () -> Unit, modifier: Modifier = Modifier) {
@@ -100,11 +122,11 @@ fun StaleBanner(problem: RefreshProblem, onRetry: () -> Unit, modifier: Modifier
         color = MaterialTheme.colorScheme.secondaryContainer,
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
     ) {
-        Row(
-            Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        WithButton(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), {
+            TextButton(onClick = onRetry) {
+                Text(stringResource(R.string.action_retry), color = MaterialTheme.colorScheme.onSecondaryContainer)
+            }
+        }) {
             Icon(Icons.Rounded.CloudOff, contentDescription = null, modifier = Modifier.size(20.dp))
             Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
                 Text(
@@ -112,9 +134,6 @@ fun StaleBanner(problem: RefreshProblem, onRetry: () -> Unit, modifier: Modifier
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Text(problemText(problem), style = MaterialTheme.typography.bodySmall)
-            }
-            TextButton(onClick = onRetry) {
-                Text(stringResource(R.string.action_retry), color = MaterialTheme.colorScheme.onSecondaryContainer)
             }
         }
     }

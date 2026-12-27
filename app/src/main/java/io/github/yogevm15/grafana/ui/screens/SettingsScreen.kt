@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -51,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -81,6 +83,7 @@ import io.github.yogevm15.grafana.ui.AppState
 import io.github.yogevm15.grafana.ui.components.RowIcon
 import io.github.yogevm15.grafana.ui.components.ScreenBar
 import io.github.yogevm15.grafana.ui.components.SectionHeader
+import io.github.yogevm15.grafana.ui.components.hasLittleRoom
 import io.github.yogevm15.grafana.ui.components.joinDetails
 import io.github.yogevm15.grafana.ui.components.rowColors
 import io.github.yogevm15.grafana.ui.components.rowShapes
@@ -250,37 +253,42 @@ private fun ThemeRow(mode: ThemeMode, onSelect: (ThemeMode) -> Unit, count: Int)
         colors = rowColors(),
         leadingContent = { RowIcon(Icons.Rounded.Palette) },
         supportingContent = {
-            Row(
-                Modifier.padding(top = 8.dp).fillMaxWidth().selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-            ) {
+            val space = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
+            val group = Modifier.padding(top = 8.dp).fillMaxWidth().selectableGroup()
+            val choice = @Composable { entry: ThemeMode, shapes: ToggleButtonShapes, modifier: Modifier ->
+                ToggleButton(
+                    checked = entry == mode,
+                    onCheckedChange = {
+                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        onSelect(entry)
+                    },
+                    shapes = shapes,
+                    colors = ToggleButtonDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                    modifier = modifier.semantics { role = Role.RadioButton },
+                ) {
+                    Text(
+                        stringResource(
+                            when (entry) {
+                                ThemeMode.SYSTEM -> R.string.settings_theme_system
+                                ThemeMode.LIGHT -> R.string.settings_theme_light
+                                ThemeMode.DARK -> R.string.settings_theme_dark
+                            },
+                        ),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (hasLittleRoom()) Column(group, space) {
+                ThemeMode.entries.forEach { choice(it, ToggleButtonDefaults.shapesFor(ButtonDefaults.MinHeight), Modifier.fillMaxWidth()) }
+            } else Row(group, space) {
                 ThemeMode.entries.forEachIndexed { index, entry ->
-                    ToggleButton(
-                        checked = entry == mode,
-                        onCheckedChange = {
-                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                            onSelect(entry)
-                        },
-                        shapes = when (index) {
-                            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                            ThemeMode.entries.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                        },
-                        colors = ToggleButtonDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                        modifier = Modifier.weight(1f).semantics { role = Role.RadioButton },
-                    ) {
-                        Text(
-                            stringResource(
-                                when (entry) {
-                                    ThemeMode.SYSTEM -> R.string.settings_theme_system
-                                    ThemeMode.LIGHT -> R.string.settings_theme_light
-                                    ThemeMode.DARK -> R.string.settings_theme_dark
-                                },
-                            ),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
+                    val shapes = when (index) {
+                        0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                        ThemeMode.entries.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                     }
+                    choice(entry, shapes, Modifier.weight(1f))
                 }
             }
         },

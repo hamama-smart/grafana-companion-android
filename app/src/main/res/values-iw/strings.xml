@@ -210,7 +210,7 @@
     <!-- Settings -->
     <string name="settings_appearance">מראה</string>
     <string name="settings_theme">ערכת נושא</string>
-    <string name="settings_theme_system">לפי המערכת</string>
+    <string name="settings_theme_system">מערכת</string>
     <string name="settings_theme_light">בהירה</string>
     <string name="settings_theme_dark">כהה</string>
     <string name="settings_wallpaper">צבעים לפי הטפט</string>

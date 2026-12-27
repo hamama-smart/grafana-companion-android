@@ -454,7 +454,7 @@ private fun ServiceButton(icon: ImageVector, label: String, isOnly: Boolean, isS
     val content: @Composable (RowScope.() -> Unit) = {
         Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
         Text(
-            label, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            label, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, maxLines = 4, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
         )
         // Keeps the text in the middle of the button.

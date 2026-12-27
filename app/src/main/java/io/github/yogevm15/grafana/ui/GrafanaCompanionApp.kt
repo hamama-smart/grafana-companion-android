@@ -48,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.WideNavigationRail
 import androidx.compose.material3.WideNavigationRailItem
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -60,10 +61,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -452,13 +455,20 @@ private val TABS = listOf(
 
 @Composable
 private fun TabBar(selected: Tab, alertCount: Int, onSelect: (Tab) -> Unit) {
+    val density = LocalDensity.current
+    // The longest name needs 60 dp. Larger letters than fit would lose the ends of the names.
+    val most = (LocalWindowInfo.current.containerDpSize.width / TABS.size / 60.dp).coerceAtLeast(1f)
     ShortNavigationBar {
         TABS.forEach { item ->
             ShortNavigationBarItem(
                 selected = item.tab == selected,
                 onClick = { onSelect(item.tab) },
                 icon = { TabIcon(item, item.tab == selected, alertCount) },
-                label = { Text(stringResource(item.label), maxLines = 1) },
+                label = {
+                    CompositionLocalProvider(LocalDensity provides if (density.fontScale > most) Density(density.density, most) else density) {
+                        Text(stringResource(item.label), maxLines = 1)
+                    }
+                },
             )
         }
     }

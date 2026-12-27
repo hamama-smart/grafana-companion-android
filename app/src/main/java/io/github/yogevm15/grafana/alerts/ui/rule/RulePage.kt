@@ -451,12 +451,22 @@ private fun buttonsOf(env: RuleEnv, state: AlertsState, onResume: () -> Unit, is
 internal fun RuleButtons(buttons: List<RuleButton>, modifier: Modifier = Modifier) = BoxWithConstraints(modifier) {
     val scale = LocalDensity.current.fontScale
     val hasWords = maxWidth / buttons.size >= 84.dp * scale
+    // The word of the first one is what everybody looks for. Where the others would cut it, it gets a line of its own.
+    val isTall = !hasWords && buttons.size > 1 && maxWidth - 66.dp * (buttons.size - 1) < 54.dp + 76.dp * scale
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (isTall) ButtonLine(buttons.take(1), true, false)
+        ButtonLine(if (isTall) buttons.drop(1) else buttons, !isTall, hasWords, isEven = isTall)
+    }
+}
+
+@Composable
+private fun ButtonLine(buttons: List<RuleButton>, startsWithFirst: Boolean, hasWords: Boolean, isEven: Boolean = false) =
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), Arrangement.spacedBy(8.dp)) {
         buttons.forEachIndexed { i, button ->
-            val isFirst = i == 0
+            val isFirst = i == 0 && startsWithFirst
             Button(
                 { if (!button.isBusy) button.run() },
-                Modifier.then(if (isFirst || hasWords) Modifier.weight(if (isFirst) 1.7f else 1f) else Modifier).fillMaxHeight().heightIn(min = 60.dp),
+                Modifier.then(if (isFirst || hasWords || isEven) Modifier.weight(if (isFirst) 1.7f else 1f) else Modifier).fillMaxHeight().heightIn(min = 60.dp),
                 shape = MaterialTheme.shapes.largeIncreased,
                 colors = if (button.isMain) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors(),
                 contentPadding = PaddingValues(horizontal = if (isFirst) 12.dp else if (hasWords) 4.dp else 18.dp, vertical = 8.dp),
@@ -478,4 +488,3 @@ internal fun RuleButtons(buttons: List<RuleButton>, modifier: Modifier = Modifie
             }
         }
     }
-}
