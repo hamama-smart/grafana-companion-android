@@ -15,6 +15,7 @@ import io.github.yogevm15.grafana.assistant.TestSession
 import io.github.yogevm15.grafana.dashboard.load.allPanels
 import io.github.yogevm15.grafana.dashboard.net.GrafanaRest
 import io.github.yogevm15.grafana.dashboard.state.GrafanaDashboards
+import io.github.yogevm15.grafana.dashboard.panels.geomap.TileStore
 import io.github.yogevm15.grafana.dashboard.state.LiveDashboard
 import io.github.yogevm15.grafana.dashboard.ui.DashboardActions
 import io.github.yogevm15.grafana.dashboard.ui.DashboardScreen
@@ -93,7 +94,7 @@ class LiveServerTest {
             ShadowLooper.idleMainLooper()
             rule.waitForIdle()
             val state = live()?.state?.value
-            val isBusy = state == null || state.isLoading || state.dashboard == null && state.problem == null
+            val isBusy = state == null || state.isLoading || state.dashboard == null && state.problem == null || TileStore.of(rule.activity).isBusy
             if (isBusy) quietSince = 0 else if (quietSince == 0L) quietSince = System.currentTimeMillis()
             if (quietSince != 0L && System.currentTimeMillis() - quietSince > 1000) return
             Thread.sleep(50)

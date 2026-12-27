@@ -3,6 +3,7 @@ package io.github.yogevm15.grafana.dashboard.transform
 import io.github.yogevm15.grafana.dashboard.field.fieldName
 import io.github.yogevm15.grafana.dashboard.frame.Field
 import io.github.yogevm15.grafana.dashboard.frame.Frame
+import io.github.yogevm15.grafana.dashboard.geo.Gazetteer
 import io.github.yogevm15.grafana.dashboard.model.Transformation
 import io.github.yogevm15.grafana.dashboard.vars.Interpolator
 import java.time.ZoneId
@@ -13,6 +14,8 @@ import org.json.JSONObject
 
 class TransformEnv(
     val interpolator: Interpolator = Interpolator.None, val zone: ZoneId = ZoneId.systemDefault(), val from: Long = 0, val to: Long = 0,
+    /** Those that [gazetteersFor] asks for, by path. */
+    val gazetteers: Map<String, Gazetteer> = emptyMap(),
 )
 
 /** A transformation this app doesn't have. */
@@ -147,6 +150,8 @@ internal class TransformRun(val env: TransformEnv) {
         "rowsToFields" -> rowsToFields(data, options)
         "histogram" -> listOfNotNull(buildHistogram(data, options))
         "heatmap" -> listOf(calculateHeatmap(data, options)) + if (options.optBoolean("keepOriginalData")) data else emptyList()
+        "fieldLookup" -> fieldLookup(data, options)
+        "spatial" -> spatial(data, options)
         else -> throw UnsupportedTransformation(id)
     }
 }

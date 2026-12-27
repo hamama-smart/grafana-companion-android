@@ -1,5 +1,7 @@
 package io.github.yogevm15.grafana.dashboard.state
 
+import io.github.yogevm15.grafana.dashboard.geo.Gazetteer
+import io.github.yogevm15.grafana.dashboard.geo.loadGazetteer
 import io.github.yogevm15.grafana.dashboard.load.DashboardLoader
 import io.github.yogevm15.grafana.dashboard.load.Placed
 import io.github.yogevm15.grafana.dashboard.load.arrange as arrangePlaced
@@ -50,6 +52,9 @@ interface DashboardSource {
     /** The state of the alert rules that watch a panel, by [Panel.id]. */
     suspend fun alertStates(uid: String): Map<Int, String>
     suspend fun dataSources(): DataSources
+
+    /** A list of places on the server, for transformations that look something up in it. */
+    suspend fun gazetteer(path: String): Gazetteer? = null
 
     /** One of the [queries] of a panel as [target] understands it, with its variables filled in, for Explore. Its interval stays open. */
     fun filledIn(query: PanelQuery, queries: List<PanelQuery>, target: DataSourceInfo?, interpolator: Interpolator, filters: List<AdHocFilter>): JSONObject {
@@ -108,6 +113,7 @@ class GrafanaDashboards(private val rest: GrafanaRest) : DashboardSource {
     override suspend fun query(panel: Panel, context: QueryContext) = runner.run(panel, context)
     override suspend fun annotations(context: QueryContext, enabled: Map<String, Boolean>) = runner.annotations(context, enabled)
     override suspend fun alertStates(uid: String) = askAlertStates(rest, uid)
+    override suspend fun gazetteer(path: String) = loadGazetteer(path, rest)
 
     override fun variables(dashboard: Dashboard, initial: Map<String, List<String>>): VariableValues {
         val variables = Variables(dashboard, rest, ::dataSources, initial)

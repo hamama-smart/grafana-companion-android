@@ -64,6 +64,8 @@ class PanelType(
     val maxHeight: Dp = 480.dp,
     /** Has something to show without any data, such as a text. */
     val needsNoData: Boolean = false,
+    /** Has something to show when an answer turns out to be empty, such as a map without markers. */
+    val drawsEmpty: Boolean = false,
     /** Fills the card up to its edges instead of keeping a distance. */
     val isFullBleed: Boolean = false,
     /** Is offered up to [maxHeight] on a phone, but only takes what it needs. Infinite for what doesn't scroll by itself there. */

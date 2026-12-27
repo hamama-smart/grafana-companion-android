@@ -91,7 +91,7 @@ internal fun contentOf(type: PanelType?, state: PanelState, picture: Picture?): 
     type.needsNoData || picture?.hasData == true && !(picture.isMissing && state.problem != null) -> Content.DATA
     state.problem is QueryProblem.NeedsBrowser -> Content.ELSEWHERE
     state.problem != null -> Content.PROBLEM
-    picture != null -> Content.NOTHING
+    picture != null -> if (type.drawsEmpty) Content.DATA else Content.NOTHING
     else -> Content.LOADING
 }
 

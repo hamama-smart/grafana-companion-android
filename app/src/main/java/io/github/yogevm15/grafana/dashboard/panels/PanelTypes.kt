@@ -54,7 +54,7 @@ val PANEL_TYPES: Map<String, PanelType> = mapOf(
     "alertlist" to PanelType(minHeight = 200.dp, needsNoData = true, isFullBleed = true, hugsContent = true) { p, m -> AlertListPanel(p, m) },
     "annolist" to PanelType(minHeight = 200.dp, needsNoData = true, isFullBleed = true, hugsContent = true) { p, m -> AnnotationListPanel(p, m) },
     "news" to PanelType(minHeight = 240.dp, needsNoData = true, isFullBleed = true, hugsContent = true) { p, m -> NewsPanel(p, m) },
-    "geomap" to PanelType(minHeight = 300.dp, isFullBleed = true) { p, m -> GeomapPanel(p, m) },
+    "geomap" to PanelType(minHeight = 300.dp, drawsEmpty = true, isFullBleed = true) { p, m -> GeomapPanel(p, m) },
     "canvas" to PanelType(minHeight = 220.dp, needsNoData = true, isFullBleed = true) { p, m -> CanvasPanel(p, m) },
     "nodeGraph" to PanelType(minHeight = 320.dp, isFullBleed = true) { p, m -> NodeGraphPanel(p, m) },
     "flamegraph" to PanelType(minHeight = 320.dp, maxHeight = 560.dp, isFullBleed = true) { p, m -> FlameGraphPanel(p, m) },
