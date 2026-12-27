@@ -140,9 +140,10 @@ private fun Rows(timeline: Timeline, props: PanelProps, isSamples: Boolean, hidd
             val above = if (isBeside) 0f else nameHeight + 3.dp.toPx()
             val room = (height - foot).coerceAtLeast(1f)
             val least = above + maxOf((if (isBeside) 24 else 20).dp.toPx(), nameHeight + 4.dp.toPx()) + (if (isBeside) 4 else 6).dp.toPx()
-            // The rows share all the height, but bars don't become blocks.
+            // The rows share all the height, but bars don't become blocks and keep close to the axis.
             val most = when (rows.size) { 1 -> 140.dp; 2 -> 96.dp; else -> 72.dp }.toPx()
-            RowLayout(axis, names, above, maxOf(room / rows.size, least), most, room, foot, isBeside, least * rows.size > room + 1)
+            val each = maxOf(minOf(room / rows.size, above + most * 1.4f), least)
+            RowLayout(axis, names, above, each, most, minOf(each * rows.size, room), foot, isBeside, least * rows.size > room + 1)
         }
     }
     val labels = remember(layout, timeStyle, props.zone) {
@@ -166,7 +167,7 @@ private fun Rows(timeline: Timeline, props: PanelProps, isSamples: Boolean, hidd
     val current by rememberUpdatedState(Triple(rows, layout, props))
     fun find(at: Offset): Touched? {
         val (all, l, _) = current
-        val y = at.y
+        val y = at.y - (height - l.rows - l.foot) / 2
         val item = list.layoutInfo.visibleItemsInfo.firstOrNull { y >= it.offset && y < it.offset + it.size } ?: return null
         val row = all.getOrNull(item.index) ?: return null
         val t = l.axis.time(at.x)
@@ -275,7 +276,7 @@ private fun Bars(
             val nameTop = if (layout.isBeside) 0f else maxOf(0f, (space - height) / 2)
             val top = if (layout.isBeside) (space - height) / 2 else nameTop + layout.above
             val nameWidth = if (layout.isBeside) layout.names else size.width
-            val name = measurer.measure(row.name, look.name, TextOverflow.Ellipsis, maxLines = 1, constraints = Constraints(maxWidth = nameWidth.roundToInt().coerceAtLeast(0)))
+            val name = measurer.measure(row.name, look.name, TextOverflow.MiddleEllipsis, maxLines = 1, constraints = Constraints(maxWidth = nameWidth.roundToInt().coerceAtLeast(0)))
             val gap = if (look.isSamples) 0f else 1.dp.toPx()
             val bars = pieces(row, layout.axis, gap).map { (left, right, index) ->
                 val text = if (look.showValue == "never") null else barText(row.states[index], right - left, height, look, measurer, texts, this)
@@ -287,7 +288,8 @@ private fun Bars(
                 }
                 Bar(left, right, index, text, Offset(x, top + (height - (text?.size?.height ?: 0)) / 2))
             }
-            val stroke = border.dp.toPx()
+            // Around boxes of a few pixels there would be more border than box.
+            val stroke = if (bars.size > 1 && bars.sumOf { (it.right - it.left).toDouble() } / bars.size < 4) 0f else border.dp.toPx()
             onDrawBehind {
                 if (layout.isBeside) drawText(name, topLeft = Offset(layout.names - name.size.width, top + (height - name.size.height) / 2)) else drawText(name, topLeft = Offset(0f, nameTop))
                 // Not through the names above the bars.
@@ -313,7 +315,7 @@ private fun Bars(
 
 private fun DrawScope.drawBar(bar: Bar, top: Float, height: Float, color: Color, fill: Float, border: Float, alpha: Float) {
     val width = bar.right - bar.left
-    val round = CornerRadius(minOf(4.dp.toPx(), width / 3, height / 3))
+    val round = if (width < MIN_GAPPED) CornerRadius.Zero else CornerRadius(minOf(4.dp.toPx(), width / 3, height / 3))
     if (fill > 0) drawRoundRect(color, Offset(bar.left, top), Size(width, height), round, alpha = color.alpha * fill * alpha)
     if (border > 0 && width > border * 2) {
         drawRoundRect(color, Offset(bar.left + border / 2, top + border / 2), Size(width - border, height - border), round, Stroke(border), color.alpha * alpha)
@@ -331,18 +333,26 @@ private fun fitting(rows: List<StateRow>, axis: TimeAxis, style: TextStyle, meas
     return part(tight).takeIf { it >= 0.72f }?.let { tight.copy(fontSize = tight.fontSize * minOf(it, 1f) * 0.98f) }
 }
 
+private const val MIN_GAPPED = 4f
+
 /** The stretches as they fit on the screen. Where many share a pixel, the longest one of them shows. */
 private fun pieces(row: StateRow, axis: TimeAxis, gap: Float): List<Triple<Float, Float, Int>> {
     val pieces = ArrayList<Triple<Float, Float, Int>>()
     var longest = 0L
     for (i in 0 until row.size) {
         if (row.ends[i] < axis.from || row.starts[i] > axis.to) continue
-        val left = axis.x(maxOf(row.starts[i], axis.from))
-        val right = axis.x(minOf(row.ends[i], axis.to))
+        var left = axis.x(maxOf(row.starts[i], axis.from))
+        var right = axis.x(minOf(row.ends[i], axis.to))
+        if (right - left < MIN_GAPPED && i + 1 < row.size) {
+            // Gaps and edges between pixels would only make the colors pale.
+            val next = axis.x(row.starts[i + 1])
+            if (next - right < 1.5f) { left = left.roundToInt().toFloat(); right = next.roundToInt().toFloat() }
+        }
         val length = row.ends[i] - row.starts[i]
         val before = pieces.lastOrNull()
         if (right - left < 1.5f && before != null && left < before.first + 1.5f && before.second - before.first <= 2f) {
-            if (length > longest) { pieces[pieces.lastIndex] = Triple(before.first, before.second, i); longest = length }
+            pieces[pieces.lastIndex] = Triple(before.first, maxOf(before.second, right), if (length > longest) i else before.third)
+            longest = maxOf(longest, length)
             continue
         }
         // Neighbours keep a hairline between them while they're wide enough for it.
@@ -374,7 +384,8 @@ private fun barText(
         val rest = "…" + state.text.drop(state.common)
         return texts.getOrPut(rest to -1) { measurer.measure(rest, small.layoutInput.style, maxLines = 1) }.takeIf { it.size.width <= room }
     }
-    if (room < (if (look.showValue == "always") 14 else 40).dp.toPx()) return null
+    // A letter or two could be anything.
+    if (measurer.measure(state.text.take(4) + "…", look.text, maxLines = 1).size.width > room) return null
     texts.getOrPut(state.text to room) { measurer.measure(state.text, look.text, TextOverflow.Ellipsis, maxLines = 1, constraints = Constraints(maxWidth = room)) }
 }
 

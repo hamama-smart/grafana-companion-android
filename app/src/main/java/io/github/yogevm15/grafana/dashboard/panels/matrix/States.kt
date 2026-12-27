@@ -289,7 +289,8 @@ private fun timeline(rows: List<StateRow>, book: StateBook): Timeline {
     val legend = book.legend(rows)
     val words = rows.flatMapTo(HashSet()) { it.states }.filter { !it.isNumber }
     if (words.distinctBy { it.text }.size > 1) {
-        val common = words.map { it.text }.reduce { a, b -> a.commonPrefixWith(b) }.length
+        // Whole words, or whole parts of a version.
+        val common = words.map { it.text }.reduce { a, b -> a.commonPrefixWith(b) }.indexOfLast { !it.isLetterOrDigit() } + 1
         if (common >= 4) words.forEach { it.common = common }
     }
     val gradual = rows.filter { row -> row.states.any { it.key == null } }

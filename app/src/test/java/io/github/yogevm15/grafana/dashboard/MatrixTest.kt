@@ -224,7 +224,7 @@ class MatrixTest {
     @Test
     fun `texts know what they have in common`() {
         fun common(vararg v: String) = changes(listOf(frame(time(*Array(v.size) { it * 10 }), texts("v", *v))), 0, 100, false).rows.single().states.map { it.common }
-        assertEquals(listOf(6, 6), common("13.4.0", "13.4.0-1").map { it })
+        assertEquals(listOf(7, 7), common("13.4.0-442", "13.4.0-471"))
         assertEquals(listOf(0, 0), common("LOW", "HIGH"))
         assertEquals(listOf(0, 0), common("abc1", "abd2"))
     }
