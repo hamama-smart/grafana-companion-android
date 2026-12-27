@@ -223,7 +223,7 @@ private fun Entry(item: LegendItem, onIsolate: (String) -> Unit, onToggle: (Stri
         val style = MaterialTheme.typography.labelMedium
         Text(
             item.title, Modifier.weight(1f, fill = false).padding(start = 6.dp), style = style.copy(textDirection = TextDirection.Content), maxLines = 1,
-            overflow = TextOverflow.Ellipsis, color = scheme.onSurfaceVariant,
+            overflow = TextOverflow.MiddleEllipsis, color = scheme.onSurfaceVariant,
         )
         // One text, so a narrow card shortens it instead of pushing it out.
         if (item.values.isNotEmpty()) Text(
@@ -425,7 +425,7 @@ private fun TableRow(item: LegendItem, name: Dp, widths: List<Dp>, height: Dp, o
             Swatch(item.color, isHollow = item.isHidden, isDashed = item.isDashed)
             Text(
                 item.title, Modifier.padding(start = 6.dp), style = style.copy(textDirection = TextDirection.Content), maxLines = 1,
-                overflow = TextOverflow.Ellipsis, color = scheme.onSurfaceVariant,
+                overflow = TextOverflow.MiddleEllipsis, color = scheme.onSurfaceVariant,
             )
         }
         widths.forEachIndexed { i, width ->

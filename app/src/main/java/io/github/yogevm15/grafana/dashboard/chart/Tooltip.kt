@@ -80,7 +80,7 @@ fun ChartTooltip(
                     if (row.color != Color.Unspecified) Swatch(row.color, Modifier.padding(end = 8.dp), isDashed = row.isDashed)
                     Text(
                         row.name, Modifier.weight(1f).padding(end = 16.dp), style = text.copy(textDirection = TextDirection.Content),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
                         color = if (row.isEmphasized) scheme.onSurface else scheme.onSurfaceVariant,
                         fontWeight = if (row.isEmphasized) FontWeight.SemiBold else FontWeight.Normal,
                     )
