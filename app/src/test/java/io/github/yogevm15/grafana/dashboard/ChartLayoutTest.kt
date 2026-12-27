@@ -69,7 +69,7 @@ class ChartLayoutTest {
     }
 
     @Test fun `large text leaves an axis more than its zero`() {
-        val layout = layout(series("a" to List(30) { it.toDouble() }), 366, 146, density = Density(2f, 2f))
+        val layout = layout(series("a" to List(30) { it.toDouble() }), 366, 80, density = Density(2f, 2f))
         assertTrue("${layout.values()}", layout.values().size > 1)
     }
 

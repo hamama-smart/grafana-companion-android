@@ -64,7 +64,10 @@ fun AlertListPanel(props: PanelProps, modifier: Modifier = Modifier) {
     val state by loader.state
     val rules = remember(state.value, options) { state.value?.let { filterRules(it.single(), options, props.dashboardUid()) } }
     if (options.isStat && rules != null) {
-        AlertCount(rules.size, props, modifier)
+        if (state.problem == null) AlertCount(rules.size, props, modifier) else Column(modifier) {
+            StaleNote(loader.retry)
+            AlertCount(rules.size, props, Modifier.weight(1f, fill = false))
+        }
         return
     }
     val open = { rule: AlertRule -> props.host.openUrl(rule.path()) }
