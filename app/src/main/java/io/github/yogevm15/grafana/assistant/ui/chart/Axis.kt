@@ -98,14 +98,27 @@ fun timeTicks(from: Long, to: Long, max: Int, zone: ZoneId, locale: Locale = Loc
     val day = start.toLocalDate().atStartOfDay()
 
     // Counted in local time, so ticks stay round when the clocks change.
-    fun ticks(first: LocalDateTime, next: (LocalDateTime) -> LocalDateTime, pattern: (LocalDateTime) -> String): List<TimeTick> =
-        generateSequence(first, next).map { it to it.atZone(zone).toInstant().toEpochMilli() }
-            .dropWhile { it.second < from }.takeWhile { it.second <= to }.distinctBy { it.second }
+    fun ticks(first: LocalDateTime, next: (LocalDateTime) -> LocalDateTime, isFine: Boolean = false, pattern: (LocalDateTime) -> String): List<TimeTick> =
+        generateSequence(first, next).map { t ->
+            // Times that were left out were all over at once.
+            t to (zone.rules.getTransition(t)?.takeIf { it.isGap }?.instant ?: t.atZone(zone).toInstant()).toEpochMilli()
+        }.takeWhile { it.second <= to }
+            .flatMap { (t, at) ->
+                val offsets = zone.rules.getValidOffsets(t)
+                when {
+                    // An hour that comes twice has its ticks twice, and one that was left out has none.
+                    isFine && offsets.size > 1 -> offsets.map { t to t.toInstant(it).toEpochMilli() }
+                    offsets.isEmpty() && t.toLocalTime() != LocalTime.MIDNIGHT -> emptyList()
+                    else -> listOf(t to at)
+                }
+            }.filter { it.second in from..to }.distinctBy { it.second }.sortedBy { it.second }
             .map { (t, at) -> TimeTick(at, DateTimeFormatter.ofPattern(pattern(t), locale).format(t)) }.toList()
 
     TIME_STEPS.firstOrNull { seconds / it < max }?.let { step ->
         val passed = start.toLocalTime().toSecondOfDay() / step * step
-        return ticks(day.plusSeconds(passed), { it.plusSeconds(step) }) { t ->
+        val isFine = step <= 3600
+        // An hour more, as the clock may have been put back since.
+        return ticks(day.plusSeconds(passed).minusHours(if (isFine) 1 else 0), { it.plusSeconds(step) }, isFine) { t ->
             if (step < 60) "HH:mm:ss" else if (span > SHORT_SPAN && t.toLocalTime() == LocalTime.MIDNIGHT) "EEE d" else "HH:mm"
         }
     }

@@ -160,6 +160,23 @@ class ChartTest {
     }
 
     @Test
+    fun `time ticks say the time on the clock when it's put forward or back`() {
+        val zone = ZoneId.of("Europe/Berlin")
+        val clock = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
+        fun labels(from: String, to: String, max: Int): List<String> {
+            val ticks = timeTicks(Instant.parse(from).toEpochMilli(), Instant.parse(to).toEpochMilli(), max, zone, Locale.US)
+            for (tick in ticks) assertEquals(clock.format(Instant.ofEpochMilli(tick.at).atZone(zone)), tick.label)
+            return ticks.map { it.label }
+        }
+        // There was no 02:00 to 02:59 on this day, and twice on the other one.
+        assertEquals(listOf("00:00", "01:00", "03:00", "04:00", "05:00"), labels("2026-03-28T23:00:00Z", "2026-03-29T03:00:00Z", 6))
+        assertEquals(listOf("01:50", "03:00", "03:10"), labels("2026-03-29T00:45:00Z", "2026-03-29T01:15:00Z", 4))
+        assertEquals(listOf("02:10", "02:20", "02:30", "02:40", "02:50"), labels("2026-10-25T01:05:00Z", "2026-10-25T01:55:00Z", 6))
+        assertEquals(listOf("01:00", "02:00", "02:00", "03:00"), labels("2026-10-24T23:00:00Z", "2026-10-25T02:00:00Z", 5))
+        assertEquals(listOf("00:00", "06:00", "12:00", "18:00"), labels("2026-10-24T22:00:00Z", "2026-10-25T20:00:00Z", 5))
+    }
+
+    @Test
     fun `the year is said when it isn't this one`() {
         val utc = ZoneId.of("UTC")
         fun t(s: String) = Instant.parse(s).toEpochMilli()
