@@ -429,17 +429,17 @@ class LiveDashboard(
     fun goBack() {
         val target = history.removeLastOrNull()?.let(DashboardAddress::of) ?: return
         _canGoBack.value = history.isNotEmpty()
-        // A link only says what it changes, but this is all there was.
+        // A link only says what it changes, but this is all there was. Variables that it doesn't name weren't known yet.
         address = address.copy(timezone = target.timezone)
         pickedRefresh = target.refresh
         val tabs = (state.value.layout as? Placed.Tabs)?.tabs.orEmpty()
         if (tabs.isNotEmpty()) _state.update { it.copy(selectedTabs = it.selectedTabs - tabs.first().id) }
-        apply(target)
+        picked.retainAll(target.variables.keys)
+        apply(target, target.variables)
     }
 
-    private fun apply(target: DashboardAddress) {
+    private fun apply(target: DashboardAddress, wanted: Map<String, List<String>> = parameters() + target.variables) {
         val current = parameters()
-        val wanted = current + target.variables
         address = address.copy(timezone = target.timezone ?: address.timezone, variables = wanted)
         if (target.refresh != null) pickedRefresh = target.refresh
         wantedPanel = target.panel

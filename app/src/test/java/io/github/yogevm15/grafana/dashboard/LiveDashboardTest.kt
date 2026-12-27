@@ -729,6 +729,19 @@ class LiveDashboardTest {
     }
 
     @Test
+    fun `back from a link that was followed before the variables were known`() = runTest {
+        val source = FakeDashboards { dashboard(queryPanel(1), variables = listOf(queryVariable("host", "a"))) }.apply { variableDelayMs = 5_000 }
+        val live = open(source)
+        pass(500)
+        live.go("d/abc?var-host=b")
+        pass(6_000)
+        assertEquals("b", live.state.value.variables.single().choice.values.single())
+        live.goBack()
+        pass(6_000)
+        assertEquals("a", live.state.value.variables.single().choice.values.single())
+    }
+
+    @Test
     fun `back from a link to another tab shows the first one again`() = runTest {
         val source = FakeDashboards {
             dashboard(
