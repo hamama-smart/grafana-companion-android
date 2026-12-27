@@ -123,6 +123,21 @@ class DashboardGesturesTest {
         chart().performTouchInput { up() }
     }
 
+    @Test fun `a page that turns by itself isn't felt`() {
+        val controller = opened(FakeDashboard.requests.id)
+        show(controller)
+        rule.waitForIdle()
+        ticks.clear()
+        rule.runOnUiThread { controller.state.update { it.copy(layout = Placed.Rows(FakeDashboard.rows.rows.drop(1))) } }
+        rule.waitForIdle()
+        rule.onNodeWithText("1 / 10").assertIsDisplayed()
+        assertEquals(FakeDashboard.requests.id, controller.state.value.openPanel)
+        assertEquals(emptyList<Any>(), ticks)
+        rule.onNodeWithContentDescription("Next panel").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf(HapticFeedbackType.SegmentTick), ticks)
+    }
+
     /** Every second one starts in the middle of the one beside it, so all of them are one block. */
     @Test @Config(qualifiers = "w1280dp-h800dp-land-mdpi") fun `back in a very tall block, the list is where it was`() {
         val panels = FakeDashboard.charts("Long", 60)
