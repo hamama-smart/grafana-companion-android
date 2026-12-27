@@ -247,6 +247,8 @@ private class Packer(private val room: Room) {
 
     private fun height(p: PlacedPanel): Dp {
         val type = type(p)
+        // The title comes on top of it.
+        if (type.ratio != null && room.isNarrow) return (room.width / type.ratio(p.panel, p.w, p.h) + 44.dp).coerceIn(type.minHeight, type.maxHeight)
         // With more width, less height will do.
         val least = (if (room.isNarrow) type.minHeight else minOf(type.minHeight, 200.dp)) * text
         // Only a number, without its trend.

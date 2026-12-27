@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dash_canvas_description">קנבס: %1$s</string>
+    <string name="dash_canvas_action">הלחצן מפעיל פעולה. כדי להשתמש בו, יש לפתוח את הדשבורד ב-Grafana.</string>
+</resources>

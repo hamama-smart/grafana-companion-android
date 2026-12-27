@@ -252,7 +252,7 @@ private fun propsOf(placed: PlacedPanel, env: PanelEnv, picture: Picture?, isExp
     zone = env.zone, isDark = env.isDark,
     interpolator = env.scoped(placed),
     annotations = annotationsFor(placed.panel, env.dashboard, env.annotations).let { if (own.isEmpty()) it else (it + own).sortedBy { a -> a.time } },
-    cursor = env.cursor, isExpanded = isExpanded, host = env.host,
+    cursor = env.cursor, isExpanded = isExpanded, host = env.host, columns = placed.w, rows = placed.h,
 )
 
 /** A state of a panel in a few words, with what to do about it when there's room. */
