@@ -15,6 +15,11 @@ import io.github.yogevm15.grafana.dashboard.frame.Field
 import io.github.yogevm15.grafana.dashboard.frame.FieldType
 import io.github.yogevm15.grafana.dashboard.frame.Frame
 import io.github.yogevm15.grafana.dashboard.model.parseFieldConfigSource
+import io.github.yogevm15.grafana.dashboard.panels.category.BarOptions
+import io.github.yogevm15.grafana.dashboard.panels.category.LabelStyles
+import io.github.yogevm15.grafana.dashboard.panels.category.barData
+import io.github.yogevm15.grafana.dashboard.panels.category.categoryNames
+import io.github.yogevm15.grafana.dashboard.panels.category.planBars
 import io.github.yogevm15.grafana.dashboard.panels.timeseries.ChartLayout
 import io.github.yogevm15.grafana.dashboard.panels.timeseries.ChartText
 import io.github.yogevm15.grafana.dashboard.panels.timeseries.Horizontal
@@ -23,6 +28,7 @@ import io.github.yogevm15.grafana.dashboard.panels.timeseries.place
 import io.github.yogevm15.grafana.dashboard.panels.timeseries.shapesOf
 import io.github.yogevm15.grafana.dashboard.panels.timeseries.timeLabels
 import io.github.yogevm15.grafana.dashboard.panels.timeseries.timeSource
+import java.util.Locale
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -95,5 +101,20 @@ class ChartLayoutTest {
         // Half a bar more than the time range, as the charts have it.
         val shown = ChartLayout(layout.size, layout.plot, layout.from - 0.3 * HOUR, layout.to + 0.3 * HOUR, layout.scales, layout.axes, layout.rows, 0f)
         assertEquals(layout.plot.right, shapesOf(chart, shown, density, false).single().area!!.getBounds().right, 1f)
+    }
+
+    @Test fun `values above bars aren't cut off`() {
+        val styles = LabelStyles(style, style.copy(fontSize = 12.sp))
+        val options = BarOptions(JSONObject("""{"showValue":"always"}"""))
+        for (width in 100..400 step 20) for (height in listOf(36, 80, 200)) for (count in 1..5) {
+            val table = Frame(fields = listOf(Field("name", FieldType.STRING, List(count) { "n$it" }), Field("v", FieldType.NUMBER, List(count) { 1e13 / (it + 1) })))
+            val data = barData(show(listOf(table), "{}", "barchart"), options)
+            val plan = density.planBars(
+                data, listOf(0), options, categoryNames(data.category!!, UTC, Locale.US), width * 2f, height * 2f, false, measurer(density), styles, Color.Red,
+            ) ?: continue
+            val what = "$count bars, $width x $height"
+            assertTrue(what, plan.plot.height > 0)
+            for (bar in plan.bars) if (plan.isVertical) bar.label?.let { assertTrue(what, it.size.width <= plan.plot.width + 6) }
+        }
     }
 }

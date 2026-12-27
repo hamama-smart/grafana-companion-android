@@ -298,7 +298,7 @@ private fun DrawScope.drawValue(plan: BarPlan, bar: Bar, rect: Rect, alpha: Floa
     val h = text.size.height.toFloat()
     val at = when {
         plan.isInside -> Offset(rect.center.x - w / 2, rect.center.y - h / 2)
-        plan.isVertical -> Offset(rect.center.x - w / 2, if (bar.to >= bar.from) rect.top - gap - h else rect.bottom + gap)
+        plan.isVertical -> Offset((if (plan.scrollRange > 0) rect.center.x else inside(rect.center.x, w / 2, plan.plot)) - w / 2, if (bar.to >= bar.from) rect.top - gap - h else rect.bottom + gap)
         else -> Offset(if (bar.to >= bar.from) rect.right + gap * 1.5f else rect.left - gap * 1.5f - w, rect.center.y - h / 2)
     }
     val behind = fill.solid(bar.color).let { if (isDim) it.copy(alpha = it.alpha * DIM) else it }.compositeOver(card)
