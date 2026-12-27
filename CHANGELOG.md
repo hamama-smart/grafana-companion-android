@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- Dashboards are now drawn by the app itself instead of on a web page: they open at once, scroll smoothly, follow the app's colors, and only load what is on the screen.
-- 19 kinds of panels, from time series and tables to heatmaps, logs and alert lists, with thresholds, value mappings, overrides, transformations, links and annotations.
+- Dashboards are now drawn by the app itself instead of on a web page: made for a phone, in the app's colors, and loading only what is on the screen.
+- 21 kinds of panels, from time series and tables to heatmaps, logs and alert lists, with thresholds, value mappings, overrides, transformations, links and annotations.
 - Variables, filters, repeated panels, rows, tabs, automatic grids and conditions work as on the web, in dashboards of every format up to Grafana 13.
 - Zoom into a chart and back, step through time, look at one panel in full screen, and open its queries in Explore.
 - Links between dashboards stay in the app. Also those on other pages, such as an alert rule, lead to the native dashboard.

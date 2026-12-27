@@ -22,7 +22,7 @@ The app draws dashboards itself, without a web page. It reads dashboards of ever
 |---|---|
 | Over time | Time series, Trend, Candlestick, State timeline, Status history, Heatmap |
 | Values | Stat, Gauge, Bar gauge, Bar chart, Pie chart, Histogram, XY chart, Table |
-| Text and lists | Text, Logs, Dashboard list, Alert list, Annotations list |
+| Text and lists | Text, Logs, Logs table, Dashboard list, Alert list, Annotations list, News |
 
 Old panel types, such as Graph and Singlestat, are shown as what replaced them.
 
