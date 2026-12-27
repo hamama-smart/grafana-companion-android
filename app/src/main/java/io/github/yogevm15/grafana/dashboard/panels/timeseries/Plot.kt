@@ -545,8 +545,10 @@ private fun valueLabels(
             if (taken.any { it.contains(at) }) continue
             val value = text.measurer.measure(s.series.field.at(row).full, style, maxLines = 1)
             val gap = 4.dp.toPx() + shape.dotSize / 2
-            // Above the point, or below where there's no room.
-            val y = (at.y - gap - value.size.height).let { if (it < 0) at.y + gap else it }
+            // Above the point, or below where there's no room and where a bar hangs down.
+            val above = at.y - gap - value.size.height
+            val isDown = s.style.drawStyle == DrawStyle.BARS && s.points.y[i] < 0 && at.y + gap + value.size.height <= layout.labelBottom - value.size.height
+            val y = if (above < 0 || isDown) at.y + gap else above
             val x = (at.x - value.size.width / 2f).coerceIn(
                 layout.plot.left, (layout.plot.right + 4.dp.toPx() - value.size.width).coerceAtLeast(layout.plot.left),
             )

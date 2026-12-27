@@ -258,7 +258,8 @@ private fun barShape(s: PlacedSeries, layout: ChartLayout, scale: ValueScale, de
     val plot = layout.plot
     val step = p.shortestStep().takeIf { it.isFinite() } ?: s.series.field.config.interval ?: ((layout.to - layout.from) / 12)
     val space = (plot.width * (step / (layout.to - layout.from))).toFloat().coerceAtMost(plot.width)
-    val width = (space * style.barWidth).coerceAtMost(style.barMaxWidth?.dp?.toPx() ?: Float.MAX_VALUE).coerceAtLeast(1f)
+    // A pixel alone could hardly be seen.
+    val width = (space * style.barWidth).coerceAtMost(style.barMaxWidth?.dp?.toPx() ?: Float.MAX_VALUE).coerceAtLeast(1.dp.toPx())
     val zero = scale.position(if (scale.isLog) scale.min else 0.0.coerceIn(scale.min, scale.max))
     val reach = step
     val first = p.indexFrom(layout.from - reach)
@@ -270,7 +271,7 @@ private fun barShape(s: PlacedSeries, layout: ChartLayout, scale: ValueScale, de
     val area = Path()
     val border = if (outline > 0) Path() else null
     val radius = if (s.base == null && width >= 6.dp.toPx()) minOf(width / 4, 3.dp.toPx()) else 0f
-    if (width <= 1.5f && end - first > plot.width) {
+    if (end - first > plot.width) {
         // More bars than pixels: each column shows how far they reach.
         var i = first
         while (i < end) {
@@ -285,13 +286,14 @@ private fun barShape(s: PlacedSeries, layout: ChartLayout, scale: ValueScale, de
                 high = maxOf(high, v, b)
                 i++
             }
-            area.addRect(Rect(column, y(high), column + 1, y(low).coerceAtLeast(y(high) + 0.5f)))
+            area.addRect(Rect(column, y(high), column + maxOf(1f, floor(width)), y(low).coerceAtLeast(y(high) + 0.5f)))
         }
     } else for (i in first until end) {
         val x = left(i)
         val v = y(scale.position(p.y[i]))
         val b = y(s.base?.let { scale.position(it[i]) } ?: zero)
-        if (abs(v - b) < 0.01f) continue
+        // One that would only peek in at the edge isn't a part of this time range.
+        if (abs(v - b) < 0.01f || x >= plot.right - 0.5f || x + width <= plot.left + 0.5f) continue
         // Bars on top of each other keep a hair's breadth between them.
         val rect = Rect(x, minOf(v, b), x + width, maxOf(v, b).coerceAtLeast(minOf(v, b) + 1))
         area.addBar(rect, if (p.y[i] >= 0) radius else 0f, if (p.y[i] < 0) radius else 0f)
@@ -346,9 +348,10 @@ private fun byValue(s: PlacedSeries, scale: ValueScale, isDark: Boolean): List<P
         val steps = thresholds(field, scale, isDark)
         if (steps.isEmpty()) return null
         return buildList {
-            steps.forEachIndexed { i, (value, color) ->
+            steps.forEach { (value, color) ->
                 val at = if (value.isInfinite()) 0f else scale.position(value).coerceIn(0f, 1f)
-                if (i > 0) add(at to last().second)
+                // What ends at the bottom would still color what sticks out below it.
+                if (at <= 0f) clear() else if (isNotEmpty()) add(at to last().second)
                 add(at to color)
             }
             add(1f to last().second)

@@ -20,6 +20,7 @@ import io.github.yogevm15.grafana.dashboard.panels.timeseries.ChartText
 import io.github.yogevm15.grafana.dashboard.panels.timeseries.Horizontal
 import io.github.yogevm15.grafana.dashboard.panels.timeseries.layOut
 import io.github.yogevm15.grafana.dashboard.panels.timeseries.place
+import io.github.yogevm15.grafana.dashboard.panels.timeseries.shapesOf
 import io.github.yogevm15.grafana.dashboard.panels.timeseries.timeLabels
 import io.github.yogevm15.grafana.dashboard.panels.timeseries.timeSource
 import org.json.JSONObject
@@ -77,4 +78,22 @@ class ChartLayoutTest {
         }
     }
 
+    @Test fun `bars far apart can be seen`() {
+        val events = listOf(Frame(fields = listOf(Field("Time", FieldType.TIME, listOf(NOW - 5 * HOUR, NOW - 5 * HOUR + 1000, NOW - HOUR)), numbers("a", 1, 3, 4))))
+        val config = """{"defaults":{"custom":{"drawStyle":"bars"}}}"""
+        val chart = place(timeSource(show(events, config, "timeseries")), emptySet())
+        val layout = layout(events, 400, config = config)
+        val bars = shapesOf(chart, layout, density, false).single().area!!.getBounds()
+        assertTrue("$bars", bars.right - layout.x((NOW - HOUR).toDouble()) >= 0.99f)
+    }
+
+    @Test fun `bars after the end don't peek in`() {
+        val hourly = listOf(Frame(fields = listOf(Field("Time", FieldType.TIME, List(8) { NOW + (it - 6) * HOUR }), numbers("a", 1, 1, 1, 1, 1, 1, 1, 9))))
+        val config = """{"defaults":{"custom":{"drawStyle":"bars","fillOpacity":50}}}"""
+        val chart = place(timeSource(show(hourly, config, "timeseries")), emptySet())
+        val layout = layout(hourly, 400, config = config)
+        // Half a bar more than the time range, as the charts have it.
+        val shown = ChartLayout(layout.size, layout.plot, layout.from - 0.3 * HOUR, layout.to + 0.3 * HOUR, layout.scales, layout.axes, layout.rows, 0f)
+        assertEquals(layout.plot.right, shapesOf(chart, shown, density, false).single().area!!.getBounds().right, 1f)
+    }
 }
