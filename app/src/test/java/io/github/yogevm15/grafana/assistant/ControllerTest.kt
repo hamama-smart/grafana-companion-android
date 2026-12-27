@@ -789,4 +789,18 @@ class ControllerTest {
         assertEquals(listOf(good), c.state.value.conversations.map { it.id })
         assertEquals(good, c.state.value.current.id)
     }
+
+    @Test
+    fun `a question that can't be sent joins what was being written`() = runBlocking {
+        ready()
+        grafana.replies += Reply.hanging("Working on it")
+        c.send("First")
+        until { liveSteps.orEmpty().isNotEmpty() }
+        c.input = TextFieldValue("My long draft")
+        c.handle(AssistantLaunch(1, prompt = "Why is it firing?", autoSend = true)).join()
+        assertTrue(c.input.text, "My long draft" in c.input.text && "Why is it firing?" in c.input.text)
+        c.stop()
+        until { live == null }
+        Unit
+    }
 }

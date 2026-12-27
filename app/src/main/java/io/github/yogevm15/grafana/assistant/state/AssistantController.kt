@@ -648,7 +648,9 @@ class AssistantController(
                 return@launch
             }
         }
-        type(prompt)
+        // It joins what the user was writing.
+        val draft = input.text.trimEnd()
+        type(if (draft.isEmpty()) prompt else if (draft.endsWith(prompt)) draft else "$draft\n\n$prompt")
     }
 
     // --- answering -------------------------------------------------------------------
