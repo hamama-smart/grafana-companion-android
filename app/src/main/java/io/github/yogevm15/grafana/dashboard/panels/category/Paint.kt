@@ -18,6 +18,7 @@ import io.github.yogevm15.grafana.assistant.engine.obj
 import io.github.yogevm15.grafana.dashboard.chart.ValueScale
 import io.github.yogevm15.grafana.dashboard.field.DisplayField
 import io.github.yogevm15.grafana.dashboard.field.thresholdColors
+import io.github.yogevm15.grafana.dashboard.field.thresholdLines
 import io.github.yogevm15.grafana.dashboard.model.asDouble
 import io.github.yogevm15.grafana.dashboard.model.text
 import kotlin.math.max
@@ -102,7 +103,7 @@ internal class ThresholdMarks(
         }
         if (hasLines) {
             val dash = if (isDashed) PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())) else null
-            for ((f, color) in steps) if (f > 0f && f < 1f) {
+            for ((f, color) in thresholdLines(steps)) if (f > 0f && f < 1f) {
                 val p = at(f)
                 if (isVertical) drawLine(color, Offset(plot.left, p), Offset(plot.right, p), 1.5.dp.toPx(), pathEffect = dash)
                 else drawLine(color, Offset(p, plot.top), Offset(p, plot.bottom), 1.5.dp.toPx(), pathEffect = dash)

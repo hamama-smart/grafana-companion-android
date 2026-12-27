@@ -15,6 +15,7 @@ import io.github.yogevm15.grafana.dashboard.chart.toggle
 import io.github.yogevm15.grafana.dashboard.chart.valueScale
 import io.github.yogevm15.grafana.dashboard.field.FieldEnv
 import io.github.yogevm15.grafana.dashboard.field.processFields
+import io.github.yogevm15.grafana.dashboard.field.thresholdLines
 import io.github.yogevm15.grafana.dashboard.frame.Field
 import io.github.yogevm15.grafana.dashboard.frame.FieldType
 import io.github.yogevm15.grafana.dashboard.frame.Frame
@@ -349,6 +350,18 @@ class ChartDataTest {
         assertTrue(options.isShown && options.isTable && options.isRight && options.width != null)
         assertFalse(LegendOptions.of(JSONObject("""{"legend":{"showLegend":false}}""")).isShown)
         assertTrue(LegendOptions.of(JSONObject()).isShown)
+    }
+
+    @Test fun `thresholds for less than a value have the color of what is below`() {
+        val clear = Color.Transparent
+        // "Red below 20, orange below 40, fine below 80, then red."
+        assertEquals(
+            listOf(20.0 to Color.Red, 40.0 to Color.Yellow, 80.0 to Color.Red),
+            thresholdLines(listOf(Double.NEGATIVE_INFINITY to Color.Red, 20.0 to Color.Yellow, 40.0 to clear, 80.0 to Color.Red)),
+        )
+        assertEquals(listOf(50.0 to Color.Red), thresholdLines(listOf(Double.NEGATIVE_INFINITY to clear, 50.0 to Color.Red)))
+        assertEquals(listOf(50.0 to Color.Red), thresholdLines(listOf(Double.NEGATIVE_INFINITY to Color.Green, 50.0 to Color.Red)))
+        assertEquals(emptyList<Pair<Double, Color>>(), thresholdLines(emptyList<Pair<Double, Color>>()))
     }
 
     @Test fun `an axis with soft and hard limits only grows as far as it has to`() {

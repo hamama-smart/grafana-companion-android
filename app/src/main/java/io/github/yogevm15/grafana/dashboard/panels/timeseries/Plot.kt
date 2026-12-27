@@ -86,6 +86,7 @@ import io.github.yogevm15.grafana.dashboard.chart.drawRegions
 import io.github.yogevm15.grafana.dashboard.chart.lanesOf
 import io.github.yogevm15.grafana.dashboard.chart.marksOf
 import io.github.yogevm15.grafana.dashboard.field.ResolvedLink
+import io.github.yogevm15.grafana.dashboard.field.thresholdLines
 import io.github.yogevm15.grafana.dashboard.model.CursorSync
 import io.github.yogevm15.grafana.dashboard.panels.PanelProps
 import io.github.yogevm15.grafana.dashboard.query.Annotation
@@ -512,7 +513,7 @@ private class Limit(val steps: List<Pair<Double, Color>>, val style: ThresholdSt
         if (!style.hasLines) return@with
         val plot = layout.plot
         val effect = if (style.isDashed) PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx())) else null
-        for ((value, color) in steps) {
+        for ((value, color) in thresholdLines(steps)) {
             if (value.isInfinite() || color.alpha == 0f) continue
             val y = shift.y(plot.bottom - plot.height * scale.position(value))
             if (y in plot.top - 1..plot.bottom + 1) drawLine(color, Offset(plot.left, y), Offset(plot.right, y), 1.5f.dp.toPx(), pathEffect = effect)
