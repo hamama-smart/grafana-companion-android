@@ -13,9 +13,14 @@ import io.github.yogevm15.grafana.dashboard.net.GrafanaRest
 import io.github.yogevm15.grafana.dashboard.query.Annotation
 import io.github.yogevm15.grafana.dashboard.query.DataSourceInfo
 import io.github.yogevm15.grafana.dashboard.query.DataSources
+import io.github.yogevm15.grafana.dashboard.query.Dialect
 import io.github.yogevm15.grafana.dashboard.query.PanelQueryRunner
 import io.github.yogevm15.grafana.dashboard.query.QueryContext
+import io.github.yogevm15.grafana.dashboard.query.QueryEnv
 import io.github.yogevm15.grafana.dashboard.query.QueryResult
+import io.github.yogevm15.grafana.dashboard.query.SourceQuery
+import io.github.yogevm15.grafana.dashboard.query.alertStates as askAlertStates
+import io.github.yogevm15.grafana.dashboard.query.with
 import io.github.yogevm15.grafana.dashboard.vars.Interpolator
 import io.github.yogevm15.grafana.dashboard.vars.ScopedVar
 import io.github.yogevm15.grafana.dashboard.vars.VariableState
@@ -46,9 +51,13 @@ interface DashboardSource {
     suspend fun alertStates(uid: String): Map<Int, String>
     suspend fun dataSources(): DataSources
 
-    /** A query of a panel for [target] with its variables filled in, as in Explore. Its interval stays open. */
-    fun filledIn(query: PanelQuery, target: DataSourceInfo?, interpolator: Interpolator): JSONObject =
-        interpolator.replaceAll(query.model, scoped = OPEN) as JSONObject
+    /** One of the [queries] of a panel as [target] understands it, with its variables filled in, for Explore. Its interval stays open. */
+    fun filledIn(query: PanelQuery, queries: List<PanelQuery>, target: DataSourceInfo?, interpolator: Interpolator, filters: List<AdHocFilter>): JSONObject {
+        if (target == null) return interpolator.replaceAll(query.model, OPEN) as JSONObject
+        val all = queries.mapIndexed { i, q -> SourceQuery(q.refId, i, q.isHidden, q.model) }
+        val env = QueryEnv(target, interpolator, OPEN, filters)
+        return Dialect.of(target, query.model).prepare(all[queries.indexOf(query)], all, env) ?: query.model.with()
+    }
 
     private companion object {
         val OPEN = listOf("__interval", "__interval_ms", "__rate_interval", "__rate_interval_ms", "__range", "__range_s", "__range_ms", "__from", "__to", "__auto")
@@ -73,10 +82,7 @@ interface VariableValues {
 }
 
 /** The dashboards of the signed-in user. */
-class GrafanaDashboards(
-    private val rest: GrafanaRest,
-    private val alerts: suspend (rest: GrafanaRest, uid: String) -> Map<Int, String> = { _, _ -> emptyMap() },
-) : DashboardSource {
+class GrafanaDashboards(private val rest: GrafanaRest) : DashboardSource {
     private val loader = DashboardLoader(rest)
     private val runner = PanelQueryRunner(rest, ::dataSources)
     private val lock = Mutex()
@@ -101,7 +107,7 @@ class GrafanaDashboards(
 
     override suspend fun query(panel: Panel, context: QueryContext) = runner.run(panel, context)
     override suspend fun annotations(context: QueryContext, enabled: Map<String, Boolean>) = runner.annotations(context, enabled)
-    override suspend fun alertStates(uid: String) = alerts(rest, uid)
+    override suspend fun alertStates(uid: String) = askAlertStates(rest, uid)
 
     override fun variables(dashboard: Dashboard, initial: Map<String, List<String>>): VariableValues {
         val variables = Variables(dashboard, rest, ::dataSources, initial)

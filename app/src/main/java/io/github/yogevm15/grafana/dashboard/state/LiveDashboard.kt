@@ -16,16 +16,17 @@ import io.github.yogevm15.grafana.dashboard.model.Choice
 import io.github.yogevm15.grafana.dashboard.model.Dashboard
 import io.github.yogevm15.grafana.dashboard.model.Option
 import io.github.yogevm15.grafana.dashboard.model.Transformation
+import io.github.yogevm15.grafana.dashboard.query.Annotation
 import io.github.yogevm15.grafana.dashboard.query.DataSources
 import io.github.yogevm15.grafana.dashboard.query.QueryContext
 import io.github.yogevm15.grafana.dashboard.query.QueryProblem
 import io.github.yogevm15.grafana.dashboard.query.TimeWindow
 import io.github.yogevm15.grafana.dashboard.transform.TransformEnv
-import io.github.yogevm15.grafana.dashboard.transform.UnsupportedTransformation
-import io.github.yogevm15.grafana.dashboard.transform.applyTransformations
+import io.github.yogevm15.grafana.dashboard.transform.applyTransformationsSafely
 import io.github.yogevm15.grafana.dashboard.vars.Interpolator
 import io.github.yogevm15.grafana.dashboard.vars.ScopedVar
 import io.github.yogevm15.grafana.dashboard.vars.VariableState
+import io.github.yogevm15.grafana.dashboard.vars.intervalMs
 import io.github.yogevm15.grafana.dashboard.vars.with
 import io.github.yogevm15.grafana.data.ConnectProblem
 import io.github.yogevm15.grafana.data.GrafanaApiException
@@ -81,7 +82,7 @@ class LiveDashboard(
     /** What is shown changed, and so did its address. */
     private val onMoved: (path: String, title: String?) -> Unit = { _, _ -> },
     private val onSessionExpired: () -> Unit = {},
-    private val transform: (List<Frame>, List<Transformation>, TransformEnv) -> Pair<List<Frame>, List<String>> = ::transformAll,
+    private val transform: (List<Frame>, List<Transformation>, TransformEnv) -> Pair<List<Frame>, List<String>> = ::applyTransformationsSafely,
     private val background: CoroutineContext = Dispatchers.Default,
     private val clock: () -> Long = System::currentTimeMillis,
 ) : DashboardController {
@@ -119,7 +120,8 @@ class LiveDashboard(
 
     private class Loaded(
         val request: Request, val raw: List<Frame>, val frames: List<Frame>, val window: TimeWindow,
-        val problem: QueryProblem?, val missing: List<String>, val notices: List<QueryNotice>, val at: Long,
+        val problem: QueryProblem?, val at: Long,
+        val missing: List<String> = emptyList(), val notices: List<QueryNotice> = emptyList(), val annotations: List<Annotation> = emptyList(),
     )
 
     private class VariableWork(val key: String, val affects: Set<String>, val run: suspend (VariableValues) -> Unit) {
@@ -686,13 +688,16 @@ class LiveDashboard(
             }
             val loaded = try {
                 if (panel.queries.isEmpty()) {
-                    Loaded(ask.request, emptyList(), emptyList(), env.window, null, emptyList(), emptyList(), clock())
+                    Loaded(ask.request, emptyList(), emptyList(), env.window, null, clock())
                 } else {
                     withContext(background) {
                         val result = source.query(panel, context)
                         val wanted = panel.transformations.filter { !it.isDisabled && it.topic == null }
                         val (frames, missing) = transform(result.frames, wanted, TransformEnv(interpolator, env.zone, result.window.from, result.window.to))
-                        Loaded(ask.request, result.frames, frames, result.window, result.error ?: reused?.problem, missing, result.notices, clock())
+                        Loaded(
+                            ask.request, result.frames, frames, result.window, result.error ?: reused?.problem, clock(),
+                            missing, result.notices, result.annotations,
+                        )
                     }
                 }
             } catch (_: UnauthorizedException) {
@@ -701,7 +706,7 @@ class LiveDashboard(
             } catch (e: Exception) {
                 currentCoroutineContext().ensureActive()
                 val problem = if (e is IOException) QueryProblem.Offline else QueryProblem.Failed(e.message ?: e.javaClass.simpleName)
-                Loaded(ask.request, emptyList(), emptyList(), env.window, problem, emptyList(), emptyList(), clock())
+                Loaded(ask.request, emptyList(), emptyList(), env.window, problem, clock())
             }
             show(loaded)
         }
@@ -716,7 +721,10 @@ class LiveDashboard(
             val isLost = loaded.problem != null && loaded.frames.isEmpty() && before != null && loaded.request.isSameExceptForTime(before.request)
             state.update {
                 if (isLost) it.copy(problem = loaded.problem, isLoading = false)
-                else it.copy(loaded.frames, loaded.window, false, loaded.problem, loaded.missing, loaded.notices, loadedAt = loaded.at)
+                else it.copy(
+                    loaded.frames, loaded.window, false, loaded.problem, loaded.missing, loaded.notices,
+                    loadedAt = loaded.at, annotations = loaded.annotations,
+                )
             }
             loadingDone()
         }
@@ -830,11 +838,11 @@ class LiveDashboard(
         val panel = generateSequence(target.panel) { env.references.reusedBy(it).firstOrNull() }.take(5).last()
         val interpolator = env.interpolator.with(target.scoped)
         val sources = quietly { source.dataSources() } ?: DataSources(emptyList())
-        val queries = panel.queries.filter { !it.isHidden }.map { query ->
+        val queries = panel.queries.filter { !it.isHidden && panel.sourceOf(it)?.uid != DataSources.DASHBOARD }.map { query ->
             val ref = panel.sourceOf(query)
             val found = sources.resolve(ref, interpolator)
             val from = JSONObject().put("type", found?.type ?: ref?.type).put("uid", found?.uid ?: ref?.uid?.let { interpolator.replace(it) })
-            source.filledIn(query, found, interpolator).put("refId", query.refId).put("datasource", from)
+            source.filledIn(query, panel.queries, found, interpolator, env.adHocFilters[found?.uid].orEmpty()).put("refId", query.refId).put("datasource", from)
         }
         val used = queries.map { it.getJSONObject("datasource").optString("uid") }.filter { it != DataSources.EXPRESSION }.distinct()
         if (queries.isEmpty()) return null
@@ -855,25 +863,7 @@ class LiveDashboard(
         const val MAX_ZOOMS = 20
         const val MAX_AMOUNT = 100_000
 
-        /** "30s" or "1h30m" in ms. Null for "", "auto", "live" and anything else. */
-        fun millisOf(interval: String): Long? {
-            if (!Regex("(\\d+(ms|[smhdwMy]))+").matches(interval)) return null
-            val units = mapOf("ms" to 1L, "s" to 1000L, "m" to 60_000L, "h" to HOUR_MS, "d" to 24 * HOUR_MS, "w" to 168 * HOUR_MS, "M" to 720 * HOUR_MS, "y" to 8760 * HOUR_MS)
-            return Regex("(\\d+)(ms|[smhdwMy])").findAll(interval)
-                .sumOf { (it.groupValues[1].toLongOrNull() ?: 0) * units.getValue(it.groupValues[2]) }.takeIf { it > 0 }?.coerceAtLeast(1000)
-        }
-    }
-}
-
-/** Runs the transformations, without those this app doesn't have. Gives their names too. */
-private fun transformAll(frames: List<Frame>, transformations: List<Transformation>, env: TransformEnv): Pair<List<Frame>, List<String>> {
-    val missing = mutableListOf<String>()
-    while (true) {
-        try {
-            return applyTransformations(frames, transformations.filter { it.id !in missing }, env) to missing
-        } catch (e: UnsupportedTransformation) {
-            if (e.id in missing) return frames to missing
-            missing += e.id
-        }
+        /** "30s" in ms. Null for "", "auto", "live" and anything else that isn't a time. */
+        fun millisOf(interval: String): Long? = intervalMs(interval)?.takeIf { it > 0 }?.coerceAtLeast(1000)
     }
 }

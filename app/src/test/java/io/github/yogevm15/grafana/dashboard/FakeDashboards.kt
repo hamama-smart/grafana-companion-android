@@ -50,6 +50,7 @@ class FakeDashboards(var dashboard: (uid: String) -> Dashboard) : DashboardSourc
     var failLoadWith: Exception? = null
     var remembered: Dashboard? = null
     var alerts = emptyMap<Int, String>()
+    var arranging: (Dashboard, List<VariableState>, Long) -> Placed = { dashboard, variables, _ -> fakeArrange(dashboard, variables) }
     var answer: suspend (Panel, QueryContext) -> QueryResult = { panel, context ->
         QueryResult(series("panel ${panel.id}" to listOf(1.0, 2.0)), TimeWindow(context.now.toEpochMilli() - HOUR, context.now.toEpochMilli()))
     }
@@ -66,7 +67,7 @@ class FakeDashboards(var dashboard: (uid: String) -> Dashboard) : DashboardSourc
 
     override fun variables(dashboard: Dashboard, initial: Map<String, List<String>>): VariableValues = Values(dashboard, initial)
 
-    override fun arrange(dashboard: Dashboard, variables: List<VariableState>, rangeMs: Long) = fakeArrange(dashboard, variables)
+    override fun arrange(dashboard: Dashboard, variables: List<VariableState>, rangeMs: Long) = arranging(dashboard, variables, rangeMs)
 
     override suspend fun query(panel: Panel, context: QueryContext): QueryResult {
         asked += Asked(panel.id, context)

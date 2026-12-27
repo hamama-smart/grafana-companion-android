@@ -1,17 +1,22 @@
 package io.github.yogevm15.grafana.dashboard
 
 import io.github.yogevm15.grafana.assistant.net.HttpStatusException
+import io.github.yogevm15.grafana.dashboard.load.arrange as arrangeAsGrafana
 import io.github.yogevm15.grafana.dashboard.model.AnnotationQuery
 import io.github.yogevm15.grafana.dashboard.model.Choice
+import io.github.yogevm15.grafana.dashboard.model.Condition
 import io.github.yogevm15.grafana.dashboard.model.Dashboard
 import io.github.yogevm15.grafana.dashboard.model.GridItem
 import io.github.yogevm15.grafana.dashboard.model.Layout
 import io.github.yogevm15.grafana.dashboard.model.Option
 import io.github.yogevm15.grafana.dashboard.model.Panel
+import io.github.yogevm15.grafana.dashboard.model.PanelQuery
 import io.github.yogevm15.grafana.dashboard.model.QueryOptions
 import io.github.yogevm15.grafana.dashboard.model.Repeat
+import io.github.yogevm15.grafana.dashboard.model.ShowIf
 import io.github.yogevm15.grafana.dashboard.model.Transformation
 import io.github.yogevm15.grafana.dashboard.model.Variable
+import io.github.yogevm15.grafana.dashboard.query.Annotation
 import io.github.yogevm15.grafana.dashboard.query.QueryProblem
 import io.github.yogevm15.grafana.dashboard.query.QueryResult
 import io.github.yogevm15.grafana.dashboard.query.TimeWindow
@@ -374,6 +379,23 @@ class LiveDashboardTest {
         get() = (layout as io.github.yogevm15.grafana.dashboard.load.Placed.Grid).panels.map { it.id }
 
     @Test
+    fun `a query with a condition runs when its value is picked`() = runTest {
+        val always = queryPanel(1).queries.single()
+        val sometimes = PanelQuery("B", false, null, always.model, ShowIf(listOf(Condition.VariableIs("host", "equals", "b"))))
+        val panel = queryPanel(1).run { Panel(key, id, type, title, dataSource = dataSource, queries = listOf(always, sometimes)) }
+        val source = FakeDashboards { dashboard(panel, variables = listOf(queryVariable("host", "a"))) }.apply { arranging = ::arrangeAsGrafana }
+        val live = open(source)
+        show(live, "panel-1")
+        pass(500)
+        assertEquals(1, live.placedPanel("panel-1")!!.panel.queries.size)
+        assertEquals(listOf(1), source.take())
+        live.pick("host", Choice.of("b"))
+        pass(500)
+        assertEquals(2, live.placedPanel("panel-1")!!.panel.queries.size)
+        assertEquals(listOf(1), source.take())
+    }
+
+    @Test
     fun `a panel that reuses the data of another waits for it`() = runTest {
         fun reuse(id: Int, from: Int) = queryPanel(id, dataSource = "-- Dashboard --", model = JSONObject().put("panelId", from))
         val source = FakeDashboards { dashboard(queryPanel(1), reuse(2, 1), reuse(3, 9), reuse(4, 5), reuse(5, 4)) }
@@ -546,10 +568,13 @@ class LiveDashboardTest {
     fun `annotations and alerts come with the time range`() = runTest {
         val query = AnnotationQuery("Deploys", isEnabled = true, isHidden = false, color = null, isBuiltIn = false, dataSource = null, query = JSONObject())
         val source = FakeDashboards { dashboard(queryPanel(1), annotations = listOf(query)) }.apply { alerts = mapOf(1 to "alerting") }
+        val own = Annotation(NOW, NOW, "Own", "", emptyList(), null, "Panel 1")
+        source.answer = { _, _ -> QueryResult(emptyList(), TimeWindow(0, 1), annotations = listOf(own)) }
         val live = open(source)
         show(live, "panel-1")
         pass(500)
         assertEquals(listOf("Deploys"), live.state.value.annotations.map { it.title })
+        assertEquals("only for this panel", listOf(own), live.panel("panel-1").value.annotations)
         assertEquals("alerting", live.panel("panel-1").value.alertState)
         live.setAnnotations("Deploys", false)
         pass(500)
@@ -646,7 +671,7 @@ class LiveDashboardTest {
         pass(1)
         val pane = JSONObject(URLDecoder.decode(path!!.substringAfter("panes="), "UTF-8")).getJSONObject("a")
         assertEquals("prom", pane.getString("datasource"))
-        assertEquals("up{h=\"a\"}[\${__rate_interval}]", pane.getJSONArray("queries").getJSONObject(0).getString("expr"))
+        assertEquals("up{h=\"a\"}[\$__rate_interval]", pane.getJSONArray("queries").getJSONObject(0).getString("expr"))
         assertEquals("now-6h", pane.getJSONObject("range").getString("from"))
         backgroundScope.launch { path = live.explorePath(live.placedPanel("panel-2")!!, 1) }
         pass(1)

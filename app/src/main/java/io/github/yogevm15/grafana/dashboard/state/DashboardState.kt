@@ -72,6 +72,8 @@ data class PanelState(
     /** "pending", "alerting" or "ok" when alert rules watch the panel. */
     val alertState: String? = null,
     val loadedAt: Long = 0,
+    /** Those that came with the panel's own data, for this panel only. */
+    val annotations: List<Annotation> = emptyList(),
 )
 
 /** What a dashboard screen can do. Everything is called on the main thread and returns at once. */
