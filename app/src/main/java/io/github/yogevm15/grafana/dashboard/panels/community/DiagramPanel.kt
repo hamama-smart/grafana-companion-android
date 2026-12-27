@@ -1,6 +1,10 @@
 package io.github.yogevm15.grafana.dashboard.panels.community
 
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,6 +32,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -47,6 +52,7 @@ import io.github.yogevm15.grafana.assistant.engine.arr
 import io.github.yogevm15.grafana.assistant.engine.objects
 import io.github.yogevm15.grafana.assistant.engine.strings
 import io.github.yogevm15.grafana.dashboard.chart.TooltipRow
+import io.github.yogevm15.grafana.dashboard.chart.rememberScreenEdges
 import io.github.yogevm15.grafana.dashboard.field.DisplayField
 import io.github.yogevm15.grafana.dashboard.field.DisplayFrame
 import io.github.yogevm15.grafana.dashboard.field.DisplayValue
@@ -164,16 +170,37 @@ private fun Flow(chart: Flowchart, values: Map<String, NodeValue>, options: JSON
         val place = ((at - pan) / zoom - d.origin) / d.scale
         d.plan.nodes.entries.firstOrNull { it.value.inflate(6f).contains(place) }?.key
     }
-    val moving = if (!props.isExpanded) Modifier else Modifier.pointerInput(Unit) {
-        detectTransformGestures { centroid, by, factor, _ ->
-            val now = (zoom * factor).coerceIn(1f, 6f)
-            pan = centroid - (centroid - pan) * (now / zoom) + by
-            pan = Offset(pan.x.coerceIn(size.width * (1 - now) - 40, 40f), pan.y.coerceIn(size.height * (1 - now) - 40, 40f))
-            zoom = now
+    val edges = rememberScreenEdges()
+    val moving = if (!props.isExpanded) Modifier else edges.place.pointerInput(edges) {
+        awaitEachGesture {
+            val down = awaitFirstDown()
+            var moved = Offset.Zero
+            var isMoving = false
+            while (true) {
+                val event = awaitPointerEvent()
+                val fingers = event.changes.count { it.pressed }
+                if (fingers == 0 || event.changes.any { it.isConsumed }) return@awaitEachGesture
+                val by = event.calculatePan()
+                moved += by
+                if (!isMoving && fingers == 1) {
+                    if (moved.getDistance() <= viewConfiguration.touchSlop) continue
+                    if (edges.isLeaving(down.position, moved)) return@awaitEachGesture
+                }
+                isMoving = true
+                val centroid = event.calculateCentroid(useCurrent = false)
+                if (centroid != Offset.Unspecified) {
+                    val now = (zoom * event.calculateZoom()).coerceIn(1f, 6f)
+                    pan = centroid - (centroid - pan) * (now / zoom) + by
+                    pan = Offset(pan.x.coerceIn(size.width * (1 - now) - 40, 40f), pan.y.coerceIn(size.height * (1 - now) - 40, 40f))
+                    zoom = now
+                }
+                event.changes.forEach { if (it.positionChanged()) it.consume() }
+            }
         }
     }
     Spacer(
-        Modifier.fillMaxSize().clipToBounds().then(moving).pointing(onTap = { touch(nodeAt(it), it) }, onPoint = { false }).drawWithCache {
+        // What is inside hears of a touch first, and moving goes before pointing.
+        Modifier.fillMaxSize().clipToBounds().pointing(onTap = { touch(nodeAt(it), it) }, onPoint = { false }).then(moving).drawWithCache {
             val texts = chart.nodes.associateWith { nodeText(it, values.of(it), measurer, style) }
             val sizes = texts.mapValues { it.value.size }
             val words = chart.edges.map { edge ->

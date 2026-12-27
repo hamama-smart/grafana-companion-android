@@ -18,12 +18,14 @@ import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
-import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import kotlin.math.abs
 
 /** What a chart does when it's touched. Offsets are in pixels from its top left corner. */
@@ -41,24 +43,42 @@ interface ChartTouch {
     fun onZoomEnd() = Unit
 }
 
+/**
+ * The sides of the screen, where the system waits for its back gesture. A chart sees the start of it as well, and has to leave what goes
+ * sideways from there alone. [place] goes to the chart itself.
+ */
+internal class ScreenEdges(private val insets: WindowInsets, private val density: Density, private val direction: LayoutDirection) {
+    private var chart: LayoutCoordinates? = null
+    val place = Modifier.onPlaced { chart = it }
+
+    operator fun contains(at: Offset): Boolean {
+        val here = chart?.takeIf { it.isAttached } ?: return false
+        val x = here.localToRoot(at).x
+        return x < insets.getLeft(density, direction) || x > here.findRootCoordinates().size.width - insets.getRight(density, direction)
+    }
+
+    /** Whether a finger that went down [from] there has moved like someone who goes back. */
+    fun isLeaving(from: Offset, moved: Offset): Boolean = abs(moved.x) > abs(moved.y) && from in this
+}
+
+@Composable
+internal fun rememberScreenEdges(): ScreenEdges {
+    val insets = WindowInsets.systemGestures
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    return remember(insets, density, direction) { ScreenEdges(insets, density, direction) }
+}
+
 /** Reports touches to [touch], but leaves everything that may be scrolling up and down to the page. */
 @Composable
 fun Modifier.chartTouch(touch: ChartTouch): Modifier {
     val current by rememberUpdatedState(touch)
-    val edges = WindowInsets.systemGestures
-    val direction = LocalLayoutDirection.current
-    val place = remember { arrayOfNulls<LayoutCoordinates>(1) }
-    // Where the system waits for its back gesture, whose start is seen here as well.
-    fun PointerInputScope.isAtEdge(at: Offset): Boolean {
-        val here = place[0]?.takeIf { it.isAttached } ?: return false
-        val x = here.localToRoot(at).x
-        return x < edges.getLeft(this, direction) || x > here.findRootCoordinates().size.width - edges.getRight(this, direction)
-    }
-    return onPlaced { place[0] = it }.pointerInput(edges, direction) {
+    val edges = rememberScreenEdges()
+    return then(edges.place).pointerInput(edges) {
         awaitEachGesture {
             // One that stops a moving page is already consumed.
             val down = awaitFirstDown()
-            when (val start = awaitStart(down, canMoveSideways = !isAtEdge(down.position))) {
+            when (val start = awaitStart(down, canMoveSideways = down.position !in edges)) {
                 Start.Lifted -> {
                     val double = current.onDoubleTap
                     val second = double?.let { withTimeoutOrNull(viewConfiguration.doubleTapTimeoutMillis) { awaitFirstDown() } }

@@ -28,6 +28,7 @@ import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.util.lerp
+import io.github.yogevm15.grafana.dashboard.chart.rememberScreenEdges
 import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.CoroutineScope
@@ -211,7 +212,8 @@ internal fun startOf(scene: Scene, view: Size, density: Float): Pair<Offset, Flo
 internal fun Modifier.movingFreely(camera: Camera, scope: CoroutineScope, onTap: (Offset) -> Unit, onDoubleTap: (Offset) -> Unit): Modifier {
     val tap by rememberUpdatedState(onTap)
     val doubleTap by rememberUpdatedState(onDoubleTap)
-    return pointerInput(camera) {
+    val edges = rememberScreenEdges()
+    return then(edges.place).pointerInput(camera, edges) {
         var lastTap = 0L
         var lastAt = Offset.Zero
         awaitEachGesture {
@@ -231,6 +233,7 @@ internal fun Modifier.movingFreely(camera: Camera, scope: CoroutineScope, onTap:
                 if (pressed.size > 1) hadTwo = true
                 if (!isMoving && (pressed.size > 1 || moved.getDistance() > viewConfiguration.touchSlop)) isMoving = true
                 if (!isMoving) continue
+                if (!hadTwo && edges.isLeaving(down.position, moved)) return@awaitEachGesture
                 if (pressed.size == 1) camera.drag(pan)
                 else event.calculateCentroid(useCurrent = false).let { if (it != Offset.Unspecified) camera.zoom(event.calculateZoom(), it, pan) }
                 if (pressed.size == 1) tracker.addPosition(pressed[0].uptimeMillis, pressed[0].position)
