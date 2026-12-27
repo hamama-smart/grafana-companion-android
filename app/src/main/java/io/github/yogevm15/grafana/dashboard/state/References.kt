@@ -29,8 +29,11 @@ internal class References(
     private val all = variables.map { it.name }.toSet()
     private val byPanel = mutableMapOf<String, Set<String>>()
 
-    /** Those that decide which panels, rows and tabs there are. */
-    val layout: Set<String> = mutableSetOf<String>().also { it.collect(dashboard.layout) }
+    /** Those that decide which panels, rows and tabs there are, and which of their queries run. */
+    val layout: Set<String> = mutableSetOf<String>().also { set ->
+        set.collect(dashboard.layout)
+        dashboard.panels.values.forEach { panel -> panel.queries.forEach { set.collect(it.showIf) } }
+    }
 
     /** Those that load again for another time range, and everything made from them. */
     val timed: Set<String> = variables.flatMap { v ->
@@ -42,7 +45,7 @@ internal class References(
         }
     }.toSet()
 
-    fun of(panel: Panel): Set<String> = byPanel.getOrPut(panel.key) { find(panel, mutableSetOf()) }
+    fun of(panel: Panel): Set<String> = byPanel.getOrPut(panel.key) { find(dashboard.panels[panel.key] ?: panel, mutableSetOf()) }
 
     private fun find(panel: Panel, seen: MutableSet<Int>): Set<String> {
         if (!seen.add(panel.id)) return emptySet()

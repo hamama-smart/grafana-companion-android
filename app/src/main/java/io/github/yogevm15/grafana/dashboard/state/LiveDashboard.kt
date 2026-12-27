@@ -10,6 +10,7 @@ import io.github.yogevm15.grafana.dashboard.load.PlacedPanel
 import io.github.yogevm15.grafana.dashboard.load.PlacedSection
 import io.github.yogevm15.grafana.dashboard.load.UnreadableDashboard
 import io.github.yogevm15.grafana.dashboard.load.allPanels
+import io.github.yogevm15.grafana.dashboard.load.findPanel
 import io.github.yogevm15.grafana.dashboard.model.AdHocFilter
 import io.github.yogevm15.grafana.dashboard.model.Choice
 import io.github.yogevm15.grafana.dashboard.model.Dashboard
@@ -109,7 +110,7 @@ class LiveDashboard(
     /** What a panel's data answers. As long as it stays the same there's nothing to load. */
     private data class Request(
         val version: Int, val moment: Moment, val range: TimeRange, val zone: ZoneId,
-        val scoped: Map<String, ScopedVar>, val values: List<Any?>, val width: Int, val attempt: Int,
+        val scoped: Map<String, ScopedVar>, val queries: List<String>, val values: List<Any?>, val width: Int, val attempt: Int,
     ) {
         fun isSameExceptForTime(other: Request) = copy(moment = other.moment, attempt = other.attempt, width = other.width) == other
     }
@@ -365,7 +366,7 @@ class LiveDashboard(
         val panel = wantedPanel
         wantedTab = null
         wantedPanel = null
-        if (panel != null) _state.update { it.copy(openPanel = placed.values.toList().byAddress(panel)?.id) }
+        if (panel != null) _state.update { it.copy(openPanel = it.layout?.findPanel(panel)?.id) }
         if (tab != null) {
             val tabs = (state.value.layout as? Placed.Tabs)?.tabs.orEmpty()
             tabs.firstOrNull { it.slug(interpolator) == tab }?.let { found ->
@@ -391,7 +392,7 @@ class LiveDashboard(
             // Switched off has to be said when the dashboard would refresh by itself.
             refresh = if (dashboard == null) pickedRefresh else refreshInterval ?: "".takeIf { dashboard.refresh?.let(::millisOf) != null },
             variables = parameters(),
-            panel = (panel ?: state.openPanel?.let(placed::get))?.addressId() ?: wantedPanel,
+            panel = (panel ?: state.openPanel?.let(placed::get))?.path ?: wantedPanel,
             tab = wantedTab ?: tabs?.firstOrNull()?.let { first ->
                 val selected = state.selectedTabs[first.id]?.takeIf { it != first.id }
                 tabs.firstOrNull { it.id == selected }?.slug(state.interpolator)
@@ -643,7 +644,9 @@ class LiveDashboard(
             // The value a panel is repeated for is its own.
             val used = env.references.of(placed.panel) - placed.scoped.keys
             val values = env.variables.filter { it.name in used }.map { listOf(it.name, it.choice, it.options.takeIf { _ -> it.choice.isAll }, it.filters) }
-            val request = Request(env.version, env.moment, env.range, env.zone, placed.scoped, values, queryWidth(placed), attempt.value)
+            // Some queries only run for certain values.
+            val queries = placed.panel.queries.map { it.refId }
+            val request = Request(env.version, env.moment, env.range, env.zone, placed.scoped, queries, values, queryWidth(placed), attempt.value)
             return Ask(placed, env, request, !env.isFresh || used.any { it in env.busy })
         }
 

@@ -1,6 +1,5 @@
 package io.github.yogevm15.grafana.dashboard.state
 
-import io.github.yogevm15.grafana.dashboard.load.PlacedPanel
 import io.github.yogevm15.grafana.util.GrafanaUrls
 import io.github.yogevm15.grafana.util.TimeRange
 import io.github.yogevm15.grafana.util.parametersOf
@@ -20,7 +19,7 @@ data class DashboardAddress(
     val refresh: String? = null,
     /** By name, without "var-". */
     val variables: Map<String, List<String>> = emptyMap(),
-    /** The panel that fills the screen, see [addressId]. */
+    /** The panel that fills the screen, see [io.github.yogevm15.grafana.dashboard.load.PlacedPanel.path]. */
     val panel: String? = null,
     /** The selected tab, by its title. */
     val tab: String? = null,
@@ -65,21 +64,4 @@ data class DashboardAddress(
         /** "Web servers (EU)" to "web-servers-eu". Null when nothing of the title is left. */
         fun slugOf(title: String): String? = title.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').ifEmpty { null }
     }
-}
-
-private fun PlacedPanel.repeatValues(): List<String> = scoped.filterKeys { !it.startsWith("__") }.values.map { it.value?.toString() ?: it.text }
-
-/** How Grafana names a panel in `viewPanel`: "panel-3", or "a\$panel-3" for the one that was repeated for "a". */
-fun PlacedPanel.addressId(): String = (repeatValues() + panel.key).joinToString("$")
-
-/** Finds the panel of a `viewPanel`, also as older versions wrote it: "3", or "panel-3-clone-1" for the second of the repeated ones. */
-fun List<PlacedPanel>.byAddress(text: String): PlacedPanel? {
-    firstOrNull { it.id == text }?.let { return it }
-    val values = text.split('$').dropLast(1)
-    val name = text.substringAfterLast('$').substringAfterLast('/')
-    val key = name.substringBefore("-clone-")
-    val same = filter { it.panel.key == key }.ifEmpty { filter { "${it.panel.id}" == key.removePrefix("panel-") } }
-    return same.firstOrNull { values.isNotEmpty() && it.repeatValues() == values }
-        ?: name.substringAfter("-clone-", "").toIntOrNull()?.let(same::getOrNull)
-        ?: same.firstOrNull()
 }

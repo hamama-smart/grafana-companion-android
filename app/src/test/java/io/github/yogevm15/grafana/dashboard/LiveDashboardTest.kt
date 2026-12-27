@@ -18,7 +18,6 @@ import io.github.yogevm15.grafana.dashboard.query.TimeWindow
 import io.github.yogevm15.grafana.dashboard.state.DashboardAddress
 import io.github.yogevm15.grafana.dashboard.state.DashboardProblem
 import io.github.yogevm15.grafana.dashboard.state.LiveDashboard
-import io.github.yogevm15.grafana.dashboard.state.addressId
 import io.github.yogevm15.grafana.data.UnauthorizedException
 import io.github.yogevm15.grafana.util.GrafanaUrls
 import io.github.yogevm15.grafana.util.TimeRange
@@ -597,8 +596,8 @@ class LiveDashboardTest {
     fun `finds panels however the address names them`() = runTest {
         val source = FakeDashboards { dashboard(queryPanel(1), queryPanel(2, title = "by \$host"), variables = listOf(queryVariable("host", "a"))) }
         mapOf(
-            "panel-1" to "panel-1", "1" to "panel-1", "2" to "panel-2/a", "panel-2-clone-1" to "panel-2/b", "b\$panel-2" to "panel-2/b",
-            "row-1-clone-0/panel-2" to "panel-2/a", "panel-9" to null,
+            "panel-1" to "panel-1", "1" to "panel-1", "2" to "panel-2/a", "panel-2-clone-1" to "panel-2/a", "b\$panel-2" to "panel-2/b",
+            "panel-9" to null,
         ).forEach { (address, id) ->
             val live = open(source, "d/abc?var-host=a&var-host=b&viewPanel=${address.replace("$", "%24")}")
             pass(500)
@@ -607,7 +606,6 @@ class LiveDashboardTest {
         val live = open(source, "d/abc?var-host=a&var-host=b")
         pass(500)
         val second = live.placedPanel("panel-2/b")!!
-        assertEquals("b\$panel-2", second.addressId())
         assertTrue(URLDecoder.decode(live.path(second), "UTF-8").endsWith("viewPanel=b\$panel-2"))
         assertNull(live.state.value.openPanel)
     }

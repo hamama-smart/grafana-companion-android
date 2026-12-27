@@ -143,6 +143,6 @@ fun queryVariable(name: String, value: String, query: String = "label_values($na
 fun fakeArrange(dashboard: Dashboard, variables: List<VariableState>): Placed = Placed.Grid(
     dashboard.panels.values.flatMap { panel ->
         val repeat = variables.firstOrNull { "by \$${it.name}" in panel.title } ?: return@flatMap listOf(PlacedPanel(panel.key, panel, y = panel.id))
-        repeat.choice.values.map { PlacedPanel("${panel.key}/$it", panel, mapOf(repeat.name to ScopedVar(it)), y = panel.id) }
+        repeat.choice.values.map { PlacedPanel("${panel.key}/$it", panel, mapOf(repeat.name to ScopedVar(it)), y = panel.id, path = "$it\$${panel.key}") }
     },
 )
