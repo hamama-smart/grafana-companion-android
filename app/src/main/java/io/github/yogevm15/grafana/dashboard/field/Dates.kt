@@ -2,7 +2,6 @@ package io.github.yogevm15.grafana.dashboard.field
 
 import android.icu.text.RelativeDateTimeFormatter
 import java.text.DateFormatSymbols
-import java.time.DateTimeException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -27,13 +26,11 @@ private typealias Part = (ZonedDateTime, StringBuilder) -> Unit
 internal class DatePattern(pattern: String, private val locale: Locale = Locale.getDefault()) {
     private val parts: List<Part> = TOKEN.findAll(LONG.replace(pattern) { LONG_FORMS[it.value] ?: it.value }).map { part(it.value) }.toList()
 
-    fun format(ms: Double, zone: ZoneId): String = format(ms.toLong(), zone)
-
-    fun format(ms: Long, zone: ZoneId): String = try {
-        val time = Instant.ofEpochMilli(ms).atZone(zone)
-        buildString(24) { parts.forEach { it(time, this) } }
-    } catch (_: DateTimeException) {
-        "Invalid date"
+    fun format(ms: Double, zone: ZoneId): String {
+        // As far as JavaScript's calendar goes.
+        if (ms.isNaN() || abs(ms) > 8.64e15) return "Invalid date"
+        val time = Instant.ofEpochMilli(ms.toLong()).atZone(zone)
+        return buildString(24) { parts.forEach { it(time, this) } }
     }
 
     private fun number(digits: Int, of: (ZonedDateTime) -> Int): Part = { t, out ->

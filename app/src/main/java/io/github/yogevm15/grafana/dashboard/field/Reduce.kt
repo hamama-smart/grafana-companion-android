@@ -33,6 +33,12 @@ fun reduce(field: Field, calc: String): Any? {
     val values = field.values
     val nullIsZero = field.config.isNullZero
     val countsNull = nullIsZero || field.config.nullValueMode == "null"
+    if (values.isEmpty()) return when (current(calc)) {
+        "sum", "count", "countAll" -> 0.0
+        "allIsZero" -> false
+        "allIsNull" -> true
+        else -> null
+    }
     when (current(calc)) {
         "last" -> return values.lastOrNull()
         "first" -> return values.firstOrNull()
@@ -46,9 +52,10 @@ fun reduce(field: Field, calc: String): Any? {
         "changeCount" -> return seen(values, countsNull, nullIsZero).zipWithNext().count { (a, b) -> a != b }.toDouble()
     }
     if (field.type != FieldType.NUMBER && field.type != FieldType.TIME) return when (current(calc)) {
-        "allIsNull" -> values.none(::isThere)
+        // Grafana only looks for numbers here, and matchers count on that.
+        "allIsNull" -> true
         "allIsZero" -> false
-        "sum", "delta", "variance", "stdDev" -> if (values.isEmpty() && calc != "sum") null else 0.0
+        "sum", "delta", "variance", "stdDev" -> 0.0
         else -> null
     }
     val numbers = numbers(field, nullIsZero)
@@ -64,10 +71,10 @@ fun reduce(field: Field, calc: String): Any? {
         "range" -> if (n == 0) null else numbers.max() - numbers.min()
         "diff" -> if (n == 0) null else numbers.last() - numbers.first()
         "diffperc" -> if (n == 0) null else (numbers.last() - numbers.first()) / numbers.first() * 100
-        "delta" -> if (values.isEmpty()) null else delta(numbers)
+        "delta" -> delta(numbers)
         "step" -> if (n < 2) null else (1 until n).minOf { numbers[it] - numbers[it - 1] }
-        "variance" -> if (values.isEmpty()) null else variance(numbers)
-        "stdDev" -> if (values.isEmpty()) null else sqrt(variance(numbers))
+        "variance" -> variance(numbers)
+        "stdDev" -> sqrt(variance(numbers))
         "median" -> if (n == 0) null else numbers.sortedArray().let { s -> if (n % 2 == 0) (s[n / 2 - 1] + s[n / 2]) / 2 else s[n / 2] }
         else -> percentile(id)?.let { p -> if (n == 0) null else numbers.sortedArray()[Math.round((n - 1) * (p / 100.0)).toInt()] }
     }
@@ -229,7 +236,7 @@ private class Reduced(val frame: DisplayFrame, val field: DisplayField, val calc
         val shown = field.withRange(range)
         val value = shown.display(raw)
         val scope = field.origin?.scope
-        val named = field.config.displayName
+        val named = field.config.displayName?.takeIf { it.isNotEmpty() }
         val times = frame.time?.field?.times
         val hasTrend = field.type == FieldType.NUMBER && field.field.size > 1
         return ReducedValue(
@@ -295,10 +302,10 @@ private fun DisplayValue.withColor(color: Color) =
 
 /** The texts in the same row, and the name of the field if it isn't the only one with numbers. */
 private fun rowTitle(frame: DisplayFrame, field: DisplayField, row: Int): String {
-    field.config.displayName?.let { named -> return field.origin?.scope?.at(row)?.fill(withoutCells(named)) ?: named }
+    field.config.displayName?.takeIf { it.isNotEmpty() }?.let { named -> return field.origin?.scope?.at(row)?.fill(withoutCells(named)) ?: named }
     val others = frame.fields.filter { it !== field }
-    val texts = others.filter { it.type == FieldType.STRING }.map { it.at(row).text }.filter { it.isNotEmpty() }
-    val name = field.origin?.let { fieldName(field.field.copy(config = field.config), frame.frame) } ?: field.name
+    val texts = others.filter { it.type == FieldType.STRING }.map { it.display(it.field.values.getOrNull(row) ?: "").text }.filter { it.isNotEmpty() }
+    val name = if (field.origin == null) field.name else FieldNames(emptyList()).of(field.field, frame.frame, field.config)
     return (if (texts.isEmpty() || others.any { it.type == FieldType.NUMBER }) texts + name else texts).joinToString(" ")
 }
 

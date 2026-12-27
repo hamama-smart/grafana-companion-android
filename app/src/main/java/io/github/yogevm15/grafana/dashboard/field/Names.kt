@@ -12,12 +12,16 @@ private const val VALUE = "Value"
 fun fieldName(field: Field, frame: Frame?, all: List<Frame> = emptyList()): String = FieldNames(all).of(field, frame)
 
 /** The name of a frame as Grafana shows it. [index] is its place among the frames, if that matters. */
-fun frameName(frame: Frame, index: Int? = null): String {
+fun frameName(frame: Frame, index: Int? = null): String = frameName(frame, index) { it.config }
+
+/** [configOf] gives the settings as they are by now. */
+internal fun frameName(frame: Frame, index: Int?, configOf: (Field) -> FieldConfig): String {
     if (!frame.name.isNullOrEmpty()) return frame.name
+    val names = FieldNames(emptyList())
     val values = frame.fields.filter { it.type != FieldType.TIME }
     return when {
-        values.size == 1 -> fieldName(values[0], frame)
-        index == null && values.isNotEmpty() -> values.joinToString(", ") { fieldName(it, frame) }
+        values.size == 1 -> names.of(values[0], frame, configOf(values[0]))
+        index == null && values.isNotEmpty() -> values.joinToString(", ") { names.of(it, frame, configOf(it)) }
         frame.refId != null -> "Series (${frame.refId})"
         else -> if (index == null) "Series" else "Series ($index)"
     }

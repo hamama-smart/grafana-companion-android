@@ -8,6 +8,7 @@ import io.github.yogevm15.grafana.dashboard.model.FieldConfig
 import io.github.yogevm15.grafana.dashboard.model.FieldConfigSource
 import io.github.yogevm15.grafana.dashboard.vars.Interpolator
 import java.time.ZoneId
+import java.util.IdentityHashMap
 import kotlin.math.abs
 
 /** One value, ready to show. */
@@ -115,6 +116,11 @@ class FieldOrigin internal constructor(
 
 internal class FrameOrigin(val frame: Frame, val index: Int, val source: FieldConfigSource, val env: FieldEnv) {
     lateinit var fields: List<DisplayField>
+    /** The settings that are worked out so far. */
+    val configs = IdentityHashMap<Field, FieldConfig>()
+
+    /** The name of the frame, which can come from what its only field is called. */
+    val title: String get() = frameName(frame, index) { configs[it] ?: it.config }
 }
 
 /** Turns the values of a field into what is shown. Called for each cell and tooltip, so all that can be is prepared. */

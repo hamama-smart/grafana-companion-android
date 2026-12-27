@@ -4,45 +4,46 @@ import io.github.yogevm15.grafana.dashboard.frame.Field
 import io.github.yogevm15.grafana.dashboard.frame.Frame
 import io.github.yogevm15.grafana.dashboard.model.DataLink
 import io.github.yogevm15.grafana.dashboard.vars.ScopedVar
+import io.github.yogevm15.grafana.dashboard.vars.VARIABLE
+import io.github.yogevm15.grafana.dashboard.vars.mayHaveVariables
+import io.github.yogevm15.grafana.dashboard.vars.percentEncode
 
 /**
  * What `${__field.…}`, `${__series.name}`, `${__value.…}` and `${__data.…}` stand for at one place in the data. These are
  * filled in here, for only here the data is at hand; everything else in a text is left to the dashboard's interpolator.
  */
 internal class DataScope(
-    private val env: FieldEnv,
-    private val frame: Frame,
-    private val frameIndex: Int,
+    private val of: FrameOrigin,
     private val field: Field,
     private val name: () -> String,
-    /** The fields of the frame as they are shown. */
-    private val shown: () -> List<DisplayField> = { emptyList() },
     private val row: Int? = null,
     /** The value when it's worked out from many rows, and the calculation. */
     private val calculated: DisplayValue? = null,
     private val calc: String? = null,
 ) {
-    fun at(row: Int?, calculated: DisplayValue? = null, calc: String? = null) = DataScope(env, frame, frameIndex, field, name, shown, row, calculated, calc)
+    fun at(row: Int?, calculated: DisplayValue? = null, calc: String? = null) = DataScope(of, field, name, row, calculated, calc)
+    private val env: FieldEnv get() = of.env
+    private val frame: Frame get() = of.frame
 
     /** [format] is how to write what doesn't say it itself, "uriencode" in links. */
     fun fill(text: String, format: String? = null): String {
-        if ('$' !in text && "[[" !in text) return text
+        if (!mayHaveVariables(text)) return text
         if ("__" !in text) return others(text, format)
         val out = StringBuilder()
         var done = 0
         for (match in VARIABLE.findAll(text)) {
-            val variable = match.groupValues[1]
+            val variable = match.groupValues[4]
             if (variable !in OURS) continue
             out.append(others(text.substring(done, match.range.first), format))
-            val value = value(variable, match.groupValues[2])
-            out.append(if (value === UNKNOWN) match.value else written(value, match.groupValues[3].ifEmpty { format }))
+            val value = value(variable, match.groupValues[5])
+            out.append(if (value === UNKNOWN) match.value else written(value, match.groupValues[6].ifEmpty { format }))
             done = match.range.last + 1
         }
         return out.append(others(text.substring(done), format)).toString()
     }
 
     private fun others(text: String, format: String?): String {
-        if ('$' !in text && "[[" !in text) return text
+        if (!mayHaveVariables(text)) return text
         val filled = env.interpolator.replace(text, if (calc == null) emptyMap() else mapOf("__calc" to ScopedVar(calc)), format)
         if ("__" !in filled) return filled
         return TIME.replace(filled) { match ->
@@ -59,7 +60,7 @@ internal class DataScope(
         val first = steps.firstOrNull() ?: return if (variable == "__value") ofValue(null) else if (variable == "__calc") calc ?: UNKNOWN else UNKNOWN
         return when (variable) {
             "__field" -> ofField(field, steps)
-            "__series" -> if (first == "name") frameName(frame, frameIndex) else UNKNOWN
+            "__series" -> if (first == "name") of.title else UNKNOWN
             "__value" -> ofValue(first)
             "__data" -> if (row == null) UNKNOWN else when (first) {
                 "name" -> frame.name
@@ -99,13 +100,13 @@ internal class DataScope(
     }
 
     private fun shownValue(field: Field, value: Any?): DisplayValue =
-        shown().firstOrNull { it.field === field }?.display(value) ?: DisplayValue(textOf(value), numberOf(value))
+        of.fields.firstOrNull { it.field === field }?.display(value) ?: DisplayValue(textOf(value), numberOf(value))
 
     /** The value in this row of the field called, numbered, renamed or labeled [key]. */
     private fun cell(key: String): DisplayValue? {
         val field = frame.fields.firstOrNull { it.name == key }
             ?: key.toIntOrNull()?.let { frame.fields.getOrNull(it) }
-            ?: shown().firstOrNull { it.config.displayName == key }?.field
+            ?: of.fields.firstOrNull { it.config.displayName == key }?.field
             ?: frame.fields.firstOrNull { it.labels["name"] == key }
             ?: return null
         return shownValue(field, field.values.getOrNull(row ?: 0))
@@ -125,37 +126,21 @@ internal class DataScope(
         val text = textOf(value)
         return when (format) {
             null, "raw", "text", "glob", "csv", "pipe" -> text
-            "uriencode" -> encodeUri(text, ";,/?:@&=+$#")
-            "percentencode" -> encodeUri(text, "")
-            else -> "\${value:$format}".let { template ->
-                env.interpolator.replace(template, mapOf("value" to ScopedVar(value, text))).let { if (it == template) text else it }
-            }
+            "uriencode" -> percentEncode(text, ";,/?:@&=+$#")
+            "percentencode" -> percentEncode(text)
+            else -> "\${value:$format}".let { ask -> env.interpolator.replace(ask, mapOf("value" to ScopedVar(value, text))).let { if (it == ask) text else it } }
         }
     }
 
     private companion object {
         val UNKNOWN = Any()
         val OURS = setOf("__field", "__series", "__value", "__data", "__calc")
-        val VARIABLE = Regex("""\$\{(\w+)(?:\.([^:}]+))?(?::([^}]+))?\}""")
         val TIME = Regex("""\$\{__(from|to|url_time_range)\}|[$]__(from|to|url_time_range)\b""")
         private val STEP = Regex("""\[\s*"([^"]*)"\s*\]|\[\s*'([^']*)'\s*\]|\[([^\]]*)\]|([^.\[\]]+)""")
 
         /** `fields["a b"].text` and `labels.job` in pieces. */
         fun steps(path: String): List<String> =
             if (path.isEmpty()) emptyList() else STEP.findAll(path).map { m -> m.groupValues.drop(1).firstOrNull { it.isNotEmpty() }.orEmpty() }.toList()
-    }
-}
-
-private const val PLAIN = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~"
-
-/** `encodeURI` when [keep] has what separates the parts of an address, else `encodeURIComponent`; both also for !'()*. */
-internal fun encodeUri(text: String, keep: String): String {
-    if (text.all { it in PLAIN || it in keep }) return text
-    return buildString {
-        for (byte in text.toByteArray()) {
-            val c = (byte.toInt() and 0xFF).toChar()
-            if (c in PLAIN || c in keep) append(c) else append('%').append("0123456789ABCDEF"[c.code shr 4]).append("0123456789ABCDEF"[c.code and 15])
-        }
     }
 }
 
