@@ -1,7 +1,6 @@
 package io.github.yogevm15.grafana.dashboard.state
 
 import io.github.yogevm15.grafana.assistant.engine.explorePath
-import io.github.yogevm15.grafana.assistant.engine.parseTime
 import io.github.yogevm15.grafana.assistant.net.HttpStatusException
 import io.github.yogevm15.grafana.dashboard.frame.Frame
 import io.github.yogevm15.grafana.dashboard.frame.QueryNotice
@@ -25,6 +24,7 @@ import io.github.yogevm15.grafana.dashboard.transform.TransformEnv
 import io.github.yogevm15.grafana.dashboard.transform.applyTransformationsSafely
 import io.github.yogevm15.grafana.dashboard.transform.gazetteersFor
 import io.github.yogevm15.grafana.dashboard.vars.Interpolator
+import io.github.yogevm15.grafana.dashboard.vars.Moment as MomentOfRange
 import io.github.yogevm15.grafana.dashboard.vars.ScopedVar
 import io.github.yogevm15.grafana.dashboard.vars.VariableState
 import io.github.yogevm15.grafana.dashboard.vars.intervalMs
@@ -307,7 +307,7 @@ class LiveDashboard(
     private val range: TimeRange get() = pickedRange ?: dashboard?.time ?: DEFAULT_RANGE
 
     private val zone: ZoneId
-        get() = when (val name = address.timezone ?: dashboard?.timezone) {
+        get() = when (val name = address.timezone ?: dashboard?.timezone ?: source.timezone) {
             null, "", "browser" -> ZoneId.systemDefault()
             "utc" -> ZoneId.of("UTC")
             else -> try {
@@ -320,10 +320,7 @@ class LiveDashboard(
     private val refreshInterval: String? get() = (pickedRefresh ?: dashboard?.refresh)?.takeIf { millisOf(it) != null }
 
     private fun window(): TimeWindow {
-        val now = moment.now
-        val weekStart = dashboard?.weekStart ?: DayOfWeek.SUNDAY
-        val to = parseTime(range.to, now, zone, roundUp = true, weekStart) ?: now.toEpochMilli()
-        val from = parseTime(range.from, now, zone, roundUp = false, weekStart) ?: (to - 6 * HOUR_MS)
+        val (from, to) = MomentOfRange(range, moment.now, zone, dashboard?.weekStart ?: DayOfWeek.SUNDAY).window
         return TimeWindow(minOf(from, to), maxOf(from, to))
     }
 
@@ -741,7 +738,7 @@ class LiveDashboard(
                 )
             }
             return try {
-                if (panel.queries.isEmpty()) return Loaded(ask.request, emptyList(), emptyList(), env.window, null, clock())
+                if (panel.queries.isEmpty() || panel.type in WITHOUT_DATA) return Loaded(ask.request, emptyList(), emptyList(), env.window, null, clock())
                 val result = withContext(background) { source.query(panel, context) }
                 val streaming = reused?.takeIf { it.second.updates != null }?.first
                 updates = when {
@@ -901,8 +898,10 @@ class LiveDashboard(
     private companion object {
         val DEFAULT_RANGE = TimeRange("now-6h", "now")
         const val ALL = "*"
+
+        /** These don't show data. Queries that were left in them aren't run. */
+        val WITHOUT_DATA = setOf("text", "dashlist", "alertlist", "annolist", "news")
         const val TIMED = "*time"
-        const val HOUR_MS = 3_600_000L
 
         /** How long a panel off the screen, or the app in the background, still counts as in use. */
         const val GRACE_MS = 5_000L

@@ -2,6 +2,7 @@ package io.github.yogevm15.grafana.dashboard
 
 import io.github.yogevm15.grafana.dashboard.field.calcName
 import io.github.yogevm15.grafana.dashboard.field.reduce
+import io.github.yogevm15.grafana.dashboard.field.fieldName
 import io.github.yogevm15.grafana.dashboard.frame.Field
 import io.github.yogevm15.grafana.dashboard.frame.FieldType
 import io.github.yogevm15.grafana.dashboard.frame.Frame
@@ -261,6 +262,17 @@ class TransformTest {
         assertThrows(IllegalArgumentException::class.java) {
             val same = frame(numbers("id", *Array(4000) { 1 }), numbers("x", *Array(4000) { it }))
             run("joinByField", """{"byField":"id","mode":"inner"}""", same, same)
+        }
+    }
+
+    @Test
+    fun numbersTheTimesOfAJoin() {
+        val a = frame(time(5, name = "Time"), texts("id", "x"), numbers("Value #A", 1))
+        val b = frame(time(5, name = "Time"), texts("id", "x"), numbers("Value #B", 2), refId = "B")
+        for (mode in listOf("outer", "inner", "outerTabular")) {
+            val joined = run("seriesToColumns", """{"byField":"id","mode":"$mode"}""", a, b)
+            assertEquals(listOf("id", "Time 1", "Value #A", "Time 2", "Value #B"), joined.single().fields.map { fieldName(it, joined.single(), joined) })
+            check("id x | Value #A 1 | B 2", "organize", """{"excludeByName":{"Time 1":true,"Time 2":true},"renameByName":{"Time 1":"","Value #B":"B"}}""", joined.single())
         }
     }
 

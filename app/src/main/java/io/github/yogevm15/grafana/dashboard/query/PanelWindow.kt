@@ -30,8 +30,8 @@ internal fun panelWindow(
     }
     val shift = options.timeShift?.let { interpolator.replace(it).trim() }.orEmpty()
     if (shift.isEmpty() || !shift[0].isDigit()) return window
-    val start = parseTime("now-$shift", Instant.ofEpochMilli(window.from), zone, roundUp = false) ?: return window
-    val end = parseTime("now-$shift", Instant.ofEpochMilli(window.to), zone, roundUp = true) ?: return window
+    val start = parseTime("now-$shift", Instant.ofEpochMilli(window.from), zone, roundUp = false, weekStart) ?: return window
+    val end = parseTime("now-$shift", Instant.ofEpochMilli(window.to), zone, roundUp = true, weekStart) ?: return window
     return TimeWindow(start, end)
 }
 

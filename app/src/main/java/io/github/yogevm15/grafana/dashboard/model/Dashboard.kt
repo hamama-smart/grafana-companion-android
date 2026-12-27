@@ -15,8 +15,9 @@ class Dashboard(
     val tags: List<String> = emptyList(),
     /** "browser", "utc" or a zone's name; null means the user's own setting. */
     val timezone: String? = null,
-    val time: TimeRange = TimeRange("now-6h", "now"),
+    /** What "this week" begins with. */
     val weekStart: DayOfWeek = DayOfWeek.SUNDAY,
+    val time: TimeRange = TimeRange("now-6h", "now"),
     /** How often it reloads on its own, such as "30s"; null when it doesn't. */
     val refresh: String? = null,
     val refreshIntervals: List<String> = emptyList(),

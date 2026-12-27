@@ -115,7 +115,7 @@ class Variables(
     private var sources: DataSources? = null
     private val sourcesTurn = Mutex()
     private var isSourcesOld = true
-    private var moment = Moment(dashboard.time, Instant.now(), ZoneId.systemDefault(), dashboard.weekStart)
+    private var moment = momentOf(dashboard.time, Instant.now(), ZoneId.systemDefault())
 
     init {
         val shared = dashboard.variables.mapTo(HashSet()) { it.name }
@@ -139,7 +139,7 @@ class Variables(
 
     /** Loads the options, all of them or only those that depend on the time ([onlyTimeDependent]). A failure is kept in the variable's state. */
     suspend fun load(range: TimeRange, now: Instant, zone: ZoneId, onlyTimeDependent: Boolean = false) {
-        val at = Moment(range, now, zone, dashboard.weekStart)
+        val at = momentOf(range, now, zone)
         if (!onlyTimeDependent) synchronized(lock) { isSourcesOld = true }
         val stale = variables.values.filter { !onlyTimeDependent || it is Variable.Query && it.refresh == Variable.Refresh.ON_TIME_CHANGE }.map { it.name }
         // An automatic interval is only worked out when it's used, but then others may depend on it.
@@ -158,12 +158,12 @@ class Variables(
                 s.copy(choice = if (variable is Variable.Listed && tidy.options.isEmpty()) variable.settle(tidy, s.options) else tidy)
             }
         }
-        run(emptyList(), dependentOn(name) - name, Moment(range, now, zone, dashboard.weekStart))
+        run(emptyList(), dependentOn(name) - name, momentOf(range, now, zone))
     }
 
     suspend fun setFilters(name: String, filters: List<AdHocFilter>, range: TimeRange, now: Instant, zone: ZoneId) {
         change(name) { it.copy(filters = filters) }
-        run(emptyList(), dependentOn(name) - name, Moment(range, now, zone, dashboard.weekStart))
+        run(emptyList(), dependentOn(name) - name, momentOf(range, now, zone))
     }
 
     /** Names and values to offer for a filter of an ad hoc variable. */
@@ -178,7 +178,9 @@ class Variables(
     }
 
     /** Knows the variables as they are now, and Grafana's own such as `__from`, `__range` and `__dashboard`. */
-    fun interpolator(range: TimeRange, now: Instant, zone: ZoneId): Interpolator = interpolator(Moment(range, now, zone, dashboard.weekStart))
+    fun interpolator(range: TimeRange, now: Instant, zone: ZoneId): Interpolator = interpolator(momentOf(range, now, zone))
+
+    private fun momentOf(range: TimeRange, now: Instant, zone: ZoneId) = Moment(range, now, zone, dashboard.weekStart)
 
     /** The filters of ad hoc variables, by the UID of their data source. Known once [load] has run. */
     fun adHocFilters(): Map<String, List<AdHocFilter>> {
@@ -288,6 +290,9 @@ class Variables(
             val variable = state.variable
             val done = state.copy(isLoading = false, problem = problem, cause = cause)
             return when {
+                // "All" needs no list. With nothing picked, queries would ask for things without a name.
+                problem != null && variable is Variable.Listed && variable.includeAll && state.choice.options.isEmpty() ->
+                    done.copy(choice = Choice(listOf(ALL_OPTION), true))
                 options == null -> done
                 variable is Variable.Listed -> done.copy(options = variable.withAll(options), choice = variable.settle(state.choice, options, keepUnknown))
                 else -> done.copy(options = options)
@@ -309,9 +314,11 @@ class Variables(
             is Variable.DataSource -> {
                 val regex = variable.regex?.takeIf { it.isNotEmpty() }?.let { JsRegex.parse(vars.replace(it, format = "regex")) }
                 val type = RENAMED_PLUGINS[variable.pluginId] ?: variable.pluginId
+                // Whichever is the default, for dashboards that were saved with it.
+                val takesDefault = variable.current.values.singleOrNull() == DEFAULT.value && regex?.matches(DEFAULT.value) != false
                 Loaded(
                     sources().all.filter { it.uid.isNotEmpty() && (RENAMED_PLUGINS[it.type] ?: it.type) == type && regex?.matches(it.name) != false }
-                        .sortedBy { it.name.lowercase() }.map { Option(it.name, it.uid) },
+                        .sortedBy { it.name.lowercase() }.flatMap { listOfNotNull(Option(it.name, it.uid), DEFAULT.takeIf { _ -> takesDefault && it.isDefault }) },
                 )
             }
             is Variable.GroupBy -> {
@@ -397,6 +404,7 @@ class Variables(
     private fun baseFilters(name: String) = (variables[name] as? Variable.AdHoc)?.baseFilters.orEmpty().filter { it.isComplete }
 
     private companion object {
+        val DEFAULT = Option("default", "default")
         val RENAMED_PLUGINS = mapOf(
             "postgres" to "grafana-postgresql-datasource", "testdata" to "grafana-testdata-datasource",
             "pyroscope" to "grafana-pyroscope-datasource", "phlare" to "grafana-pyroscope-datasource",

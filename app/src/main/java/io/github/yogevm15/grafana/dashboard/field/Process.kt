@@ -10,6 +10,7 @@ import io.github.yogevm15.grafana.dashboard.model.FieldConfigSource
 import io.github.yogevm15.grafana.dashboard.model.parseColor
 import io.github.yogevm15.grafana.dashboard.model.parseLinks
 import io.github.yogevm15.grafana.dashboard.model.parseMappings
+import io.github.yogevm15.grafana.dashboard.model.ThresholdStep
 import io.github.yogevm15.grafana.dashboard.model.parseThresholds
 import org.json.JSONArray
 import org.json.JSONObject
@@ -83,13 +84,16 @@ private fun unique(name: String, taken: HashMap<String, Int>): String {
     return unique
 }
 
+/** Where Grafana's thresholds start when a panel has none. */
+private val BASE = ThresholdStep(Double.NEGATIVE_INFINITY, "green")
+
 /** What the field's own settings leave open, from [defaults]. */
 internal fun withDefaults(field: Field, defaults: FieldConfig, scope: DataScope? = null): FieldConfig {
     val own = field.config
     val isNumber = field.type == FieldType.NUMBER
     fun fill(text: String?) = if (text == null || scope == null) text else scope.fill(text)
     val thresholds = own.thresholds?.let { t ->
-        val base = defaults.thresholds?.takeIf { !it.isPercentage }?.steps?.firstOrNull { it.value == Double.NEGATIVE_INFINITY }
+        val base = if (defaults.thresholds == null) BASE else defaults.thresholds.takeIf { !it.isPercentage }?.steps?.firstOrNull { it.value == Double.NEGATIVE_INFINITY }
         if (base == null || t.isPercentage || t.steps.any { it.value == Double.NEGATIVE_INFINITY }) t else t.copy(steps = listOf(base) + t.steps)
     }
     return own.copy(
