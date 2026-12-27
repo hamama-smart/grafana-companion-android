@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -95,7 +95,7 @@ internal fun lookOf(state: RuleState): StateLook {
         RuleState.ERROR -> StateLook(Icons.Rounded.ErrorOutline, colors.errorContainer, colors.onErrorContainer, colors.error, R.string.alert_rule_error)
         RuleState.PENDING -> StateLook(Icons.Rounded.HourglassTop, amber.first, amber.second, warningColor(), R.string.alert_rule_pending)
         RuleState.NO_DATA -> StateLook(
-            Icons.AutoMirrored.Rounded.HelpOutline, colors.surfaceContainerHighest, colors.onSurface, colors.onSurfaceVariant, R.string.alert_rule_no_data,
+            Icons.Rounded.HelpOutline, colors.surfaceContainerHighest, colors.onSurface, colors.onSurfaceVariant, R.string.alert_rule_no_data,
         )
         RuleState.RECOVERING -> StateLook(
             Icons.Rounded.Restore, colors.secondaryContainer, colors.onSecondaryContainer, colors.secondary, R.string.alert_rule_recovering,

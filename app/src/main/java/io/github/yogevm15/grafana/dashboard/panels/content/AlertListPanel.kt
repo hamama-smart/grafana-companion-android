@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.HourglassTop
@@ -123,7 +123,7 @@ private fun look(state: AlertState): StateLook {
         )
         AlertState.PENDING -> StateLook(Icons.Rounded.HourglassTop, amber.first, amber.second, R.string.dash_content_state_pending)
         AlertState.NO_DATA -> StateLook(
-            Icons.AutoMirrored.Rounded.HelpOutline, colors.surfaceContainerHighest, colors.onSurfaceVariant,
+            Icons.Rounded.HelpOutline, colors.surfaceContainerHighest, colors.onSurfaceVariant,
             R.string.dash_content_state_no_data,
         )
         AlertState.RECOVERING -> StateLook(
