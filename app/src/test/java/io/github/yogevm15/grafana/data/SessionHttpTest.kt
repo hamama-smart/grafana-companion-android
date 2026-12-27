@@ -1,9 +1,19 @@
 package io.github.yogevm15.grafana.data
 
+import io.github.yogevm15.grafana.dashboard.model.Dashboard
 import io.github.yogevm15.grafana.dashboard.net.GrafanaRest
+import io.github.yogevm15.grafana.dashboard.query.DataSourceInfo
+import io.github.yogevm15.grafana.dashboard.query.DataSources
 import io.github.yogevm15.grafana.dashboard.query.LiveClient
 import io.github.yogevm15.grafana.dashboard.query.LiveEvent
+import io.github.yogevm15.grafana.dashboard.query.PanelQueryRunner
+import io.github.yogevm15.grafana.dashboard.query.QueryContext
+import io.github.yogevm15.grafana.dashboard.queryPanel
+import io.github.yogevm15.grafana.dashboard.vars.Interpolator
+import io.github.yogevm15.grafana.util.TimeRange
 import java.io.IOException
+import java.time.Instant
+import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.seconds
@@ -32,6 +42,7 @@ import okhttp3.mockwebserver.SocketPolicy
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -78,6 +89,34 @@ class SessionHttpTest {
     }
 
     private suspend fun get(path: String) = session.open(session.request(path).build()).use { it.body.string() }
+
+    /** A panel with one query to a data source. */
+    private suspend fun PanelQueryRunner.ask(source: String, panel: Int) = run(
+        queryPanel(panel, "up{panel=\"$panel\"}", dataSource = source),
+        QueryContext(Dashboard("abc", "Test"), TimeRange("now-1h", "now"), Instant.now(), ZoneId.of("UTC"), Interpolator.None),
+    )
+
+    @Test
+    fun `a data source that takes forever holds up nothing else`() = runBlocking {
+        val slow = AtomicInteger()
+        answer { request ->
+            when {
+                request.path!!.startsWith("/grafana/api/user") -> MockResponse().setBody("ok")
+                "slow" !in request.body.readUtf8() -> MockResponse().setBody("""{"results":{"A":{"frames":[]}}}""")
+                else -> MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE).also { slow.incrementAndGet() }
+            }
+        }
+        val http = SessionHttp(cookies)
+        val session = CookieGrafanaSession(base, GrafanaUser(1, 1, "viewer", "", "", "Viewer", false), http)
+        val sources = DataSources(listOf("slow", "quick").map { DataSourceInfo(it, it, "prometheus", isDefault = false, hasBackend = true, JSONObject()) })
+        val runner = PanelQueryRunner(GrafanaRest(session)) { sources }
+        val stuck = List(30) { async(Dispatchers.Default) { runner.ask("slow", it) } }
+        withTimeout(5.seconds) { while (slow.get() < 5) delay(10) }
+        assertNull(withTimeout(5.seconds) { runner.ask("quick", 1) }.error)
+        assertEquals("ok", withTimeout(5.seconds) { session.open(session.request("api/user").build()).use { it.body.string() } })
+        assertTrue("${slow.get()}", slow.get() <= 6)
+        stuck.forEach { it.cancelAndJoin() }
+    }
 
     @Test
     fun `a sign-in page in front of Grafana means the session is over`() = runBlocking {

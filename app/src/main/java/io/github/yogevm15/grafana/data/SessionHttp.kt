@@ -20,6 +20,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.CookieJar
+import okhttp3.Dispatcher
 import okhttp3.HttpUrl
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -148,7 +149,11 @@ class SessionHttp(
         private val JSON = "application/json".toMediaType()
         private const val ERROR_BODY_LIMIT = 64L * 1024
 
+        /** OkHttp's own limit is 5, and then a few slow queries would hold up every other screen of the app. */
+        private const val REQUESTS_AT_ONCE = 32
+
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+            .dispatcher(Dispatcher().apply { maxRequestsPerHost = REQUESTS_AT_ONCE })
             .connectTimeout(10, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
