@@ -159,6 +159,16 @@ class AppScreensTest {
         return all(hasAnyAncestor(isPopup())).ifEmpty { all(hasAnyAncestor(isDialog())) }.ifEmpty { all(SemanticsMatcher("anywhere") { true }) }
     }
 
+    /** An answer of the server can take a button away between looking for it and tapping it. */
+    private fun unlessGone(log: MutableList<String>, tap: () -> Unit) = try {
+        tap()
+    } catch (e: AssertionError) {
+        if ("Can't retrieve node at index" !in e.message.orEmpty()) throw e
+        rule.mainClock.autoAdvance = true
+        log += "gone"
+        Unit
+    }
+
     private fun describe(node: SemanticsNodeInteraction) = node.fetchSemanticsNode().config.let { config ->
         listOf(SemanticsProperties.Text, SemanticsProperties.ContentDescription).mapNotNull { config.getOrNull(it) }.joinToString()
     }
@@ -193,7 +203,7 @@ class AppScreensTest {
                             rule.mainClock.autoAdvance = true
                         }
                     }
-                    else -> {
+                    else -> unlessGone(log) {
                         val nodes = reachable().filter { it.isDisplayed() }.filterNot { node ->
                             val text = node.fetchSemanticsNode().config.toString()
                             // They lead out of the app, end the session, or open a text field, whose cursor never rests in a test.
@@ -237,6 +247,6 @@ class AppScreensTest {
     }
 
     private companion object {
-        const val SEEDS = 3
+        val SEEDS = System.getenv("SEEDS")?.toInt() ?: 3
     }
 }
