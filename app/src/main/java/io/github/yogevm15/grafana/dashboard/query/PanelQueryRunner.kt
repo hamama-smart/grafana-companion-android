@@ -1,14 +1,29 @@
 package io.github.yogevm15.grafana.dashboard.query
 
+import io.github.yogevm15.grafana.assistant.engine.obj
 import io.github.yogevm15.grafana.dashboard.frame.Frame
+import io.github.yogevm15.grafana.dashboard.frame.QueryAnswers
 import io.github.yogevm15.grafana.dashboard.frame.QueryNotice
+import io.github.yogevm15.grafana.dashboard.model.AnnotationQuery
 import io.github.yogevm15.grafana.dashboard.model.Dashboard
+import io.github.yogevm15.grafana.dashboard.model.DataSourceRef
 import io.github.yogevm15.grafana.dashboard.model.Panel
+import io.github.yogevm15.grafana.dashboard.model.text
 import io.github.yogevm15.grafana.dashboard.net.GrafanaRest
 import io.github.yogevm15.grafana.dashboard.vars.Interpolator
+import io.github.yogevm15.grafana.dashboard.vars.Moment
+import io.github.yogevm15.grafana.dashboard.vars.ScopedVar
+import io.github.yogevm15.grafana.dashboard.vars.intervalMs
+import io.github.yogevm15.grafana.dashboard.vars.intervalText
 import io.github.yogevm15.grafana.util.TimeRange
 import java.time.Instant
 import java.time.ZoneId
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 /** A start and an end in epoch ms. */
 data class TimeWindow(val from: Long, val to: Long) {
@@ -41,6 +56,8 @@ class QueryResult(
     val error: QueryProblem? = null,
     val notices: List<QueryNotice> = emptyList(),
     val intervalMs: Long = 0,
+    /** Annotations that came with the data, only for this panel. */
+    val annotations: List<Annotation> = emptyList(),
 )
 
 sealed interface QueryProblem {
@@ -63,13 +80,295 @@ class Annotation(
 
 /** Asks Grafana for the data of panels. Safe to use from many coroutines at once. */
 class PanelQueryRunner(private val rest: GrafanaRest, private val dataSources: suspend () -> DataSources) {
+    private val requests = Requests(rest)
+
     /** Never throws for a failed query, but does when the session has ended ([io.github.yogevm15.grafana.data.UnauthorizedException]). */
-    suspend fun run(panel: Panel, context: QueryContext): QueryResult =
-        // TODO(query)
-        QueryResult(emptyList(), TimeWindow(0, 0))
+    suspend fun run(panel: Panel, context: QueryContext): QueryResult = withContext(Dispatchers.Default) {
+        val options = panel.queryOptions
+        val window = panelWindow(options, context.range, context.now, context.zone, context.interpolator)
+        if (panel.queries.isEmpty()) return@withContext QueryResult(emptyList(), window)
+        val sources = try {
+            dataSources()
+        } catch (e: Exception) {
+            return@withContext QueryResult(emptyList(), window, problemOf(e, ""))
+        }
+        val targets = targetsOf(panel, sources, context.interpolator)
+
+        val points = (options.maxDataPoints ?: context.widthPx).coerceIn(1, 100_000)
+        val used = targets.filter { !it.isExpression && !it.query.isHidden }.map { it.source }.distinctBy { it?.name }
+        val min = options.minInterval?.let { context.interpolator.replace(it) }?.takeIf { intervalMs(it) != null }
+            ?: used.singleOrNull()?.let { Dialect.of(it).minInterval(it) }
+        val interval = calculateInterval(window, points, min)
+        val step = Step(window, interval, points)
+
+        val scoped = scopedOf(step, isOwnTime = options.timeFrom != null || options.timeShift != null)
+        val parts = coroutineScope {
+            groupsOf(targets).map { group -> async { runGroup(group, panel, context, step, scoped) } }.awaitAll()
+        }
+        // In the order of the queries, whichever answered first.
+        val frames = parts.flatMap { it.frames }.sortedBy { it.first }.map { it.second }
+        QueryResult(
+            frames = frames.filter { it.meta.topic != ANNOTATIONS },
+            window = window,
+            error = parts.mapNotNull { it.problem }.minByOrNull { it.first }?.second,
+            notices = frames.flatMap { it.meta.notices }.distinctBy { it.severity to it.text },
+            intervalMs = interval,
+            annotations = frames.filter { it.meta.topic == ANNOTATIONS }.flatMap { eventsOf(it, null, null, panel.title) },
+        )
+    }
 
     /** Of all the dashboard's annotation queries that are on. [enabled] overrides what was saved, by name. */
-    suspend fun annotations(context: QueryContext, enabled: Map<String, Boolean> = emptyMap()): List<Annotation> =
-        // TODO(query)
-        emptyList()
+    suspend fun annotations(context: QueryContext, enabled: Map<String, Boolean> = emptyMap()): List<Annotation> = withContext(Dispatchers.Default) {
+        val on = context.dashboard.annotations.filter { enabled[it.name] ?: it.isEnabled }
+        if (on.isEmpty()) return@withContext emptyList()
+        coroutineScope {
+            on.map { query ->
+                async {
+                    try {
+                        annotationsOf(query, context).sortedByDescending { it.time }.take(MAX_ANNOTATIONS)
+                    } catch (e: Exception) {
+                        // The charts are what matters. Only what ends the session gets through.
+                        problemOf(e, query.name)
+                        emptyList()
+                    }
+                }
+            }.awaitAll()
+        }.flatten().sortedBy { it.time }
+    }
+
+    /** A query with its data source; null when there's no such data source. */
+    private class Target(
+        val query: SourceQuery, val source: DataSourceInfo?, val name: String, val isExpression: Boolean,
+        val scoped: Map<String, ScopedVar> = emptyMap(),
+    )
+
+    /** Queries that are sent together. */
+    private class Group(val targets: List<Target>, val hasExpression: Boolean)
+
+    private class Step(val window: TimeWindow, val intervalMs: Long, val points: Int)
+
+    /** Frames and problems with the place of their query in the panel. */
+    private class Part(val frames: List<Pair<Int, Frame>> = emptyList(), val problem: Pair<Int, QueryProblem>? = null)
+
+    private fun targetsOf(panel: Panel, sources: DataSources, interpolator: Interpolator): List<Target> {
+        // The panel's own choice counts, unless it leaves it to the queries.
+        val shared = panel.dataSource?.takeIf { ref -> ref.uid.let { it != null && it != DataSources.MIXED && it != DataSources.EXPRESSION } }
+        return panel.queries.flatMapIndexed { i, q ->
+            val query = SourceQuery(q.refId, i, q.isHidden, q.model)
+            val own = q.dataSource
+            if (own?.type == DataSources.EXPRESSION || own?.uid == DataSources.EXPRESSION || own?.uid == OLD_EXPRESSION) {
+                return@flatMapIndexed listOf(Target(query, null, DataSources.EXPRESSION, isExpression = true))
+            }
+            val ref = shared ?: own ?: panel.dataSource?.takeIf { it.uid != DataSources.EXPRESSION }
+            if (ref?.uid == DataSources.MIXED || ref?.type == "mixed") return@flatMapIndexed emptyList()
+            val variable = ref?.uid?.let(::variableIn)
+            val several = if (variable == null) emptyList() else interpolator.valuesOf(ref.uid)
+            if (several.size > 1) {
+                several.map { uid ->
+                    val source = sources.resolve(DataSourceRef(ref!!.type, uid))
+                    Target(query, source, uid, false, mapOf(variable!! to ScopedVar(uid, source?.name ?: uid)))
+                }
+            } else {
+                val source = sources.resolve(ref, interpolator)
+                listOf(Target(query, source, ref?.uid?.let { interpolator.replace(it) } ?: ref?.type.orEmpty(), false))
+            }
+        }
+    }
+
+    /** One group for each data source, and one for all expressions with what they work on. */
+    private fun groupsOf(targets: List<Target>): List<Group> {
+        val expressions = targets.filter { it.isExpression }
+        val groups = ArrayList<Group>()
+        val together = HashSet<Target>()
+        if (expressions.any { !it.query.isHidden }) {
+            val texts = expressions.map { it.query.model.toString() }
+            together += expressions
+            targets.filterTo(together) { target ->
+                val name = Regex("(?<!\\w)${Regex.escape(target.query.refId)}(?!\\w)", RegexOption.IGNORE_CASE)
+                texts.any(name::containsMatchIn)
+            }
+            groups += Group(targets.filter { it in together }, hasExpression = true)
+        }
+        targets.filter { !it.isExpression && it !in together }.groupBy { (it.source?.uid ?: it.name) to it.scoped }.values.forEach { same ->
+            // Each of these is the data of another panel.
+            if (same[0].source?.name == DataSources.DASHBOARD) same.filter { !it.query.isHidden }.mapTo(groups) { Group(listOf(it), false) }
+            else if (same.any { !it.query.isHidden }) groups += Group(same, false)
+        }
+        return groups
+    }
+
+    private suspend fun runGroup(group: Group, panel: Panel, context: QueryContext, step: Step, scoped: Map<String, ScopedVar>): Part {
+        val first = group.targets.first()
+        val lost = group.targets.firstOrNull { !it.isExpression && it.source == null }
+        if (lost != null) return Part(problem = lost.query.index to QueryProblem.DataSourceMissing(lost.name))
+        return try {
+            when {
+                group.hasExpression -> runExpressions(group.targets, panel, context, step, scoped)
+                first.source!!.name == DataSources.DASHBOARD -> reuse(first, panel, context)
+                else -> runSource(first.source, group.targets.map { it.query }, panel, context, step, scoped + first.scoped)
+            }
+        } catch (e: Exception) {
+            Part(problem = first.query.index to problemOf(e, first.source?.name ?: first.name))
+        }
+    }
+
+    private suspend fun runSource(
+        source: DataSourceInfo, queries: List<SourceQuery>, panel: Panel, context: QueryContext, step: Step, scoped: Map<String, ScopedVar>,
+    ): Part {
+        val env = QueryEnv(source, context.interpolator, scoped, context.adHocFilters[source.uid].orEmpty())
+        val local = LocalEnv(rest, step.window, context.now.toEpochMilli(), step.intervalMs, step.points)
+        val frames = ArrayList<Pair<Int, Frame>>()
+        val problems = ArrayList<Pair<Int, QueryProblem>>()
+        val send = ArrayList<Pair<SourceQuery, JSONObject>>()
+        for (query in queries) {
+            if (query.isHidden) continue
+            val answer = answerLocally(query, env, local)
+            if (answer == null) {
+                Dialect.of(source, query.model).prepare(query, queries, env)?.let { send += query to sendable(it, query, source, step) }
+                continue
+            }
+            answer.frames.mapTo(frames) { query.index to it.from(source) }
+            answer.problem?.let { problems += query.index to it }
+        }
+        if (send.isNotEmpty()) {
+            val sent = send.map { it.first }
+            val dialect = Dialect.of(source, sent[0].model)
+            try {
+                val headers = dialect.headers + headers(listOf(source), panel, context)
+                val answers = requests.query(source.type, send.map { it.second }, step.window, headers)
+                val found = framesOf(answers, sent)
+                dialect.finish(found.frames.map { it.second }, sent).mapTo(frames) { indexOf(it, sent) to it.from(source) }
+                found.problem?.let { problems += it }
+            } catch (e: Exception) {
+                problems += sent[0].index to problemOf(e, source.name)
+            }
+        }
+        return Part(frames, problems.minByOrNull { it.first })
+    }
+
+    /** The server works expressions out, so it gets the queries they use too, also hidden ones. */
+    private suspend fun runExpressions(targets: List<Target>, panel: Panel, context: QueryContext, step: Step, scoped: Map<String, ScopedVar>): Part {
+        val send = targets.map { t ->
+            if (t.isExpression) {
+                val filled = t.query.model.with(
+                    "expression" to t.query.model.text("expression")?.let { context.interpolator.replace(it, scoped) },
+                    "window" to t.query.model.text("window")?.let { context.interpolator.replace(it, scoped) },
+                )
+                filled.put("refId", t.query.refId).put("hide", t.query.isHidden)
+                    .put("datasource", JSONObject().put("type", DataSources.EXPRESSION).put("uid", DataSources.EXPRESSION))
+            } else {
+                val env = QueryEnv(t.source!!, context.interpolator, scoped + t.scoped, context.adHocFilters[t.source.uid].orEmpty())
+                val same = targets.filter { it.source === t.source }.map { it.query }
+                val model = Dialect.of(t.source, t.query.model).prepare(t.query, same, env) ?: t.query.model
+                sendable(model, t.query, t.source, step).put("hide", t.query.isHidden)
+            }
+        }
+        val sources = targets.mapNotNull { it.source }.distinct()
+        val headers = headers(sources, panel, context) + ("X-Grafana-From-Expr" to "true")
+        val answers = requests.query(sources.firstOrNull()?.type ?: DataSources.EXPRESSION, send, step.window, headers)
+        val shown = targets.map { it.query }
+        // What an expression says about its input is less useful than what is wrong with the input.
+        val inputs = framesOf(answers, targets.filter { !it.isExpression }.map { it.query })
+        val outputs = framesOf(answers, targets.filter { it.isExpression }.map { it.query })
+        val hidden = shown.filter { it.isHidden }.mapTo(HashSet()) { it.index }
+        return Part(
+            (inputs.frames + outputs.frames).filter { it.first !in hidden }.map { (i, frame) ->
+                val target = targets.first { it.query.index == i }
+                i to frame.copy(meta = frame.meta.with(dataSource = target.source?.type ?: target.name))
+            },
+            inputs.problem ?: outputs.problem,
+        )
+    }
+
+    private suspend fun reuse(target: Target, panel: Panel, context: QueryContext): Part {
+        val model = target.query.model
+        val index = target.query.index
+        val id = model.text("panelId")?.toIntOrNull() ?: return Part()
+        if (id == panel.id) return Part()
+        if (model.text("topic") == ANNOTATIONS) {
+            val there = context.dashboard.annotations.filter { a -> a.panelIds == null || (id in a.panelIds) != a.excludePanels }
+            val names = there.mapTo(HashSet()) { it.name }
+            return Part(listOf(index to annotationFrame(annotations(context).filter { it.source in names && (it.panelId == null || it.panelId == id) })))
+        }
+        val frames = context.otherPanel(id, model.optBoolean("withTransforms"))
+            ?: return Part(problem = index to QueryProblem.Failed("Could not find source panel", target.query.refId))
+        val filters = if (model.optBoolean("adHocFiltersEnabled")) context.adHocFilters[DataSources.DASHBOARD].orEmpty() else emptyList()
+        return Part(frames.filteredBy(filters).map { index to it })
+    }
+
+    private fun sendable(model: JSONObject, query: SourceQuery, source: DataSourceInfo, step: Step): JSONObject = model.with("hide" to null)
+        .put("refId", query.refId).put("datasource", JSONObject().put("type", source.type).put("uid", source.uid))
+        .put("intervalMs", step.intervalMs).put("maxDataPoints", step.points)
+
+    /** What Grafana notes down about a query, and what its cache goes by. */
+    private fun headers(sources: List<DataSourceInfo>, panel: Panel?, context: QueryContext): Map<String, String> = listOfNotNull(
+        "X-Datasource-Uid" to sources.joinToString(", ") { it.uid },
+        "X-Plugin-Id" to sources.map { it.type }.distinct().joinToString(", "),
+        "X-Dashboard-Uid" to context.dashboard.uid,
+        panel?.let { "X-Panel-Id" to it.id.toString() },
+    ).filter { (_, value) -> value.isNotEmpty() && value.all { it in ' '..'~' } }.toMap()
+
+    private fun framesOf(answers: QueryAnswers, queries: List<SourceQuery>): Part {
+        var problem: Pair<Int, QueryProblem>? = null
+        val frames = queries.flatMap { q ->
+            val answer = answers.byRefId[q.refId] ?: return@flatMap emptyList()
+            if (answer.error != null && problem == null) {
+                problem = q.index to if (answer.status == 403) QueryProblem.NotAllowed(answer.error) else QueryProblem.Failed(answer.error, q.refId)
+            }
+            answer.frames.map { q.index to it }
+        }
+        return Part(frames, problem)
+    }
+
+    private fun indexOf(frame: Frame, queries: List<SourceQuery>): Int = (queries.firstOrNull { it.refId == frame.refId } ?: queries.last()).index
+
+    private fun Frame.from(source: DataSourceInfo) = copy(meta = meta.with(dataSource = source.type))
+
+    private fun scopedOf(step: Step, isOwnTime: Boolean): Map<String, ScopedVar> {
+        val interval = mapOf("__interval" to ScopedVar(intervalText(step.intervalMs)), "__interval_ms" to ScopedVar(step.intervalMs))
+        if (!isOwnTime) return interval
+        val seconds = Math.round(step.window.span / 1000.0)
+        return interval + mapOf(
+            "__from" to ScopedVar(step.window.from), "__to" to ScopedVar(step.window.to),
+            "__range" to ScopedVar("${seconds}s"), "__range_s" to ScopedVar(seconds), "__range_ms" to ScopedVar(step.window.span),
+        )
+    }
+
+    private suspend fun annotationsOf(query: AnnotationQuery, context: QueryContext): List<Annotation> {
+        val window = Moment(context.range, context.now, context.zone).window
+        val sources = dataSources()
+        val source = if (query.isBuiltIn) null else sources.resolve(query.dataSource, context.interpolator) ?: return emptyList()
+        val target = query.query.obj("target") ?: query.query
+        val points = context.widthPx.coerceIn(1, 100_000)
+        val dialect = source?.let { Dialect.of(it, target) }
+        val step = Step(window, calculateInterval(window, points, source?.let { dialect?.minInterval(it) }), points)
+        val grafana = source ?: sources.all.firstOrNull { it.name == DataSources.GRAFANA }
+            ?: DataSourceInfo("grafana", DataSources.GRAFANA, "datasource", isDefault = false, hasBackend = true, JSONObject())
+        val env = QueryEnv(grafana, context.interpolator, scopedOf(step, false), emptyList())
+        if (env.source.name == DataSources.GRAFANA) {
+            if (target.text("queryType") == "timeRegions") {
+                val region = target.obj("timeRegion") ?: return emptyList()
+                return timeRegions(region, window, regionZone(region))
+                    .map { Annotation(it.from, it.to, title = null, query.name, emptyList(), query.color, query.name) }
+            }
+            return grafanaAnnotations(rest, env, target, context.dashboard.uid, window, query.name, query.color)
+        }
+        if (!env.source.hasBackend) return emptyList()
+        val sent = SourceQuery("Anno", 0, false, annotationModel(env.source, query.query, target))
+        val local = LocalEnv(rest, window, context.now.toEpochMilli(), step.intervalMs, points)
+        val frames = answerLocally(sent, env, local)?.frames ?: run {
+            val model = dialect!!.prepare(sent, listOf(sent), env) ?: return emptyList()
+            val headers = dialect.headers + headers(listOf(env.source), null, context)
+            val answers = requests.query(env.source.type, listOf(sendable(model, sent, env.source, step)), window, headers)
+            framesOf(answers, listOf(sent)).frames.map { it.second }
+        }
+        return readAnnotations(env.source, query, frames)
+    }
+
+    private companion object {
+        const val ANNOTATIONS = "annotations"
+        /** How expressions were written before Grafana 8. */
+        const val OLD_EXPRESSION = "-100"
+        const val MAX_ANNOTATIONS = 1000
+    }
 }
