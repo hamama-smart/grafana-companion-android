@@ -153,7 +153,8 @@ internal fun BarValues(
     val label = labelStyle()
     val writer = remember(measurer, style, density) { ValueWriter(measurer, style, density) }
     val motion = rememberMotion(values) { it.scale().fraction(it.value.numeric) }
-    BoxWithConstraints(modifier) {
+    // In line with the title above.
+    BoxWithConstraints(modifier.padding(horizontal = 4.dp)) {
         val height = if (constraints.hasBoundedHeight) maxHeight else 200.dp
         val layout = remember(values, options, maxWidth, height, writer, label) {
             density.barLayout(values, options, writer, measurer, label, maxWidth, height)
@@ -178,9 +179,9 @@ private fun Density.barLayout(
     val w = width.toPx()
     val h = height.toPx()
     // For a font size of 1.
-    val longestName = if (!showsName) 0f else values.sortedByDescending { it.title.length }.take(4)
+    val longestName = if (!showsName) 0f else values.sortedByDescending { it.title.length }.take(30)
         .maxOf { measurer.measure(it.title, label.copy(fontSize = 100f.toSp()), maxLines = 1).size.width / 100f }
-    val longest = values.sortedByDescending { it.text.length + it.value.suffix.length / 2 }.take(4)
+    val longest = values.sortedByDescending { it.text.length + it.value.suffix.length / 2 }.take(12)
     fun widest(size: Float) = longest.maxOf { writer.width(it, size) }
     fun fitting(room: Float, most: Float) = longest.minOf { writer.fit(it, room, most * ValueWriter.LINE) }
 
@@ -237,14 +238,20 @@ private fun Density.barLayout(
     val thickness = (room - textHeight).coerceIn(4.dp.toPx(), maxOf(4.dp, thickest).toPx())
     // Rows are as high as what's in them, so that they stay together on a tall panel.
     val row = if (isStacked) textHeight + thickness else maxOf(thickness, if (hasText) line else 0f, valueSize * ValueWriter.LINE)
-    val needed = row * count + gap.toPx() * (count - 1)
+    val scrolls = row * count + gap.toPx() * (count - 1) > h + 1f
     return BarLayout(
         false, isStacked, showsName, showsValue, nameSize, valueSize,
         nameRoom = if (showsName && !isStacked) minOf(longestName * nameSize * 1.04f + 2f, w * 0.36f) else 0f,
         valueRoom = if (showsValue) ceil(widest(valueSize) * 1.02f) else 0f,
-        isNameTurned = false, thickness = thickness, gap = gap,
-        grid = GridShape(1, count, width, floor(row).toDp(), scrolls = needed > h + 1f),
+        isNameTurned = false, thickness = thickness, gap = if (scrolls) peekingGap(h, row, gap.toPx(), if (isStacked) 0.3f else 0.55f).toDp() else gap,
+        grid = GridShape(1, count, width, floor(row).toDp(), scrolls),
     )
+}
+
+/** Up to a bit more than [gap], so that the last bar in sight is cut where it shows that there are more: at [part] of its height. */
+private fun peekingGap(height: Float, row: Float, gap: Float, part: Float): Float {
+    val whole = floor((height - row * part) / (row + gap))
+    return if (whole < 1f) gap else ((height - row * part) / whole - row).coerceIn(gap, gap + row * 0.4f)
 }
 
 @Composable
@@ -272,7 +279,9 @@ private fun BarCell(
 }
 
 private fun ReducedValue.numberColor(options: BarGaugeOptions, scheme: ColorScheme) =
-    if (options.valueMode == "text") scheme.onSurface else color.visibleOr(scheme.onSurface).readableOn(scheme.surfaceContainerLow, 4f)
+    if (isNeutral) scheme.onSurfaceVariant
+    else if (options.valueMode == "text") scheme.onSurface
+    else color.visibleOr(scheme.onSurface).readableOn(scheme.surfaceContainerLow, 4f)
 
 private fun CacheDrawScope.lyingBar(
     value: ReducedValue, index: Int, motion: ValueMotion, options: BarGaugeOptions, layout: BarLayout, writer: ValueWriter, measurer: TextMeasurer,
@@ -401,7 +410,8 @@ private fun DrawScope.drawBar(paint: BarPaint, fraction: Float) {
     val corner = minOf(thickness / 2, 8.dp.toPx())
     fun draw(rect: Rect, brush: Brush) =
         drawRoundRect(brush, rect.topLeft, rect.size, CornerRadius(minOf(corner, rect.width / 2, rect.height / 2)))
-    val filled = length * fraction
+    // The smallest value is still something.
+    val filled = if (fraction > 0f) maxOf(length * fraction, minOf(4.dp.toPx(), length)) else 0f
     if (paint.track != null) {
         // A small gap sets the value off from the rest.
         val rest = if (filled < 1f) 0f else filled + 3.dp.toPx()

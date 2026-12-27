@@ -15,6 +15,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import io.github.yogevm15.grafana.dashboard.field.ReducedValue
+import io.github.yogevm15.grafana.dashboard.frame.FieldType
+import io.github.yogevm15.grafana.dashboard.model.ValueMapping
 import java.util.Locale
 
 /**
@@ -48,8 +50,16 @@ private val Decelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
 /** The text to show. A missing value is a dash, unless a mapping says to show nothing. */
 internal val ReducedValue.text: String get() = value.text.ifBlank { if (isMissing) "–" else "" }
 
-internal val ReducedValue.isMissing: Boolean
+private val ReducedValue.isMissing: Boolean
     get() = value.text.isBlank() && value.icon == null && value.numeric.isNaN() && field.config.mappings.isEmpty()
+
+/**
+ * Whether there's no value and nobody chose a color for that. The color of the lowest threshold, which Grafana takes, would say
+ * that all is well.
+ */
+internal val ReducedValue.isNeutral: Boolean
+    get() = value.numeric.isNaN() && field.type == FieldType.NUMBER &&
+        field.config.mappings.none { it is ValueMapping.Special && it.result.color != null }
 
 @Composable
 internal fun rememberMotion(values: List<ReducedValue>, fraction: (ReducedValue) -> Float = { 0f }): ValueMotion {

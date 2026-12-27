@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
@@ -129,6 +130,19 @@ class StatPanelsTest {
         }
         val words = rule.onNodeWithContentDescription("scale", substring = true).fetchSemanticsNode().config[SemanticsProperties.ContentDescription].single()
         assertTrue(words, Regex("30 ?%.* 0 ?% to 100 ?%").containsMatchIn(words))
+    }
+
+    @Test fun barsDoNotGrowAgainOnTheWayBack() {
+        val restoration = StateRestorationTester(rule)
+        restoration.setContent {
+            Themed(Look.LIGHT) { BarValues(listOf(reduced("a", 50.0)), BarGaugeOptions(displayMode = "basic", valueMode = "hidden"), false, Modifier.size(400.dp, 60.dp)) }
+        }
+        rule.waitForIdle()
+        val grown = greenPixels()
+        rule.mainClock.autoAdvance = false
+        restoration.emulateSavedInstanceStateRestore()
+        assertEquals(grown, greenPixels())
+        assertTrue(grown > 0)
     }
 
     @Test fun barsGrowAndMoveOn() {

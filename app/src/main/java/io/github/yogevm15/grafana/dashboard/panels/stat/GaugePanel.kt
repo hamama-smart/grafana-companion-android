@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -38,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.assistant.engine.obj
 import io.github.yogevm15.grafana.dashboard.field.DisplayField
@@ -145,7 +147,7 @@ internal fun GaugeValues(
     val showsName = options.textMode == "value_and_name" || options.textMode == "auto" && values.size > 1
     val dial = if (options.isCircle) Dial.CIRCLE else Dial.ARC
 
-    BoxWithConstraints(modifier) {
+    BoxWithConstraints(modifier.closerToTheEdge()) {
         val height = if (constraints.hasBoundedHeight) maxHeight else 200.dp
         val gap = 12.dp
         val nameHeight = if (showsName) 20.dp * density.fontScale else 0.dp
@@ -163,14 +165,21 @@ internal fun GaugeValues(
             }
         }
         CellGrid(values.size, shape, gap) { i, cell ->
-            GaugeCell(values[i], i, motion, options, dial, showsName, writer, measurer, isDark, from, to, onOpen, cell)
+            GaugeCell(values[i], i, motion, options, dial, showsName, values.size == 1, writer, measurer, isDark, from, to, onOpen, cell)
         }
     }
 }
 
+/** In a narrow card something round needs less distance to the sides than text does, and every bit of width. */
+private fun Modifier.closerToTheEdge() = layout { measurable, constraints ->
+    val more = if (constraints.hasBoundedWidth && constraints.maxWidth < 130.dp.roundToPx()) 6.dp.roundToPx() else 0
+    val placeable = measurable.measure(constraints.offset(horizontal = 2 * more))
+    layout(placeable.width - 2 * more, placeable.height) { placeable.place(-more, 0) }
+}
+
 @Composable
 private fun GaugeCell(
-    value: ReducedValue, index: Int, motion: ValueMotion, options: GaugeOptions, dial: Dial, showsName: Boolean,
+    value: ReducedValue, index: Int, motion: ValueMotion, options: GaugeOptions, dial: Dial, showsName: Boolean, isAlone: Boolean,
     writer: ValueWriter, measurer: TextMeasurer, isDark: Boolean, from: Long, to: Long, onOpen: (ReducedValue) -> Unit, modifier: Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -187,7 +196,7 @@ private fun GaugeCell(
         modifier.fillMaxSize()
             .then(if (value.links.isEmpty()) Modifier else Modifier.clip(MaterialTheme.shapes.large).clickable(onClickLabel = open) { onOpen(value) })
             .semantics { contentDescription = description }
-            .drawWithCache { gauge(value, index, motion, options, dial, showsName, writer, measurer, label, scheme, icon, runs, isDark) },
+            .drawWithCache { gauge(value, index, motion, options, dial, showsName, isAlone, writer, measurer, label, scheme, icon, runs, isDark) },
     )
 }
 
@@ -196,8 +205,10 @@ private fun degrees(length: Float, radius: Float) = (length / radius.coerceAtLea
 
 private class ScaleLabel(val text: TextLayoutResult, val angle: Float, /** Stands below the end of the arc instead of outside of it. */ val isEnd: Boolean)
 
+private class DialPlace(val labels: List<ScaleLabel>, val radius: Float, val above: Float, val below: Float)
+
 private fun CacheDrawScope.gauge(
-    value: ReducedValue, index: Int, motion: ValueMotion, options: GaugeOptions, dial: Dial, showsName: Boolean,
+    value: ReducedValue, index: Int, motion: ValueMotion, options: GaugeOptions, dial: Dial, showsName: Boolean, isAlone: Boolean,
     writer: ValueWriter, measurer: TextMeasurer, label: TextStyle, scheme: ColorScheme, icon: Painter?, runs: List<Run>, isDark: Boolean,
 ): DrawResult {
     if (size.width < 8.dp.toPx() || size.height < 8.dp.toPx()) return onDrawBehind {}
@@ -219,11 +230,12 @@ private fun CacheDrawScope.gauge(
         if (line.hasVisualOverflow && spare > nameSize * 3f) text(value.title, nameSize, lines = 2) else line
     }
 
-    // The largest radius at which the arc, the labels around it and the name below it have room.
-    val labels = if (!options.showsThresholdLabels) emptyList() else buildList {
-        val sizePx = 11.dp.toPx() * textScale
-        fun add(v: Double, isEnd: Boolean) =
-            add(ScaleLabel(text(value.field.display(v).full, sizePx), dial.start + dial.sweep * scale.fraction(v), isEnd))
+    val labelSize = 11.dp.toPx() * textScale
+    fun labels(hasUnits: Boolean) = buildList {
+        fun add(v: Double, isEnd: Boolean) {
+            val shown = value.field.display(v).let { if (hasUnits) it.full else it.text }
+            add(ScaleLabel(text(shown, labelSize), dial.start + dial.sweep * scale.fraction(v), isEnd))
+        }
         if (dial == Dial.ARC) { add(scale.min, true); add(scale.max, true) }
         bands.forEach { b -> b.value?.takeIf { it < scale.max }?.let { add(it, false) } }
         options.neutral?.takeIf { n -> n > scale.min && n < scale.max && bands.none { it.value == n } }?.let { add(it, false) }
@@ -237,18 +249,27 @@ private fun CacheDrawScope.gauge(
             else d * (radius + away) + Offset(d.x * w / 2, d.y * h / 2)
         return Rect(center - Offset(w / 2, h / 2), Size(w, h))
     }
-    var radius = min(size.width / 2, size.height / (1 + dial.below)).coerceAtMost(280.dp.toPx())
-    var above = 0f
-    var below = 0f
-    while (radius > 4f) {
-        val boxes = labels.map { box(it, radius) }
-        above = maxOf(radius, boxes.maxOfOrNull { -it.top } ?: 0f)
-        below = maxOf(radius * dial.below + 2.dp.toPx(), boxes.maxOfOrNull { it.bottom } ?: 0f)
-        val beside = maxOf(radius, boxes.maxOfOrNull { maxOf(-it.left, it.right) } ?: 0f)
+    /** The largest radius at which the arc, the [labels] around it and the name below it have room. */
+    fun fit(labels: List<ScaleLabel>): DialPlace {
         val under = name?.let { it.size.height + 2.dp.toPx() } ?: 0f
-        if (beside <= size.width / 2 + 0.5f && above + below + under <= size.height + 0.5f) { below += under; break }
-        radius *= 0.98f
+        var radius = min(size.width / 2, size.height / (1 + dial.below)).coerceAtMost(280.dp.toPx())
+        while (true) {
+            val boxes = labels.map { box(it, radius) }
+            val above = maxOf(radius, boxes.maxOfOrNull { -it.top } ?: 0f)
+            val below = maxOf(radius * dial.below + 2.dp.toPx(), boxes.maxOfOrNull { it.bottom } ?: 0f) + under
+            val beside = maxOf(radius, boxes.maxOfOrNull { maxOf(-it.left, it.right) } ?: 0f)
+            if (radius <= 4f || beside <= size.width / 2 + 0.5f && above + below <= size.height + 0.5f) return DialPlace(labels, radius, above, below)
+            radius *= 0.98f
+        }
     }
+    // Labels may take some room from the gauge, but not make it tiny: then they go without their unit, or not at all.
+    val plain = fit(emptyList())
+    val hasRoom = isAlone || size.width >= 140.dp.toPx()
+    val place = if (!options.showsThresholdLabels || !hasRoom) plain
+        else sequenceOf(true, false).map { fit(labels(it)) }.firstOrNull { it.radius >= plain.radius * 0.72f } ?: plain
+    val radius = place.radius
+    val above = place.above
+    val below = place.below
     val center = Offset(size.width / 2, (size.height - above - below) / 2 + above)
 
     // From the outside: thresholds, the bar, the text.
@@ -293,15 +314,17 @@ private fun CacheDrawScope.gauge(
         sparkShape(runs.thinned((box.width / 5.dp.toPx()).toInt()), box)
     }
     val shownLabels = buildList<Pair<ScaleLabel, Rect>> {
-        labels.forEach { l -> box(l, radius).translate(center).let { b -> if (none { it.second.inflate(2.dp.toPx()).overlaps(b) }) add(l to b) } }
+        place.labels.forEach { l -> box(l, radius).translate(center).let { b -> if (none { it.second.inflate(2.dp.toPx()).overlaps(b) }) add(l to b) } }
     }
     val mark = color.content()
     val counting = number?.let { CountingNumber(writer, value, big, it) }
 
     return onDrawBehind {
         val at = motion.fraction(index)
-        val start = min(base, at) * dial.sweep
-        val end = maxOf(base, at) * dial.sweep
+        // As long as it's thick at least: anything shorter looks like a flaw.
+        val shortest = if (at == base) 0f else degrees(barWidth * 0.95f, middle)
+        val start = min(min(base, at) * dial.sweep, dial.sweep - shortest)
+        val end = maxOf(maxOf(base, at) * dial.sweep, start + shortest)
         if (options.hasCenterGlow) {
             val far = inner * if (dial == Dial.ARC) 0.72f else 0.95f
             val middle = if (dial == Dial.ARC) center - Offset(0f, inner * 0.24f) else center
@@ -363,7 +386,7 @@ private fun CacheDrawScope.gauge(
                 val place = Offset(center.x - (number.size.width + side) / 2, top + (number.size.height - big) / 2)
                 drawIcon(icon, value.color.visibleOr(scheme.onSurface).readableOn(scheme.surfaceContainerLow), place, big)
             }
-            val text = if (value.isMissing) scheme.onSurfaceVariant else scheme.onSurface
+            val text = if (value.isNeutral) scheme.onSurfaceVariant else scheme.onSurface
             drawFitting(counting.at(motion.text(index)), text, Offset(center.x - valueWidth / 2 + side / 2, top), valueWidth, TextAlign.Center)
         }
         if (middleName != null) {
