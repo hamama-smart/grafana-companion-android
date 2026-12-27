@@ -12,13 +12,19 @@ data class RuleSource(/** "grafana", or the data source's UID. */ val uid: Strin
 }
 
 /** Names a rule for good. Those of data sources have no UID, so they go by their place and name. */
-data class RuleId(val source: String, val uid: String?, val namespace: String = "", val group: String = "", val name: String = "")
+data class RuleId(
+    /** The UID of the [RuleSource]; in links also its name. */
+    val source: String, val uid: String?, val namespace: String = "", val group: String = "", val name: String = "",
+    /** Tells rules apart that have the same name in the same group. Empty for the first of them. */
+    val variant: String = "",
+)
 
 /** Worst first. */
 enum class RuleState { FIRING, ERROR, PENDING, NO_DATA, RECOVERING, NORMAL, PAUSED }
 
 /** One of the things a rule watches, such as one server. */
 data class RuleInstance(
+    /** Its own ones, without those that all instances of the rule share. */
     val labels: Map<String, String>, val state: RuleState, val since: Long?, val value: String?,
     val annotations: Map<String, String> = emptyMap(), /** The ids of the silences that keep it quiet. */ val silencedBy: List<String> = emptyList(),
 ) {
@@ -38,6 +44,10 @@ data class Rule(
     val isRecording: Boolean = false,
     /** Why the last evaluation failed. */
     val error: String? = null,
+    /** Whether this user may silence it, and there's something that would keep it quiet. */
+    val canBeSilenced: Boolean = true,
+    /** Whether this user may pause this one: never those of data sources, and those that a file or an API made. */
+    val canBePaused: Boolean = true,
 ) {
     val severity: String? get() = labels["severity"] ?: instances.firstNotNullOfOrNull { it.labels["severity"] }
     /** All of what fires is silenced. */
@@ -92,6 +102,7 @@ data class AlertsState(
     val canSilence: Boolean = false, val canPause: Boolean = false, val loadedAt: Long = 0,
 )
 
+/** [rule] is null while it's looked for, and with a [problem] when there's none. */
 data class RuleDetailsState(val rule: Rule? = null, val details: RuleDetails? = null, val isLoading: Boolean = false, val problem: AlertsProblem? = null)
 
 /** Alert rules of the signed-in session. Called on the main thread. Loads and refreshes only while someone collects. */

@@ -35,6 +35,7 @@ object SampleAlerts {
         folder.lowercase().replace(' ', '-').takeIf { source.isGrafana }, group, labels + listOfNotNull(severity?.let { "severity" to it }),
         annotations + listOfNotNull(summary?.let { "summary" to it }), instances.asList(), (NOW - sinceMs).takeIf { sinceMs > 0 },
         lastEvaluation = (NOW - 20_000).takeIf { state != RuleState.PAUSED }, intervalMs = MINUTE, pendingMs, isRecording, error,
+        canBeSilenced = source.isGrafana && !isRecording, canBePaused = source.isGrafana && uid != "backup",
     )
 
     val latency = rule(
