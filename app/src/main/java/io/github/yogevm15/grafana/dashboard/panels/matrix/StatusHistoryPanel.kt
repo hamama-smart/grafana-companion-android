@@ -9,8 +9,8 @@ import io.github.yogevm15.grafana.dashboard.panels.PanelProps
 @Composable
 fun StatusHistoryPanel(props: PanelProps, modifier: Modifier = Modifier) {
     val options = props.panel.options
-    val timeline = rememberPrepared(props.frames.sumOf { it.rows * it.fields.size }, props.frames, options, props.isDark) {
-        samples(props.frames, props.isDark, (options.opt("colWidth").asDouble() ?: 0.9).coerceIn(0.05, 1.0))
+    val timeline = rememberPrepared(props.frames.sumOf { it.rows * it.fields.size }, props.frames, options, props.isDark, props.window.span) {
+        samples(props.frames, props.isDark, (options.opt("colWidth").asDouble() ?: 0.9).coerceIn(0.05, 1.0), alone = props.window.span / 12)
     }
     if (timeline != null) TimelineChart(timeline, props, isSamples = true, modifier = modifier)
 }

@@ -258,11 +258,11 @@ private fun changes(lane: Lane, from: Long, to: Long, merges: Boolean, book: Sta
 }
 
 /** A box for every sample. Together they leave [colWidth] of the room between two samples filled. */
-internal fun samples(frames: List<DisplayFrame>, isDark: Boolean, colWidth: Double = 0.9): Timeline {
+internal fun samples(frames: List<DisplayFrame>, isDark: Boolean, colWidth: Double = 0.9, /** How long a sample is when there's only one to tell. */ alone: Long = 0): Timeline {
     val book = StateBook(isDark, mergesSteps = false)
     val lanes = lanes(frames)
     val step = lanes.maxByOrNull { it.rows.size }?.let { lane -> usualStep(DoubleArray(lane.rows.size) { lane.times[lane.rows[it]].toDouble() }) }
-        ?: lanes.firstNotNullOfOrNull { it.interval } ?: 0.0
+        ?: lanes.firstNotNullOfOrNull { it.interval } ?: alone.toDouble()
     val half = (step * colWidth / 2).toLong()
     return timeline(
         lanes.map { lane ->
