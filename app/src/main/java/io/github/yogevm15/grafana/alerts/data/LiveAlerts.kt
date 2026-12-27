@@ -98,6 +98,8 @@ class LiveAlerts internal constructor(
     /** Until then [rules] may only hold what the page of a rule needs. */
     private var hasList = false
     private var silencesAt = 0L
+    /** When all was last asked for, whatever came of it. */
+    private var triedAt = 0L
 
     /** What the user just did. It's shown until an answer comes in that was asked for after it was [done]. */
     private class Edit<T>(val value: T) { var done: Int? = null }
@@ -119,10 +121,15 @@ class LiveAlerts internal constructor(
         whileUsed(_state) { isAsked ->
             if (isAsked) _state.update { it.copy(isRefreshing = true) }
             // Coming back to it soon doesn't load everything again.
-            else delay(_state.value.loadedAt + REFRESH_MS - clock())
+            else delay(untilDue(triedAt))
             loadAll(isAsked)
         }
     }
+
+    /** The clock of the phone may have been set back since [last]. */
+    private fun untilDue(last: Long) = (last + REFRESH_MS - clock()).coerceAtMost(REFRESH_MS)
+
+    private fun isFresh(at: Long) = clock() - at in 0..<FRESH_MS
 
     /** Runs [load] every now and then while someone collects [flow] and the app is in front. */
     private fun whileUsed(flow: MutableStateFlow<*>, load: suspend (isAsked: Boolean) -> Unit): Job = scope.launch {
@@ -182,8 +189,10 @@ class LiveAlerts internal constructor(
                 publish()
                 all.awaitAll()
             }
-            _state.update { it.copy(loadedAt = clock()) }
+            // What is still there from before is as old as it was.
+            _state.update { if (it.problem == null) it.copy(loadedAt = clock()) else it }
         } finally {
+            triedAt = clock()
             _state.update { it.copy(isLoading = false, isRefreshing = false) }
         }
     }
@@ -331,7 +340,7 @@ class LiveAlerts internal constructor(
         private var loadedAt = 0L
 
         val job = whileUsed(state) { isAsked ->
-            if (!isAsked) delay(loadedAt + REFRESH_MS - clock())
+            if (!isAsked) delay(untilDue(loadedAt))
             state.update { it.copy(isLoading = it.isLoading || isAsked || it.details == null) }
             try {
                 load(isAsked)
@@ -366,10 +375,10 @@ class LiveAlerts internal constructor(
             }
             return coroutineScope {
                 launch { loadRights(isAsked) }
-                if (isAsked || clock() - silencesAt > FRESH_MS) launch { loadSilences() }
+                if (isAsked || !isFresh(silencesAt)) launch { loadSilences() }
                 val source = sourceOf(id)
                 val before = rules[source]
-                if (!isAsked && before != null && clock() - before.at < FRESH_MS &&
+                if (!isAsked && before != null && isFresh(before.at) &&
                     find(id, mapOf(source to before.rules.map { it.rule })) != null) return@coroutineScope null
                 val started = ++step
                 try {

@@ -311,6 +311,35 @@ class LiveAlertsTest {
         assertTrue("still found by its state", RuleSearch("state:nodata").matches(rules["b"]!!) && RuleSearch("health:nodata").matches(rules["b"]!!))
     }
 
+    @Test fun `old rules don't pass for new ones when the server fails`() = runTest {
+        val live = alerts()
+        watch(live)
+        loaded(live)
+        val loadedAt = live.state.value.loadedAt
+        server.fail("api/prometheus/grafana/api/v1/rules", 500)
+        pass(31_000)
+        until("failed") { live.state.value.let { it.problem != null && !it.isLoading } }
+        assertEquals(loadedAt, live.state.value.loadedAt)
+        val asked = server.count("api/prometheus/grafana/api/v1/rules")
+        pass(5_000)
+        assertEquals("not again and again", asked, server.count("api/prometheus/grafana/api/v1/rules"))
+        server["api/prometheus/grafana/api/v1/rules"] = groups(rule("b"))
+        pass(31_000)
+        until("back") { live.state.value.let { it.problem == null && !it.isLoading } }
+        assertTrue(live.state.value.loadedAt > loadedAt)
+    }
+
+    @Test fun `goes on loading after the phone's clock was set back`() = runTest {
+        var error = 5 * HOUR
+        val live = alerts { error }
+        watch(live)
+        loaded(live)
+        val asked = server.count("api/prometheus/grafana/api/v1/rules")
+        error = 0
+        pass(62_000)
+        until("loaded again") { server.count("api/prometheus/grafana/api/v1/rules") > asked }
+    }
+
     @Test fun `a silence works also when the phone's clock is wrong`() = runTest {
         for (error in listOf(5 * HOUR, -5 * HOUR)) {
             val start = currentTime

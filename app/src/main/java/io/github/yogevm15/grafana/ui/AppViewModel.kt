@@ -556,7 +556,7 @@ class AppViewModel(
                 }
                 state.phase != Phase.READY -> Unit
                 state.refreshProblem != null -> refresh(byUser = false)
-                System.currentTimeMillis() - lastRefresh > STALE_MS -> refresh(byUser = false)
+                System.currentTimeMillis() - lastRefresh !in 0..STALE_MS -> refresh(byUser = false)
                 else -> refreshAlerts()
             }
             delay(if (_state.value.refreshProblem != null) OFFLINE_RETRY_MS else ALERTS_EVERY_MS)
