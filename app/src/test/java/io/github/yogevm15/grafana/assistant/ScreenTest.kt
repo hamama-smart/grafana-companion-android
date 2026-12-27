@@ -1295,4 +1295,25 @@ class ScreenTest {
         assertTrue("still says it will try", !shown(hasText("Trying again", substring = true)))
         assertTrue(shown(hasText("Thinking", substring = true)))
     }
+
+    @Test
+    fun `a full phone says so once`() {
+        device(phone)
+        repeat(6) { grafana.replies += Reply.calls("list_datasources" to """{"n":$it}""") }
+        grafana.replies += Reply.text("All done now")
+        show()
+        // Nothing can be written there any more.
+        val dir = ConversationStore.folder(rule.activity.noBackupFilesDir, grafana.url.toString(), TEST_USER.orgId, TEST_USER.login)
+        dir.deleteRecursively()
+        dir.parentFile!!.mkdirs()
+        dir.writeText("full")
+        until(hasSetTextAction())
+        rule.onNode(hasSetTextAction()).performTextInput("Look around")
+        click(hasContentDescription("Send"))
+        until(hasText("All done now"))
+        val full = hasText("Couldn't save the chat. The phone may be full.")
+        until(full)
+        settle(12_000)
+        assertTrue("still said", !shown(full))
+    }
 }

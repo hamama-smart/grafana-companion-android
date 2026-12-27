@@ -243,7 +243,11 @@ private fun Assistant(
     var finished by remember { mutableStateOf<AssistantEvent.Finished?>(null) }
 
     LaunchedEffect(controller) {
-        fun say(text: String) = launch { snackbar.showSnackbar(text) }
+        // A full phone fails to save again and again; one word about it at a time is enough.
+        val waiting = HashSet<String>()
+        fun say(text: String) {
+            if (waiting.add(text)) launch { try { snackbar.showSnackbar(text) } finally { waiting -= text } }
+        }
         controller.events.collect { e ->
             when (e) {
                 is AssistantEvent.OpenPage -> openPage(e.path)
