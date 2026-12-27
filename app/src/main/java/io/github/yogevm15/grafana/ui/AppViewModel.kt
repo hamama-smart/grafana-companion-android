@@ -329,6 +329,7 @@ class AppViewModel(
                     _state.update { it.copy(connect = ConnectState()) }
                 }
             }
+        if (target == Phase.READY) openPendingLink()
         }
     }
 

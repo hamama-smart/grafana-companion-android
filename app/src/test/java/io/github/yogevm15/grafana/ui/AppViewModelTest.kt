@@ -564,6 +564,16 @@ class AppViewModelTest {
     }
 
     @Test
+    fun `a link that comes while changing the server opens when that is given up`() {
+        val vm = signedIn()
+        vm.openConnect()
+        vm.openLink("d/b")
+        vm.cancelConnect()
+        assertEquals(Phase.READY, vm.state.value.phase)
+        assertEquals("d/b", vm.currentPath)
+    }
+
+    @Test
     fun `alerts stay when one request for them fails, and are asked for again`() {
         val vm = signedIn()
         assertEquals(listOf("Disk full"), vm.state.value.alerts?.map { it.name })
