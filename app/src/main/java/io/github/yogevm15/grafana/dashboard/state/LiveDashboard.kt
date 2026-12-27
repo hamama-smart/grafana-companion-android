@@ -35,8 +35,8 @@ import io.github.yogevm15.grafana.data.ServerProbe
 import io.github.yogevm15.grafana.data.UnauthorizedException
 import io.github.yogevm15.grafana.util.TimeRange
 import java.io.IOException
-import java.time.DayOfWeek
 import java.time.DateTimeException
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.coroutines.ContinuationInterceptor
@@ -202,11 +202,12 @@ class LiveDashboard(
     init {
         val isShown = whileUsed(_state.subscriptionCount.map { it > 0 })
         scope.launch {
-            combine(isShown, refreshEvery, finishedAt) { shown, every, at -> if (shown && every != null && at != null) at + every else null }
+            combine(isShown, refreshEvery, finishedAt) { shown, every, at -> if (shown && every != null && at != null) at to every else null }
                 .distinctUntilChanged()
-                .collectLatest { due ->
-                    if (due == null) return@collectLatest
-                    delay(due - clock())
+                .collectLatest { next ->
+                    val (at, every) = next ?: return@collectLatest
+                    // Not longer, should the phone's clock have been set back since.
+                    delay((at + every - clock()).coerceAtMost(every))
                     refresh()
                 }
         }
@@ -427,12 +428,12 @@ class LiveDashboard(
     fun goBack() {
         val target = history.removeLastOrNull()?.let(DashboardAddress::of) ?: return
         _canGoBack.value = history.isNotEmpty()
-        apply(target)
         // A link only says what it changes, but this is all there was.
         address = address.copy(timezone = target.timezone)
         pickedRefresh = target.refresh
         val tabs = (state.value.layout as? Placed.Tabs)?.tabs.orEmpty()
         if (tabs.isNotEmpty()) _state.update { it.copy(selectedTabs = it.selectedTabs - tabs.first().id) }
+        apply(target)
     }
 
     private fun apply(target: DashboardAddress) {

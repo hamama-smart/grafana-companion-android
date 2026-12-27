@@ -725,6 +725,25 @@ class LiveDashboardTest {
     }
 
     @Test
+    fun `goes on refreshing when the phone's clock is set back`() = runTest {
+        val source = FakeDashboards { dashboard(queryPanel(1), refresh = "10s") }
+        var offset = 0L
+        val live = LiveDashboard(
+            "abc", "d/abc", backgroundScope, source, inFront, background = StandardTestDispatcher(testScheduler),
+            clock = { NOW + offset + testScheduler.currentTime },
+        )
+        show(live, "panel-1")
+        pass(1_000)
+        inFront.value = false
+        pass(10_000)
+        offset = -HOUR
+        source.take()
+        inFront.value = true
+        pass(11_000)
+        assertEquals(listOf(1), source.take())
+    }
+
+    @Test
     fun `a panel loads again for what All is made from`() = runTest {
         val all = queryVariable("host", "x").copy(current = Choice.of(Choice.ALL), includeAll = true, allValue = "\$zone.*")
         val source = FakeDashboards { dashboard(queryPanel(1, "\$host"), queryPanel(2), variables = listOf(all, queryVariable("zone", "eu"))) }
