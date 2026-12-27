@@ -123,7 +123,7 @@ fun LivePanel(props: PanelProps, modifier: Modifier = Modifier) {
                 // Then there's nothing to wait for.
                 message == null && received.problem != null -> Unit
                 message == null -> Words(stringResource(R.string.dash_live_waiting), Modifier.fillMaxSize())
-                received.rows.isNotEmpty() -> TablePanel(remember(received.rows, props) { props.showing(received.rows) }, Modifier.fillMaxSize())
+                received.rows.isNotEmpty() -> TablePanel(remember(received.rows, props) { props.showing(frames = received.rows, isStreaming = true) }, Modifier.fillMaxSize())
                 else -> Code(message, if (display == Display.RAW) "text" else "json", props.isExpanded, aside.fillMaxSize())
             }
         }
@@ -169,9 +169,6 @@ private fun LiveMessage.written(display: Display): String = when (val v = value)
     is JSONArray -> if (display == Display.RAW) v.toString() else v.toString(2)
     else -> v.toString()
 }.take(MOST_TEXT)
-
-private fun PanelProps.showing(rows: List<DisplayFrame>) =
-    PanelProps(id, panel, rows, window, zone, isDark, interpolator, cursor = cursor, isExpanded = isExpanded, host = host, isStreaming = true)
 
 @Composable
 private fun Status(channel: String, received: Received, props: PanelProps, modifier: Modifier) {

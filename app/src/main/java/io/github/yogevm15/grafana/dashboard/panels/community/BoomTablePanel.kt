@@ -34,10 +34,7 @@ fun BoomTablePanel(props: PanelProps, modifier: Modifier = Modifier) {
     val table = remember(props) {
         val old = props.panel.options
         val panel = Panel(props.panel.key, props.panel.id, "table", props.panel.title, options = JSONObject().put("showHeader", !old.optBoolean("hide_headers")))
-        PanelProps(
-            props.id, panel, listOfNotNull(boomTable(props.frames, old, props.isDark, props.interpolator)), props.window, props.zone, props.isDark, props.interpolator, props.annotations, props.cursor,
-            props.isExpanded, props.host,
-        )
+        props.showing(panel, listOfNotNull(boomTable(props.frames, old, props.isDark, props.interpolator)))
     }
     TablePanel(table, modifier)
 }

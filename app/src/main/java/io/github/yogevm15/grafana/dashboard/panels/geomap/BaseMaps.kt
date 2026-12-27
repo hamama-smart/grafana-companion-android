@@ -6,6 +6,7 @@ import io.github.yogevm15.grafana.dashboard.model.text
 import io.github.yogevm15.grafana.dashboard.net.GrafanaRest
 import io.github.yogevm15.grafana.dashboard.vars.Interpolator
 import java.util.concurrent.ConcurrentHashMap
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONObject
 
 /** What the administrator of the server says about maps. */
@@ -37,12 +38,16 @@ internal class MapLook(val isDark: Boolean, val language: String, val colorsOf: 
     fun painted(isDark: Boolean = this.isDark, hasNames: Boolean = true) = PaintedTiles(colorsOf(isDark), hasNames, language)
 }
 
-/** The map below the data. */
-internal fun baseMap(options: JSONObject?, settings: MapSettings, look: MapLook, interpolator: Interpolator): TileSource {
+/** The map below the data. Null leaves the ground empty: who keeps maps on a server of their own may not want anyone else asked for them. */
+internal fun baseMap(options: JSONObject?, settings: MapSettings, look: MapLook, interpolator: Interpolator): TileSource? {
     val type = options?.text("type")
     val layer = if (type == null || type == "default" || settings.onlyDefault) settings.defaultLayer else options
+    if (layer?.text("type") == "protomaps" && isOwnFile(layer.obj("config"))) return null
     return tileSource(layer, settings, look, interpolator) ?: carto(null, settings, look)
 }
+
+private fun isOwnFile(config: JSONObject?): Boolean =
+    config?.text("url")?.toHttpUrlOrNull()?.host?.let { it != "protomaps.com" && !it.endsWith(".protomaps.com") } ?: (config?.text("url") != null)
 
 /** Where the tiles of a layer come from. Null when it's something else than tiles. */
 internal fun tileSource(layer: JSONObject?, settings: MapSettings, look: MapLook, interpolator: Interpolator): TileSource? {

@@ -41,7 +41,12 @@ class PanelProps(
     val rows: Int = 8,
     /** New data comes in several times a second, too often to move from one to the next. */
     val isStreaming: Boolean = false,
-)
+) {
+    /** For a panel that is drawn by another one: the same place and moment with other settings and data. */
+    fun showing(panel: Panel = this.panel, frames: List<DisplayFrame> = this.frames, isStreaming: Boolean = this.isStreaming) = PanelProps(
+        id, panel, frames, window, zone, isDark, interpolator, annotations, exemplars, cursor, isExpanded, host, columns, rows, isStreaming,
+    )
+}
 
 /** What a panel can ask of the screen around it. */
 interface PanelHost {

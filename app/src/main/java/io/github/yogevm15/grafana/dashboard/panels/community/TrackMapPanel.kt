@@ -31,10 +31,8 @@ fun TrackMapPanel(props: PanelProps, modifier: Modifier = Modifier) {
 }
 
 /** The same place on the screen with another panel and data. */
-internal fun PanelProps.with(panel: Panel, frames: List<Frame>): PanelProps = PanelProps(
-    id, panel, processFields(frames, panel.fieldConfig, FieldEnv(isDark, zone, interpolator, window.from, window.to, panel.type)), window, zone, isDark, interpolator,
-    annotations, cursor, isExpanded, host,
-)
+internal fun PanelProps.with(panel: Panel, frames: List<Frame>): PanelProps =
+    showing(panel, processFields(frames, panel.fieldConfig, FieldEnv(isDark, zone, interpolator, window.from, window.to, panel.type)))
 
 /** Points where both are known, by time. Zero and zero is what trackers send before they know. */
 internal fun trackOf(frames: List<DisplayFrame>): Frame? {
