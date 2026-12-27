@@ -95,7 +95,7 @@ fun chartFromArgs(args: JSONObject, typeOf: (String) -> String?, now: Instant, z
     }
     val built = queries.mapIndexed { i, q ->
         JSONObject().also { o ->
-            if (dsType == "prometheus") o.put("range", true).put("instant", false).put("legendFormat", "__auto")
+            if (dsType in PROMETHEUS_TYPES) o.put("range", true).put("instant", false).put("legendFormat", "__auto")
             if (q.str("rawSql") != null) o.put("rawQuery", true).put("editorMode", "code").put("format", "time_series")
             q.keys().forEach { k -> o.put(k, q.get(k)) }
             o.put("refId", q.str("refId")?.takeIf { it.isNotEmpty() } ?: ('A' + i % 26).toString())
@@ -125,7 +125,7 @@ fun chartRequest(spec: ChartSpec): JSONObject {
         q.put("maxDataPoints", MAX_POINTS)
         q.put("intervalMs", interval)
         // Prometheus backends read the legend template; the web resolves the rest itself.
-        if (q.str("legendFormat") == "__auto" && spec.datasourceType != "prometheus") q.remove("legendFormat")
+        if (q.str("legendFormat") == "__auto" && spec.datasourceType !in PROMETHEUS_TYPES) q.remove("legendFormat")
     }
     return JSONObject()
         .put("from", spec.from.toString())

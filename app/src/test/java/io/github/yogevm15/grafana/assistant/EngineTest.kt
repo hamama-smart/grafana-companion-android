@@ -463,4 +463,16 @@ class ToolFilterTest {
         assertTrue(p.has("${'$'}defs"))
         assertFalse(p.has("extra"))
     }
+
+    @Test
+    fun `Prometheus of a cloud provider is Prometheus too`() {
+        val types = setOf("grafana-amazonprometheus-datasource")
+        assertTrue(isAvailable("query_prometheus", types, emptySet()))
+        assertTrue(isAvailable("list_prometheus_metric_names", setOf("grafana-azureprometheus-datasource"), emptySet()))
+        val args = JSONObject("""{"datasourceUid":"amp","queries":[{"expr":"up"}]}""")
+        val spec = chartFromArgs(args, { types.single() }, java.time.Instant.EPOCH, java.time.ZoneOffset.UTC)
+        val query = org.json.JSONArray(spec.queries).getJSONObject(0)
+        assertTrue(query.getBoolean("range"))
+        assertEquals("__auto", chartRequest(spec).getJSONArray("queries").getJSONObject(0).getString("legendFormat"))
+    }
 }

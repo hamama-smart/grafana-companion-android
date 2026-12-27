@@ -5,6 +5,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.unit.Dp
 import io.github.yogevm15.grafana.assistant.engine.ChartData
 import io.github.yogevm15.grafana.assistant.engine.ChartSpec
+import io.github.yogevm15.grafana.assistant.engine.PROMETHEUS_TYPES
 import io.github.yogevm15.grafana.assistant.engine.explorePath
 import io.github.yogevm15.grafana.assistant.net.Datasource
 import org.json.JSONArray
@@ -64,7 +65,7 @@ private val SQL = setOf("grafana-postgresql-datasource", "postgres", "mysql", "m
 /** The path of Explore with a query from an answer, or null when no data source here runs that language. */
 fun exploreQuery(language: String, code: String, datasources: List<Datasource>, orgId: Long): String? {
     val (types, field) = when (language) {
-        "promql" -> setOf("prometheus") to "expr"
+        "promql" -> PROMETHEUS_TYPES to "expr"
         "logql" -> setOf("loki") to "expr"
         "traceql" -> setOf("tempo") to "query"
         "sql" -> SQL to "rawSql"

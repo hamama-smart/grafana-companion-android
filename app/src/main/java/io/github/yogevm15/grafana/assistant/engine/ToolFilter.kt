@@ -13,8 +13,11 @@ private val READ_NAME = Regex("^(get|list|search|query|find|describe|check|analy
 fun isReadOnlyTool(tool: McpTool): Boolean =
     tool.name in WRITE_TOOLS_ALLOWED || (tool.readOnlyHint ?: READ_NAME.containsMatchIn(tool.name))
 
+/** Prometheus itself and those of cloud providers, which have data sources of their own. */
+val PROMETHEUS_TYPES = setOf("prometheus", "grafana-amazonprometheus-datasource", "grafana-azureprometheus-datasource")
+
 private val NEEDS = listOf(
-    Regex("prometheus") to setOf("prometheus"),
+    Regex("prometheus") to PROMETHEUS_TYPES,
     Regex("loki") to setOf("loki"),
     Regex("tempo") to setOf("tempo"),
     Regex("pyroscope") to setOf("grafana-pyroscope-datasource"),
