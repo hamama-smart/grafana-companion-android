@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.nativeClipboardManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.semantics.SemanticsActions
@@ -1102,6 +1103,19 @@ class ScreenTest {
             clean.setClipEntry(null)
             assertEquals(null, copied)
         }
+    }
+
+    @Test
+    fun `text fields can ask the clipboard whether there is something to paste`() {
+        val manager = rule.activity.getSystemService(android.content.ClipboardManager::class.java)
+        val real = object : androidx.compose.ui.platform.AndroidClipboard {
+            override val clipboardManager get() = manager
+            override suspend fun getClipEntry() = null
+            override suspend fun setClipEntry(clipEntry: androidx.compose.ui.platform.ClipEntry?) = Unit
+        }
+        val clean: androidx.compose.ui.platform.Clipboard = io.github.yogevm15.grafana.assistant.ui.CleanClipboard(real)
+        // Anything but Android's own kind ends the app here, as soon as a word in a text field is picked.
+        assertEquals(manager, clean.nativeClipboardManager)
     }
 
     @Test

@@ -45,6 +45,7 @@ fun parseV2(
         tags = spec.arr("tags")?.strings().orEmpty(),
         timezone = time.text("timezone"),
         time = TimeRange(time.text("from") ?: "now-6h", time.text("to") ?: "now"),
+        weekStart = weekStart(time.text("weekStart")),
         refresh = time.text("autoRefresh"),
         refreshIntervals = time.arr("autoRefreshIntervals")?.strings().orEmpty(),
         hideTimePicker = time.optBoolean("hideTimepicker"),

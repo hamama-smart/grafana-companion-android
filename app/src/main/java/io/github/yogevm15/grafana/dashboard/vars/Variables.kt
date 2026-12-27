@@ -115,7 +115,7 @@ class Variables(
     private var sources: DataSources? = null
     private val sourcesTurn = Mutex()
     private var isSourcesOld = true
-    private var moment = Moment(dashboard.time, Instant.now(), ZoneId.systemDefault())
+    private var moment = Moment(dashboard.time, Instant.now(), ZoneId.systemDefault(), dashboard.weekStart)
 
     init {
         val shared = dashboard.variables.mapTo(HashSet()) { it.name }
@@ -139,7 +139,7 @@ class Variables(
 
     /** Loads the options, all of them or only those that depend on the time ([onlyTimeDependent]). A failure is kept in the variable's state. */
     suspend fun load(range: TimeRange, now: Instant, zone: ZoneId, onlyTimeDependent: Boolean = false) {
-        val at = Moment(range, now, zone)
+        val at = Moment(range, now, zone, dashboard.weekStart)
         if (!onlyTimeDependent) synchronized(lock) { isSourcesOld = true }
         val stale = variables.values.filter { !onlyTimeDependent || it is Variable.Query && it.refresh == Variable.Refresh.ON_TIME_CHANGE }.map { it.name }
         // An automatic interval is only worked out when it's used, but then others may depend on it.
@@ -158,12 +158,12 @@ class Variables(
                 s.copy(choice = if (variable is Variable.Listed && tidy.options.isEmpty()) variable.settle(tidy, s.options) else tidy)
             }
         }
-        run(emptyList(), dependentOn(name) - name, Moment(range, now, zone))
+        run(emptyList(), dependentOn(name) - name, Moment(range, now, zone, dashboard.weekStart))
     }
 
     suspend fun setFilters(name: String, filters: List<AdHocFilter>, range: TimeRange, now: Instant, zone: ZoneId) {
         change(name) { it.copy(filters = filters) }
-        run(emptyList(), dependentOn(name) - name, Moment(range, now, zone))
+        run(emptyList(), dependentOn(name) - name, Moment(range, now, zone, dashboard.weekStart))
     }
 
     /** Names and values to offer for a filter of an ad hoc variable. */
@@ -178,7 +178,7 @@ class Variables(
     }
 
     /** Knows the variables as they are now, and Grafana's own such as `__from`, `__range` and `__dashboard`. */
-    fun interpolator(range: TimeRange, now: Instant, zone: ZoneId): Interpolator = interpolator(Moment(range, now, zone))
+    fun interpolator(range: TimeRange, now: Instant, zone: ZoneId): Interpolator = interpolator(Moment(range, now, zone, dashboard.weekStart))
 
     /** The filters of ad hoc variables, by the UID of their data source. Known once [load] has run. */
     fun adHocFilters(): Map<String, List<AdHocFilter>> {

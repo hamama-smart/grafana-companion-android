@@ -1,7 +1,9 @@
 package io.github.yogevm15.grafana.dashboard
 
 import io.github.yogevm15.grafana.assistant.net.HttpStatusException
+import io.github.yogevm15.grafana.dashboard.load.Placed
 import io.github.yogevm15.grafana.dashboard.load.arrange as arrangeAsGrafana
+import io.github.yogevm15.grafana.dashboard.load.parseClassic
 import io.github.yogevm15.grafana.dashboard.model.AnnotationQuery
 import io.github.yogevm15.grafana.dashboard.model.Choice
 import io.github.yogevm15.grafana.dashboard.model.Condition
@@ -13,6 +15,7 @@ import io.github.yogevm15.grafana.dashboard.model.Panel
 import io.github.yogevm15.grafana.dashboard.model.PanelQuery
 import io.github.yogevm15.grafana.dashboard.model.QueryOptions
 import io.github.yogevm15.grafana.dashboard.model.Repeat
+import io.github.yogevm15.grafana.dashboard.model.Section
 import io.github.yogevm15.grafana.dashboard.model.ShowIf
 import io.github.yogevm15.grafana.dashboard.model.Transformation
 import io.github.yogevm15.grafana.dashboard.model.Variable
@@ -23,11 +26,13 @@ import io.github.yogevm15.grafana.dashboard.query.TimeWindow
 import io.github.yogevm15.grafana.dashboard.state.DashboardAddress
 import io.github.yogevm15.grafana.dashboard.state.DashboardProblem
 import io.github.yogevm15.grafana.dashboard.state.LiveDashboard
+import io.github.yogevm15.grafana.dashboard.ui.selectedTab
 import io.github.yogevm15.grafana.data.UnauthorizedException
 import io.github.yogevm15.grafana.util.GrafanaUrls
 import io.github.yogevm15.grafana.util.TimeRange
 import java.io.IOException
 import java.net.URLDecoder
+import java.time.Instant
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -57,10 +62,10 @@ class LiveDashboardTest {
 
     private fun dashboard(
         vararg panels: Panel, variables: List<Variable> = emptyList(), refresh: String? = null, time: TimeRange = TimeRange("now-6h", "now"),
-        annotations: List<AnnotationQuery> = emptyList(), repeat: String? = null,
+        annotations: List<AnnotationQuery> = emptyList(), repeat: String? = null, layout: Layout? = null,
     ) = Dashboard(
         "abc", "Web servers", variables = variables, refresh = refresh, time = time, panels = panels.associateBy { it.key }, annotations = annotations,
-        layout = Layout.Grid(panels.map { GridItem(it.key, 0, 0, 24, 8, repeat?.takeIf { r -> "\$$r" in it.title }?.let(::Repeat)) }),
+        layout = layout ?: Layout.Grid(panels.map { GridItem(it.key, 0, 0, 24, 8, repeat?.takeIf { r -> "\$$r" in it.title }?.let(::Repeat)) }),
     )
 
     private fun TestScope.open(source: FakeDashboards, path: String = "d/abc") = LiveDashboard(
@@ -665,6 +670,77 @@ class LiveDashboardTest {
         assertFalse(live.canGoBack.value)
         assertEquals(TimeRange("now-6h", "now"), live.state.value.range)
         assertEquals(listOf("a", "x"), live.state.value.variables.map { it.choice.values.single() })
+    }
+
+    @Test
+    fun `back from a link to another tab shows the first one again`() = runTest {
+        val source = FakeDashboards {
+            dashboard(
+                queryPanel(1), queryPanel(2), layout = Layout.Tabs(listOf(1, 2).map { Section("Tab $it", Layout.Grid(listOf(GridItem("panel-$it", 0, 0, 24, 8)))) }),
+            )
+        }.apply { arranging = { dashboard, variables, span -> arrangeAsGrafana(dashboard, variables, span) } }
+        val live = open(source)
+        pass(500)
+        val first = live.path()
+        live.go("d/abc?dtab=tab-2&refresh=30s&timezone=utc")
+        pass(500)
+        assertTrue(live.path(), "dtab=tab-2" in live.path())
+        live.goBack()
+        pass(500)
+        assertEquals(first, live.path())
+        assertNull(live.state.value.refresh)
+    }
+
+    @Test
+    fun `tabs have the names that Grafana gives them in the address`() = runTest {
+        val titles = listOf("Overview", "Disk & I/O", "רשת", "CPU", "CPU")
+        val source = FakeDashboards {
+            dashboard(queryPanel(1), layout = Layout.Tabs(titles.map { Section(it, Layout.Grid(listOf(GridItem("panel-1", 0, 0, 24, 8)))) }))
+        }.apply { arranging = { dashboard, variables, span -> arrangeAsGrafana(dashboard, variables, span) } }
+        fun LiveDashboard.tab() = (state.value.layout as Placed.Tabs).tabs.let { selectedTab(it, state.value.selectedTabs) }
+        mapOf("disk-io" to 1, "רשת" to 2, "CPU" to 3, "CPU__2" to 4).forEach { (name, index) ->
+            val live = open(source)
+            pass(500)
+            val tabs = (live.state.value.layout as Placed.Tabs).tabs
+            live.selectTab(tabs[0].id, tabs[index].id)
+            assertEquals(name, DashboardAddress.of(live.path())!!.tab)
+            val again = open(source, live.path())
+            pass(500)
+            assertEquals(name, index, again.tab())
+        }
+        // Since 13.1 the web says it in full.
+        assertEquals(1, open(source, "d/abc?dtab=Disk-%26-I%2FO").also { pass(500) }.tab())
+        assertEquals(0, open(source, "d/abc?dtab=gone").also { pass(500) }.tab())
+    }
+
+    @Test
+    fun `a week starts on Sunday, or as the dashboard says`() = runTest {
+        // NOW is a Sunday.
+        mapOf("" to "2026-12-27", ""","weekStart":"browser" """ to "2026-12-27", ""","weekStart":"monday" """ to "2026-12-21").forEach { (setting, start) ->
+            val json = JSONObject("""{"title":"T","timezone":"utc","time":{"from":"now/w","to":"now"}$setting}""")
+            val live = open(FakeDashboards { parseClassic("abc", json) })
+            pass(500)
+            assertEquals("${start}T00:00:00Z", Instant.ofEpochMilli(live.state.value.window.from).toString())
+        }
+    }
+
+    @Test
+    fun `goes on refreshing when the phone's clock is set back`() = runTest {
+        val source = FakeDashboards { dashboard(queryPanel(1), refresh = "10s") }
+        var offset = 0L
+        val live = LiveDashboard(
+            "abc", "d/abc", backgroundScope, source, inFront, background = StandardTestDispatcher(testScheduler),
+            clock = { NOW + offset + testScheduler.currentTime },
+        )
+        show(live, "panel-1")
+        pass(1_000)
+        inFront.value = false
+        pass(10_000)
+        offset = -HOUR
+        source.take()
+        inFront.value = true
+        pass(11_000)
+        assertEquals(listOf(1), source.take())
     }
 
     @Test

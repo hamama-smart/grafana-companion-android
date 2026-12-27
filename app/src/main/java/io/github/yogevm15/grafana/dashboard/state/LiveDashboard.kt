@@ -7,7 +7,6 @@ import io.github.yogevm15.grafana.dashboard.frame.Frame
 import io.github.yogevm15.grafana.dashboard.frame.QueryNotice
 import io.github.yogevm15.grafana.dashboard.load.Placed
 import io.github.yogevm15.grafana.dashboard.load.PlacedPanel
-import io.github.yogevm15.grafana.dashboard.load.PlacedSection
 import io.github.yogevm15.grafana.dashboard.load.UnreadableDashboard
 import io.github.yogevm15.grafana.dashboard.load.allPanels
 import io.github.yogevm15.grafana.dashboard.load.findPanel
@@ -37,6 +36,7 @@ import io.github.yogevm15.grafana.data.UnauthorizedException
 import io.github.yogevm15.grafana.util.TimeRange
 import java.io.IOException
 import java.time.DateTimeException
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.coroutines.ContinuationInterceptor
@@ -202,11 +202,12 @@ class LiveDashboard(
     init {
         val isShown = whileUsed(_state.subscriptionCount.map { it > 0 })
         scope.launch {
-            combine(isShown, refreshEvery, finishedAt) { shown, every, at -> if (shown && every != null && at != null) at + every else null }
+            combine(isShown, refreshEvery, finishedAt) { shown, every, at -> if (shown && every != null && at != null) at to every else null }
                 .distinctUntilChanged()
-                .collectLatest { due ->
-                    if (due == null) return@collectLatest
-                    delay(due - clock())
+                .collectLatest { next ->
+                    val (at, every) = next ?: return@collectLatest
+                    // Not longer, should the phone's clock have been set back since.
+                    delay((at + every - clock()).coerceAtMost(every))
                     refresh()
                 }
         }
@@ -320,8 +321,9 @@ class LiveDashboard(
 
     private fun window(): TimeWindow {
         val now = moment.now
-        val to = parseTime(range.to, now, zone, roundUp = true) ?: now.toEpochMilli()
-        val from = parseTime(range.from, now, zone, roundUp = false) ?: (to - 6 * HOUR_MS)
+        val weekStart = dashboard?.weekStart ?: DayOfWeek.SUNDAY
+        val to = parseTime(range.to, now, zone, roundUp = true, weekStart) ?: now.toEpochMilli()
+        val from = parseTime(range.from, now, zone, roundUp = false, weekStart) ?: (to - 6 * HOUR_MS)
         return TimeWindow(minOf(from, to), maxOf(from, to))
     }
 
@@ -380,13 +382,10 @@ class LiveDashboard(
         if (panel != null) _state.update { it.copy(openPanel = it.layout?.findPanel(panel)?.id) }
         if (tab != null) {
             val tabs = (state.value.layout as? Placed.Tabs)?.tabs.orEmpty()
-            tabs.firstOrNull { it.slug(interpolator) == tab }?.let { found ->
-                _state.update { it.copy(selectedTabs = it.selectedTabs + (tabs.first().id to found.id)) }
-            }
+            val index = DashboardAddress.tabIndex(tabs.map { interpolator.replace(it.title, it.scoped) }, tab)
+            if (index >= 0) _state.update { it.copy(selectedTabs = it.selectedTabs + (tabs.first().id to tabs[index].id)) }
         }
     }
-
-    private fun PlacedSection.slug(interpolator: Interpolator) = DashboardAddress.slugOf(interpolator.replace(title, scoped))
 
     // The address
 
@@ -405,8 +404,8 @@ class LiveDashboard(
             variables = parameters(),
             panel = (panel ?: state.openPanel?.let(placed::get))?.path ?: wantedPanel,
             tab = wantedTab ?: tabs?.firstOrNull()?.let { first ->
-                val selected = state.selectedTabs[first.id]?.takeIf { it != first.id }
-                tabs.firstOrNull { it.id == selected }?.slug(state.interpolator)
+                val selected = tabs.indexOfFirst { it.id == state.selectedTabs[first.id] }
+                if (selected <= 0) null else DashboardAddress.tabName(tabs.map { state.interpolator.replace(it.title, it.scoped) }, selected)
             },
         ).toPath()
     }
@@ -429,6 +428,11 @@ class LiveDashboard(
     fun goBack() {
         val target = history.removeLastOrNull()?.let(DashboardAddress::of) ?: return
         _canGoBack.value = history.isNotEmpty()
+        // A link only says what it changes, but this is all there was.
+        address = address.copy(timezone = target.timezone)
+        pickedRefresh = target.refresh
+        val tabs = (state.value.layout as? Placed.Tabs)?.tabs.orEmpty()
+        if (tabs.isNotEmpty()) _state.update { it.copy(selectedTabs = it.selectedTabs - tabs.first().id) }
         apply(target)
     }
 
