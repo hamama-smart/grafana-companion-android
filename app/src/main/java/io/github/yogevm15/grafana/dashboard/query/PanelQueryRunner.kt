@@ -266,7 +266,13 @@ class PanelQueryRunner internal constructor(
     ): Part {
         val env = QueryEnv(source, context.interpolator, scoped, context.adHocFilters[source.uid].orEmpty())
         val span = step.window.span.takeIf { context.range.to.startsWith("now") }
-        val local = LocalEnv(rest, step.window, context.now.toEpochMilli(), step.intervalMs, step.points, feeds, step.liveRows, span, clock)
+        val local = LocalEnv(
+            rest, step.window, context.now.toEpochMilli(), step.intervalMs, step.points, feeds, step.liveRows, span, clock,
+            find = { uid -> dataSources().all.firstOrNull { it.uid == uid } },
+            ask = { other, models ->
+                requests.query(other.type, models.map { sendable(it, it.text("refId")!!, other, step) }, step.window, headers(listOf(other), panel, context))
+            },
+        )
         val live = ArrayList<Pair<Int, LiveQuery>>()
         val frames = ArrayList<Pair<Int, Frame>>()
         val problems = ArrayList<Pair<Int, QueryProblem>>()
@@ -275,7 +281,7 @@ class PanelQueryRunner internal constructor(
             if (query.isHidden) continue
             val answer = answerLocally(query, env, local)
             if (answer == null) {
-                Dialect.of(source, query.model).prepare(query, queries, env)?.let { send += query to sendable(it, query, source, step) }
+                Dialect.of(source, query.model).prepare(query, queries, env)?.let { send += query to sendable(it, query.refId, source, step) }
                 continue
             }
             answer.frames.mapTo(frames) { query.index to it.from(source) }
@@ -318,7 +324,7 @@ class PanelQueryRunner internal constructor(
                 val env = QueryEnv(t.source!!, context.interpolator, scoped + t.scoped, context.adHocFilters[t.source.uid].orEmpty())
                 val same = targets.filter { it.source === t.source }.map { it.query }
                 val model = Dialect.of(t.source, t.query.model).prepare(t.query, same, env) ?: t.query.model
-                sendable(model, t.query, t.source, step).put("hide", t.query.isHidden)
+                sendable(model, t.query.refId, t.source, step).put("hide", t.query.isHidden)
             }
         }
         val sources = targets.mapNotNull { it.source }.distinct()
@@ -354,8 +360,8 @@ class PanelQueryRunner internal constructor(
         return Part(frames.filteredBy(filters).map { index to it })
     }
 
-    private fun sendable(model: JSONObject, query: SourceQuery, source: DataSourceInfo, step: Step): JSONObject = model.with("hide" to null)
-        .put("refId", query.refId).put("datasource", JSONObject().put("type", source.type).put("uid", source.uid))
+    private fun sendable(model: JSONObject, refId: String, source: DataSourceInfo, step: Step): JSONObject = model.with("hide" to null)
+        .put("refId", refId).put("datasource", JSONObject().put("type", source.type).put("uid", source.uid))
         .put("intervalMs", step.intervalMs).put("maxDataPoints", step.points)
 
     /** What Grafana notes down about a query, and what its cache goes by. */
@@ -417,7 +423,7 @@ class PanelQueryRunner internal constructor(
         val frames = answerLocally(sent, env, local)?.frames ?: run {
             val model = dialect!!.prepare(sent, listOf(sent), env) ?: return emptyList()
             val headers = dialect.headers + headers(listOf(env.source), null, context)
-            val answers = requests.query(env.source.type, listOf(sendable(model, sent, env.source, step)), window, headers)
+            val answers = requests.query(env.source.type, listOf(sendable(model, sent.refId, env.source, step)), window, headers)
             framesOf(answers, listOf(sent)).frames.map { it.second }
         }
         return readAnnotations(env.source, query, frames)

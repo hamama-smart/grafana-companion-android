@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Read aloud by screen readers. All texts and values of the drawing follow. -->
+    <string name="dash_canvas_description">Canvas: %1$s</string>
+    <!-- Shown for a button in a dashboard that would change something on another server. -->
+    <string name="dash_canvas_action">This starts an action. Open the dashboard in Grafana to use it.</string>
+</resources>
