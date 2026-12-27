@@ -186,6 +186,11 @@ class CommunityDataTest {
         assertEquals(12, hoursOf(shown(listOf(frame)).single(), JSONObject("""{"from":"8","to":"20"}"""), TimeWindow(NOW - day, NOW), UTC)!!.rows)
     }
 
+    @Test fun rowsWithTheSameNameAreOneTile() {
+        val table = Frame(fields = listOf(texts("host", "web", "web", "db"), numbers("used", 10, 30, 20)))
+        assertEquals(listOf("web" to 10.0, "db" to 20.0), treeOf(shown(listOf(table)), JSONObject(), false).leaves().map { it.name to it.value }.toList())
+    }
+
     @Test fun tasksAreInOrder() {
         val frame = Frame(fields = listOf(texts("name", "b", "a", "b", "old"), Field("from", FieldType.TIME, listOf(NOW - 1, NOW - 9, NOW - 20, NOW - day)), Field("to", FieldType.TIME, listOf(null, NOW, NOW - 15, NOW - day + 1))))
         val tasks = tasksOf(shown(listOf(frame)).single(), JSONObject("""{"sortBy":"startTime"}"""), false)!!

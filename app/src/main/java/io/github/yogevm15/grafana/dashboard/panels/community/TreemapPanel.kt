@@ -83,11 +83,14 @@ internal fun treeOf(frames: List<DisplayFrame>, options: JSONObject, isDark: Boo
         val details = labels.mapNotNull(frame::field)
         val separator = names.config.custom.text("separator")
         hasAny = true
+        val seen = HashSet<TreeNode>()
         for (row in 0 until frame.rows) {
             val label = textOf(names.field.values.getOrNull(row))
             val path = if (separator == null) listOf(label) else label.removeSuffix(separator).split(separator)
             val group = groups?.at(row)?.full?.ifEmpty { null }
-            root.leaf(listOf(frame.name.orEmpty()) + listOfNotNull(group) + path).apply {
+            val leaf = root.leaf(listOf(frame.name.orEmpty()) + listOfNotNull(group) + path)
+            // On the web, the first of several rows with the same name is the one that's shown.
+            if (seen.add(leaf)) leaf.apply {
                 value = numberOf(sizes.field.values.getOrNull(row))
                 text = sizes.at(row).full
                 color = colors.at(row).color
