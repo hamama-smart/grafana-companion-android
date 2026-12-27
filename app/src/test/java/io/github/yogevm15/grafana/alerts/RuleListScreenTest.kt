@@ -135,5 +135,9 @@ class RuleListScreenTest {
         waitForText("Can't reach Grafana")
         rule.onNodeWithText("All quiet").assertDoesNotExist()
         rule.onNodeWithText("Firing  0").assertIsDisplayed()
+        // Neither to someone who only wants to see what fires.
+        rule.onNodeWithText("Firing  0").performClick()
+        waitForText("No matches")
+        rule.onNodeWithText("All quiet").assertDoesNotExist()
     }
 }

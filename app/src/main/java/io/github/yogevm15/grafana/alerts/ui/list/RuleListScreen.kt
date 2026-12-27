@@ -302,7 +302,7 @@ private fun Rules(
             }
             if (list.shown == 0) wide("nothing") {
                 val action = StateAction(stringResource(R.string.action_clear_filters), onClear)
-                if (!isSearching && filter.cleared().copy(statuses = setOf(RuleStatus.FIRING)) == filter) {
+                if (problem == null && !isSearching && filter.cleared().copy(statuses = setOf(RuleStatus.FIRING)) == filter) {
                     StateMessage(Icons.Rounded.Check, stringResource(R.string.alerts_list_quiet_title), text = quietText(list), action = action)
                 } else {
                     StateMessage(
