@@ -564,6 +564,19 @@ class AppViewModelTest {
     }
 
     @Test
+    fun `doesn't go on saying that nothing fires when Grafana can't tell`() {
+        grafana.isFiring = false
+        val vm = signedIn()
+        assertEquals(0, vm.state.value.alerts?.size)
+        grafana.alertsAnswer = 500
+        vm.refresh()
+        waitFor("no word about alerts") { vm.state.value.run { !isRefreshing && alerts == null } }
+        grafana.alertsAnswer = 200
+        vm.refresh()
+        waitFor("all fine again") { vm.state.value.alerts?.size == 0 }
+    }
+
+    @Test
     fun `alerts stay when one request for them fails, and are asked for again`() {
         val vm = signedIn()
         assertEquals(listOf("Disk full"), vm.state.value.alerts?.map { it.name })

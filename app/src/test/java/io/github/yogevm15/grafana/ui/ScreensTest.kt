@@ -1,5 +1,6 @@
 package io.github.yogevm15.grafana.ui
 
+import android.text.BidiFormatter
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,15 +16,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.WindowInsets
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
@@ -186,4 +193,18 @@ class ScreensTest {
         }
         rule.onNodeWithText("Connect").assertIsDisplayed()
     }
+
+    @Test
+    fun `nothing is said to be quiet while Grafana can't be reached`() {
+        var state by mutableStateOf(Fakes.ready.copy(alerts = emptyList()))
+        rule.setContent { GrafanaCompanionTheme(darkTheme = false, wallpaperColors = false) { HomeScreen(state, HomeActions(), PaddingValues()) } }
+        rule.onNodeWithText("No alerts are firing").assertIsDisplayed()
+        state = state.copy(refreshProblem = timedOut)
+        rule.waitForIdle()
+        rule.onNodeWithText("No alerts are firing").assertDoesNotExist()
+        state = state.copy(alerts = Fakes.alerts)
+        rule.waitForIdle()
+        rule.onNodeWithText("Disk almost full").assertExists()
+    }
+
 }

@@ -124,4 +124,16 @@ class RuleListScreenTest {
         waitForText("KubePodCrashLooping", isThere = false)
         rule.onNodeWithContentDescription("Filter, 1 in use").assertExists()
     }
+
+    @Test
+    fun `old news aren't called quiet`() {
+        val calm = alerts.state.value.rules!!.map { it.copy(state = RuleState.NORMAL, error = null, instances = emptyList()) }
+        alerts.state.value = alerts.state.value.copy(rules = calm)
+        show()
+        waitForText("All quiet")
+        alerts.state.value = alerts.state.value.copy(problem = AlertsProblem.Offline)
+        waitForText("Can't reach Grafana")
+        rule.onNodeWithText("All quiet").assertDoesNotExist()
+        rule.onNodeWithText("Firing  0").assertIsDisplayed()
+    }
 }

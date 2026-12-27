@@ -18,6 +18,7 @@ class FakeGrafana : Dispatcher() {
     @Volatile var userAnswer = 200
     @Volatile var userDelayMs = 0L
     @Volatile var alertsAnswer = 200
+    @Volatile var isFiring = true
     @Volatile var starDelayMs = 0L
     @Volatile var hasNewDashboard = false
     val alertRequests = AtomicInteger()
@@ -53,7 +54,7 @@ class FakeGrafana : Dispatcher() {
             ).setHeadersDelay(searchDelayMs, TimeUnit.MILLISECONDS)
             path.contains("alertmanager") -> {
                 alertRequests.incrementAndGet()
-                json("""[{"labels":{"alertname":"Disk full"},"annotations":{},"status":{"state":"active"}}]""").setResponseCode(alertsAnswer)
+                json(if (isFiring) """[{"labels":{"alertname":"Disk full"},"annotations":{},"status":{"state":"active"}}]""" else "[]").setResponseCode(alertsAnswer)
             }
             path.contains("grafana-assistant-app") -> json("""{"configured":true,"defaultModel":"m","models":[]}""")
             else -> MockResponse().setResponseCode(404)

@@ -156,7 +156,8 @@ fun HomeScreen(
                     if (state.offersAssistant) {
                         fullWidth("ask") { AskBox(actions.onAsk, Modifier.padding(bottom = 4.dp)) }
                     }
-                    state.alerts?.let { alerts(it, state.offersAssistant, rowColumns, rowSpan, actions) }
+                    // That nothing fires is only worth saying when it is known now.
+                    state.alerts?.takeIf { it.isNotEmpty() || problem == null }?.let { alerts(it, state.offersAssistant, rowColumns, rowSpan, actions) }
                     content(state, rowColumns, rowSpan, cardSpan, actions)
                 }
             }

@@ -490,7 +490,12 @@ class AppViewModel(
                     launch {
                         // Without an answer the alerts known so far stay.
                         quietly {
-                            val alerts = api.firingAlerts(base)
+                            val alerts = try {
+                                api.firingAlerts(base)
+                            } catch (e: GrafanaApiException) {
+                                apply { it.withoutQuiet() }
+                                throw e
+                            }
                             apply { it.copy(alerts = alerts) }
                         }
                     }
@@ -518,6 +523,9 @@ class AppViewModel(
             apply { it.copy(isRefreshing = false, isCheckingAssistant = false) }
         }
     }
+
+    /** Grafana can't tell what fires. Known alerts are worth showing, but not that there are none. */
+    private fun AppState.withoutQuiet() = if (alerts?.isEmpty() == true) copy(alerts = null) else this
 
     /** Keeps the session as it is when nothing about the user is new, as screens depend on it. */
     private fun AppState.withUser(base: HttpUrl, new: GrafanaUser): AppState {
@@ -582,6 +590,7 @@ class AppViewModel(
         } catch (_: UnauthorizedException) {
             if (epoch == started) onSessionExpired()
         } catch (_: GrafanaApiException) {
+            if (epoch == started) _state.update { it.withoutQuiet() }
         } catch (_: IOException) {
         }
     }
