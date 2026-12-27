@@ -1,12 +1,15 @@
 package io.github.yogevm15.grafana.dashboard.panels.content
 
+import io.github.yogevm15.grafana.alerts.LabelMatcher
+import io.github.yogevm15.grafana.alerts.data.LabelTest
+import io.github.yogevm15.grafana.alerts.data.epoch
+import io.github.yogevm15.grafana.alerts.data.texts
 import io.github.yogevm15.grafana.assistant.engine.arr
 import io.github.yogevm15.grafana.assistant.engine.obj
 import io.github.yogevm15.grafana.assistant.engine.objects
 import io.github.yogevm15.grafana.assistant.engine.strings
 import io.github.yogevm15.grafana.dashboard.model.asDouble
 import io.github.yogevm15.grafana.dashboard.model.text
-import java.time.OffsetDateTime
 import org.json.JSONObject
 
 /** Worst first. */
@@ -52,11 +55,6 @@ internal fun parseRules(json: JSONObject): List<AlertRule> = json.obj("data")?.a
     }
 }
 
-private fun JSONObject?.texts(): Map<String, String> = this?.keys()?.asSequence()?.associateWith { opt(it)?.toString().orEmpty() }.orEmpty()
-
-/** Null also for the year 1, which stands for never. */
-internal fun epoch(text: String?): Long? = text?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }?.takeIf { it > 0 }
-
 internal class AlertListOptions(json: JSONObject, fill: (String) -> String) {
     val isStat = json.text("viewMode") == "stat"
     val groupBy = if (json.text("groupMode") == "custom") json.arr("groupBy")?.strings().orEmpty() else emptyList()
@@ -84,27 +82,12 @@ internal class AlertListOptions(json: JSONObject, fill: (String) -> String) {
     }
 }
 
-internal class LabelMatcher(val name: String, val operator: String, val value: String) {
-    private val regex = if (operator.endsWith("~") || operator == "=~") runCatching { Regex(value) }.getOrNull() else null
-
-    fun matches(labels: Map<String, String>): Boolean {
-        val label = labels[name].orEmpty()
-        return when (operator) {
-            "=" -> label == value
-            "!=" -> label != value
-            "=~" -> regex?.matches(label) == true
-            else -> regex?.matches(label) != true
-        }
-    }
-}
-
 private val MATCHER = Regex("([a-zA-Z_][\\w.]*)\\s*(=~|!~|!=|=)\\s*(?:\"((?:[^\"\\\\]|\\\\.)*)\"|([^,}\\s]+))")
 
 /** Such as `{severity="critical", team=~"a|b"}`, also without the braces. */
-internal fun parseMatchers(text: String): List<LabelMatcher> = MATCHER.findAll(text).map { m ->
-    LabelMatcher(
-        m.groupValues[1], m.groupValues[2], m.groupValues[3].replace("\\\"", "\"").replace("\\\\", "\\").ifEmpty { m.groupValues[4] },
-    )
+internal fun parseMatchers(text: String): List<LabelTest> = MATCHER.findAll(text).map { m ->
+    val value = m.groupValues[3].replace("\\\"", "\"").replace("\\\\", "\\").ifEmpty { m.groupValues[4] }
+    LabelTest(LabelMatcher(m.groupValues[1], value, isRegex = m.groupValues[2].endsWith("~"), isEqual = m.groupValues[2].startsWith("=")))
 }.toList()
 
 private val HIDDEN_STATES = setOf(AlertState.ERROR, AlertState.NO_DATA)

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- How an alert rule works. The first value is the letter of a query, such as "A", or one of these texts. -->
+    <string name="alerts_data_last">Last value of %1$s</string>
+    <string name="alerts_data_mean">Average of %1$s</string>
+    <string name="alerts_data_min">Lowest value of %1$s</string>
+    <string name="alerts_data_max">Highest value of %1$s</string>
+    <string name="alerts_data_sum">Sum of %1$s</string>
+    <string name="alerts_data_count">Number of values of %1$s</string>
+    <string name="alerts_data_median">Median of %1$s</string>
+    <string name="alerts_data_diff">Change of %1$s</string>
+    <string name="alerts_data_resampled">%1$s, one value every %2$s</string>
+    <string name="alerts_data_above">%1$s is above %2$s</string>
+    <string name="alerts_data_at_least">%1$s is at least %2$s</string>
+    <string name="alerts_data_below">%1$s is below %2$s</string>
+    <string name="alerts_data_at_most">%1$s is at most %2$s</string>
+    <string name="alerts_data_equal">%1$s is %2$s</string>
+    <string name="alerts_data_not_equal">%1$s is not %2$s</string>
+    <string name="alerts_data_within">%1$s is between %2$s and %3$s</string>
+    <string name="alerts_data_outside">%1$s is not between %2$s and %3$s</string>
+    <string name="alerts_data_no_value">%1$s has no value</string>
+    <!-- Between two conditions. -->
+    <string name="alerts_data_and">and</string>
+    <string name="alerts_data_or">or</string>
+</resources>
