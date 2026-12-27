@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dash_table_sort">Sort</string>
+    <string name="dash_table_not_sorted">Not sorted</string>
+    <string name="dash_table_sorted_up">Sorted, lowest first</string>
+    <string name="dash_table_sorted_down">Sorted, highest first</string>
+    <string name="dash_table_filter">Filter %1$s</string>
+    <string name="dash_table_filter_search">Search, or compare like &gt; 80</string>
+    <string name="dash_table_select_found">Select all found</string>
+    <string name="dash_table_empty_value">Empty</string>
+    <string name="dash_table_details">Show the whole row</string>
+    <string name="dash_table_row">Row %1$s of %2$s</string>
+    <string name="dash_table_previous">Previous row</string>
+    <string name="dash_table_next">Next row</string>
+    <string name="dash_table_copy">Copy %1$s</string>
+    <string name="dash_table_open_link">Open link</string>
+    <string name="dash_table_open_row">Show the table in this row</string>
+    <string name="dash_table_close_row">Hide the table in this row</string>
+    <string name="dash_table_no_rows">No rows</string>
+    <string name="dash_table_no_match">No rows match the filters</string>
+    <string name="dash_table_count">Count</string>
+    <string name="dash_table_frame">Table</string>
+    <string name="dash_table_pick_frame">Choose a table</string>
+    <plurals name="dash_table_rows">
+        <item quantity="one">%1$s row</item>
+        <item quantity="other">%1$s rows</item>
+    </plurals>
+    <plurals name="dash_table_rows_of">
+        <item quantity="one">%1$s of %2$s row</item>
+        <item quantity="other">%1$s of %2$s rows</item>
+    </plurals>
+</resources>
