@@ -38,7 +38,7 @@ fun processFields(frames: List<Frame>, source: FieldConfigSource, env: FieldEnv)
             origin.configs[field] = withDefaults(field, source.defaults, scope).withOrderedRange()
             val settings = Settings(origin.configs, field, scope)
             for ((matches, properties) in rules) if (matches(field, frame, frames)) properties.forEach { (id, value) -> settings.set(id, value) }
-            val config = complete(origin.configs.getValue(field), env)
+            val config = complete(field, origin.configs.getValue(field), env)
             origin.configs[field] = config
 
             val range = if (config.min != null && config.max != null) {
@@ -125,10 +125,16 @@ private fun merged(own: JSONObject, other: JSONObject): JSONObject {
 private fun copyOf(json: JSONObject) = JSONObject().also { copy -> for (key in json.keys()) copy.put(key, json.get(key)) }
 
 /** What a field has when nothing says otherwise. */
-private fun complete(config: FieldConfig, env: FieldEnv): FieldConfig = config.withOrderedRange().copy(
-    color = config.color ?: FieldColor(defaultColorMode(env.panelType, config.thresholds != null)),
-    thresholds = config.thresholds ?: DEFAULT_THRESHOLDS,
-)
+private fun complete(field: Field, config: FieldConfig, env: FieldEnv): FieldConfig {
+    // Grafana's gauge takes percent for what they are, and not from the smallest to the largest.
+    val hundred = if (env.panelType != "gauge" || field.type != FieldType.NUMBER) null else when (config.unit) { "percent" -> 100.0; "percentunit" -> 1.0; else -> null }
+    return config.copy(
+        color = config.color ?: FieldColor(defaultColorMode(env.panelType, config.thresholds != null)),
+        thresholds = config.thresholds ?: DEFAULT_THRESHOLDS,
+        min = config.min ?: hundred?.let { 0.0 },
+        max = config.max ?: hundred,
+    ).withOrderedRange()
+}
 
 private fun FieldConfig.withOrderedRange() = if (min != null && max != null && min > max) copy(min = max, max = min) else this
 
