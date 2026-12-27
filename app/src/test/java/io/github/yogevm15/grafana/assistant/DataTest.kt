@@ -42,6 +42,7 @@ class UnitsTest {
         assertEquals("0.00123", f(0.00123, null))
         assertEquals("3.14", f(3.14159, null))
         assertEquals("3.1416", f(3.14159, null, 4))
+        assertEquals("a number of digits that makes no sense", listOf("3", "0.50000000000000000000"), listOf(f(3.14159, null, -1), f(0.5, null, 100_000)))
         assertEquals("–", f(Double.NaN, "s"))
         assertEquals("0", f(-0.0, null))
     }
