@@ -274,9 +274,10 @@ class TableScreensTest {
     }
 
     @Test fun footer() {
-        val single = frame(column(texts("Host", "a", "b", "c")), column(numbers("Cost", 5.5, 7.25, 12), unit = "currencyUSD"), column(numbers("Hours", 10, 12, 60)))
+        val sum = """{"footer": {"reducers": ["sum"]}}"""
+        val single = frame(column(texts("Host", "a", "b", "c"), sum), column(numbers("Cost", 5.5, 7.25, 12), sum, "currencyUSD"), column(numbers("Hours", 10, 12, 60), sum))
         show(
-            Look.LIGHT, one("Two calculations", 300, footers), one("Old footer", 240, single, """{"footer": {"show": true, "reducer": ["sum"], "fields": ""}}"""),
+            Look.LIGHT, one("Two calculations", 300, footers), one("One calculation", 240, single),
             Shown("Several", 200.dp, "{}", listOf(DisplayFrame(Frame("Orders", "A", simple.frame.fields), simple.fields), overview())),
         )
         rule.save("table-footer-light")

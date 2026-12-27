@@ -37,12 +37,9 @@ class TableOptions(
     val maxRowHeight: Float?,
     val pinned: Int,
     val showsCount: Boolean,
-    /** The footer as it was saved before Grafana 12: the calculations, and the names of the fields or null for all numbers. */
-    val oldFooter: Pair<List<String>, List<String>?>?,
 ) {
     companion object {
         fun of(options: JSONObject): TableOptions {
-            val footer = options.obj("footer")
             return TableOptions(
                 frameIndex = options.opt("frameIndex").asDouble()?.toInt() ?: 0,
                 hasHeader = options.optBoolean("showHeader", true),
@@ -54,12 +51,7 @@ class TableOptions(
                 },
                 maxRowHeight = options.opt("maxRowHeight").asDouble()?.toFloat()?.takeIf { it > 0 },
                 pinned = options.obj("frozenColumns")?.opt("left").asDouble()?.toInt() ?: 0,
-                showsCount = options.optBoolean("enablePagination") || footer?.optBoolean("enablePagination") == true,
-                oldFooter = footer?.takeIf { it.optBoolean("show") }?.let { f ->
-                    val calcs = f.arr("reducer")?.strings().orEmpty()
-                    val names = f.arr("fields")?.strings() ?: listOfNotNull(f.text("fields"))
-                    if (f.optBoolean("countRows") && calcs.firstOrNull() == "count") listOf("countAll") to null else calcs to names.ifEmpty { null }
-                },
+                showsCount = options.optBoolean("enablePagination"),
             )
         }
     }
@@ -87,7 +79,7 @@ enum class CellAlign { START, CENTER, END }
 
 /** One column, with what its field's settings ask for. */
 @Immutable
-class TableColumn(val field: DisplayField, val calcs: List<String> = emptyList()) {
+class TableColumn(val field: DisplayField) {
     private val custom = field.config.custom
     val name: String get() = this.field.name
     val look: CellLook = cellLook(field)
@@ -99,10 +91,13 @@ class TableColumn(val field: DisplayField, val calcs: List<String> = emptyList()
         else -> if (field.type == FieldType.NUMBER && (look == CellLook.Plain || look == CellLook.ColoredText || look is CellLook.Filled)) CellAlign.END else CellAlign.START
     }
 
+    /** The calculations of the footer. */
+    val calcs: List<String> = custom.obj("footer")?.arr("reducers")?.strings().orEmpty()
+
     /** In dp. */
     val width: Float? = custom.opt("width").asDouble()?.toFloat()?.takeIf { it > 0 }
     val minWidth: Float? = custom.opt("minWidth").asDouble()?.toFloat()?.takeIf { it > 0 }
-    val wraps: Boolean = custom.optBoolean("wrapText") || custom.obj("cellOptions")?.run { optBoolean("wrapText") || optBoolean("dynamicHeight") } == true
+    val wraps: Boolean = custom.optBoolean("wrapText") || custom.obj("cellOptions")?.optBoolean("dynamicHeight") == true
     val wrapsHeader: Boolean = custom.optBoolean("wrapHeaderText")
     val isFilterable: Boolean = custom.optBoolean("filterable")
     val isSortable: Boolean = custom.optBoolean("sortable", true)
@@ -227,7 +222,6 @@ internal fun isNested(field: DisplayField): Boolean {
 private fun cellLook(field: DisplayField): CellLook {
     val custom = field.config.custom
     val options = custom.obj("cellOptions") ?: JSONObject()
-    val old = custom.text("displayMode")
     val mode = options.text("mode")
     val first by lazy(LazyThreadSafetyMode.NONE) { field.field.values.firstOrNull { it != null } }
     fun auto() = when {
@@ -235,14 +229,13 @@ private fun cellLook(field: DisplayField): CellLook {
         first is JSONObject || first is JSONArray || first is Map<*, *> -> CellLook.Json
         else -> CellLook.Plain
     }
-    return when (old ?: options.text("type")) {
+    return when (options.text("type")) {
         "color-text" -> CellLook.ColoredText
-        "color-background" -> CellLook.Filled(old != null || mode != "basic", options.optBoolean("applyToRow"))
-        "color-background-solid" -> CellLook.Filled(false, options.optBoolean("applyToRow"))
-        "gauge", "basic", "gradient-gauge", "lcd-gauge" -> if (field.type != FieldType.NUMBER) auto() else CellLook.Gauge(
-            when {
-                old == "basic" || old == null && mode == "basic" -> GaugeMode.BASIC
-                old == "lcd-gauge" || old == null && mode == "lcd" -> GaugeMode.LCD
+        "color-background" -> CellLook.Filled(mode != "basic", options.optBoolean("applyToRow"))
+        "gauge" -> if (field.type != FieldType.NUMBER) auto() else CellLook.Gauge(
+            when (mode) {
+                "basic" -> GaugeMode.BASIC
+                "lcd" -> GaugeMode.LCD
                 else -> GaugeMode.GRADIENT
             },
             hasValue = options.text("valueDisplayMode") != "hidden",
@@ -289,10 +282,5 @@ internal fun tableSources(frames: List<DisplayFrame>): List<TableSource> {
 }
 
 /** The columns to show; those for tables in rows and hidden ones are left out. */
-internal fun tableColumns(frame: DisplayFrame, oldFooter: Pair<List<String>, List<String>?>? = null): List<TableColumn> = frame.fields
-    .filter { f -> !isNested(f) && f.config.custom.let { !it.optBoolean("hidden") && it.obj("hideFrom")?.optBoolean("viz") != true } }
-    .map { f ->
-        val own = f.config.custom.obj("footer")?.arr("reducers")?.strings()
-        val old = oldFooter?.let { (calcs, names) -> calcs.takeIf { names == null || f.name in names || f.field.name in names } }
-        TableColumn(f, own ?: old.orEmpty())
-    }
+internal fun tableColumns(frame: DisplayFrame): List<TableColumn> =
+    frame.fields.filter { !isNested(it) && it.config.custom.obj("hideFrom")?.optBoolean("viz") != true }.map { TableColumn(it) }

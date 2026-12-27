@@ -180,7 +180,7 @@ private data class ViewRequest(
     /** [last] is what was shown until now: what stays the same is taken from there. */
     fun build(last: TableView?, children: (Int) -> List<DisplayFrame>): TableView {
         val same = last?.takeIf { it.source === source }
-        val columns = same?.columns ?: tableColumns(source.frame, options.oldFooter)
+        val columns = same?.columns ?: tableColumns(source.frame)
         val rows = arrange(columns, rowCount, sort, filters)
         val footer = footerOf(columns, rows, countName)
         val natural = same?.natural ?: columns.mapIndexed { i, c -> naturalWidth(c, rowCount, type, footer?.get(i)) }.let { fresh ->
