@@ -6,6 +6,7 @@ import io.github.yogevm15.grafana.data.ServerProbe
 import io.github.yogevm15.grafana.data.SessionHttp
 import io.github.yogevm15.grafana.data.UnauthorizedException
 import io.github.yogevm15.grafana.data.useOnIo
+import io.github.yogevm15.grafana.data.word
 import io.github.yogevm15.grafana.login.SignInOptions.Companion.short
 import io.github.yogevm15.grafana.util.GrafanaUrls
 import java.io.IOException
@@ -109,7 +110,7 @@ internal class SignInClient(private val http: SessionHttp) {
         if (code >= 500) return OptionsAnswer.Failed(ConnectProblem.ServerError(urls.base.host, code))
         val settings = withContext(Dispatchers.Default) { SignInOptions.settingsIn(body) }
         return when {
-            settings != null -> OptionsAnswer.Known(SignInOptions.of(settings), settings.optString("loginError").ifBlank { null }?.short())
+            settings != null -> OptionsAnswer.Known(SignInOptions.of(settings), settings.word("loginError").ifBlank { null }?.short())
             code == 404 || body.contains(SignInOptions.BOOT_DATA) -> OptionsAnswer.Unreadable
             else -> OptionsAnswer.Guarded
         }
@@ -128,8 +129,8 @@ internal class SignInClient(private val http: SessionHttp) {
         }
 
     private fun problemOf(urls: GrafanaUrls, code: Int, answer: JSONObject?): SignInProblem {
-        val message = answer?.optString("message").orEmpty().short()
-        val id = answer?.optString("messageId").orEmpty()
+        val message = answer?.word("message").orEmpty().short()
+        val id = answer?.word("messageId").orEmpty()
         return when {
             id == "login-attempt.blocked" || code == 429 -> SignInProblem.Blocked
             id == "identity.disabled" -> SignInProblem.Disabled
@@ -145,7 +146,7 @@ internal class SignInClient(private val http: SessionHttp) {
     suspend fun sendResetMail(urls: GrafanaUrls, user: String): SignInProblem? = trying(urls, SignInProblem::Unreachable) {
         val request = request(urls, "POST", "api/user/password/send-reset-email", JSONObject().put("userOrEmail", user))
         val (code, answer) = http.send(request).useOnIo { it.code to it.json() }
-        val message = answer?.optString("message").orEmpty().short()
+        val message = answer?.word("message").orEmpty().short()
         when {
             code in 200..299 && answer != null -> null
             code == 500 -> SignInProblem.NoMail
@@ -164,11 +165,11 @@ internal class SignInClient(private val http: SessionHttp) {
         } catch (_: UnauthorizedException) {
             401 to null
         }
-        val message = answer?.optString("message").orEmpty().short()
+        val message = answer?.word("message").orEmpty().short()
         when {
             code in 200..299 && answer != null -> null
             message == "New password is too short" -> SignInProblem.PasswordTooShort
-            answer?.optString("messageId") == "password.password-policy-infringe" -> SignInProblem.PasswordTooWeak
+            answer?.word("messageId") == "password.password-policy-infringe" -> SignInProblem.PasswordTooWeak
             message.isNotBlank() -> SignInProblem.Refused(message)
             else -> SignInProblem.Unreachable(ConnectProblem.ServerError(urls.base.host, code))
         }
