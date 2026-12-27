@@ -212,6 +212,12 @@ class LiveDashboard(
                     refresh()
                 }
         }
+        scope.launch {
+            var leftAt: Long? = null
+            isShown.collect { shown ->
+                if (!shown) leftAt = clock() else leftAt?.let(::catchUp)
+            }
+        }
         scope.launch { watchAnnotations(isShown) }
         source.remembered(uid)?.let(::show)
         load()
@@ -514,6 +520,13 @@ class LiveDashboard(
     private fun newMoment() = Moment(Instant.ofEpochMilli(clock()))
 
     override fun refresh() = moveTo(newMoment())
+
+    /** What was "now" at [leftAt] would look like now. A dashboard that refreshes by itself knows when it's due, and what's over stays as it is. */
+    private fun catchUp(leftAt: Long) {
+        // The phone's clock may have been set back since.
+        val isLongAgo = clock() - leftAt !in 0..<LONG_ABSENCE_MS
+        if (isLongAgo && dashboard != null && !isExpired && refreshEvery.value == null && range.isRelative) refresh()
+    }
 
     /** Loads the panels for the current [range] as of [target]. */
     private fun moveTo(target: Moment) {
@@ -935,6 +948,9 @@ class LiveDashboard(
         const val WIDTH_WAIT_MS = 100L
         const val USUAL_WIDTH = 800
         const val KEPT_MS = 5 * 60_000L
+
+        /** After being out of sight for this long, a dashboard loads again. */
+        const val LONG_ABSENCE_MS = 5 * 60_000L
 
         /** How long the first rows of a stream may take before the panel says that there are none. */
         const val FIRST_ROWS_MS = 3_000L

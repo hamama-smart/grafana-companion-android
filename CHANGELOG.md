@@ -13,6 +13,7 @@
 - "Open Grafana's page" shows the web version inside the app, for editing and for other plugins' panels.
 - Home also shows what fires in rules of data sources such as Prometheus, Mimir and Loki, and only says that nothing fires when it knows.
 - Times follow the time zone and the first day of the week set in Grafana.
+- A dashboard loads again when you come back to it after more than five minutes, so that old numbers never look like new ones.
 - One slow data source no longer holds up the rest of the app, and very large answers get a message instead of ending it.
 - The server address and names of dashboards no longer move to a new phone with Android's backup.
 - Fixed a crash when a text in the assistant's message field was tapped twice, and when a server lists a model twice.

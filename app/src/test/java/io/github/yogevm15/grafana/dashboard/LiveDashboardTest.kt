@@ -226,6 +226,45 @@ class LiveDashboardTest {
     }
 
     @Test
+    fun `loads again after a long absence, unless that changes nothing`() = runTest {
+        fun asked(away: Long, time: TimeRange = TimeRange("now-6h", "now"), refresh: String? = null): List<Int> {
+            val source = FakeDashboards { dashboard(queryPanel(1), refresh = refresh, time = time) }
+            val live = open(source)
+            val screen = show(live, "panel-1")
+            pass(500)
+            source.take()
+            inFront.value = false
+            pass(away)
+            inFront.value = true
+            pass(500)
+            // Once, and as of now.
+            if (time.to == "now" && source.asked.isNotEmpty()) assertTrue(live.state.value.window.to > NOW + testScheduler.currentTime - 1_000)
+            screen.cancel()
+            return source.take()
+        }
+        assertEquals(listOf(1), asked(6 * 60_000))
+        assertEquals("only a short while", emptyList<Int>(), asked(4 * 60_000))
+        assertEquals("a time that has passed stays as it is", emptyList<Int>(), asked(HOUR, TimeRange("1700000000000", "1700003600000")))
+        assertEquals("not due yet", emptyList<Int>(), asked(6 * 60_000, refresh = "1h"))
+        assertEquals("not twice", listOf(1), asked(6 * 60_000, refresh = "1m"))
+    }
+
+    @Test
+    fun `loads again when it was behind another screen for long`() = runTest {
+        val source = FakeDashboards { dashboard(queryPanel(1)) }
+        val live = open(source)
+        val screen = show(live, "panel-1")
+        pass(500)
+        screen.leave(this)
+        pass(HOUR)
+        source.take()
+        show(live, "panel-1")
+        pass(500)
+        assertEquals(listOf(1), source.take())
+        assertTrue(live.state.value.window.to > NOW + HOUR)
+    }
+
+    @Test
     fun `auto refresh can be changed and switched off`() = runTest {
         val source = FakeDashboards { dashboard(queryPanel(1), refresh = "10s") }
         val live = open(source)
