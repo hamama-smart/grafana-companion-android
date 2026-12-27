@@ -8,6 +8,7 @@
 - Zoom into a chart and back, step through time, look at one panel in full screen, and open its queries in Explore.
 - Links between dashboards stay in the app. Also those on other pages, such as an alert rule, lead to the native dashboard.
 - Live streaming data, comparison with earlier times, and exemplars.
+- Signing in is native too: a form for username and password that works with password managers and says clearly what went wrong, a button for each single sign-on service, a mail for a forgotten password, and a reminder to change the first password of a new server. Single sign-on itself stays on the provider's page.
 - "Open Grafana's page" shows the web version inside the app, for editing and for other plugins' panels.
 
 ## 1.0.0

@@ -2,6 +2,7 @@ package io.github.yogevm15.grafana.ui
 
 import android.annotation.SuppressLint
 import android.app.Application
+import android.os.Parcel
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
 import io.github.yogevm15.grafana.R
@@ -15,6 +16,10 @@ import io.github.yogevm15.grafana.data.AssistantStatus
 import io.github.yogevm15.grafana.data.GrafanaApiClient
 import io.github.yogevm15.grafana.data.MemoryCookieStore
 import io.github.yogevm15.grafana.data.SessionHttp
+import io.github.yogevm15.grafana.login.Offer
+import io.github.yogevm15.grafana.login.SignInProblem
+import io.github.yogevm15.grafana.login.SignInProvider
+import io.github.yogevm15.grafana.login.SignInState
 import io.github.yogevm15.grafana.ui.nav.Destination
 import io.github.yogevm15.grafana.ui.nav.Tab
 import java.util.concurrent.TimeUnit
@@ -41,6 +46,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
 import org.robolectric.shadows.ShadowLooper
 
 @RunWith(RobolectricTestRunner::class)
@@ -553,5 +559,168 @@ class AppViewModelTest {
         vm.signOut { withContext(Dispatchers.IO) { Thread.sleep(500) } }
         waitFor("notice") { vm.state.value.login.reason == LoginState.Reason.SIGN_OUT_INCOMPLETE }
         assertEquals(Phase.LOGIN, vm.state.value.phase)
+    }
+
+    // Signing in with the app's own form
+
+    private fun atSignIn(settings: String? = "{}", saved: SavedStateHandle = SavedStateHandle()): AppViewModel {
+        grafana.isSignedIn = false
+        grafana.loginSettings = settings
+        AppPreferences(application).serverUrl = server.url("/").toString().trimEnd('/')
+        return create(saved).also { vm ->
+            waitFor("sign-in") { vm.state.value.phase == Phase.LOGIN && vm.signIn.state.value.run { offer != Offer.Loading || web != null } }
+        }
+    }
+
+    @Test
+    fun `a password opens the app and what was waiting for it`() {
+        cookies.setCookie("", "grafana_session=old")
+        val vm = atSignIn("""{"oauth":{"github":{"name":"GitHub"}}}""")
+        vm.openLink(server.url("/d/a").toString())
+        assertEquals(listOf("GitHub"), vm.signIn.state.value.options.providers.map { it.name })
+        vm.signIn.signIn("sam", "wrong")
+        assertTrue(vm.signIn.state.value.isBusy)
+        waitFor("refusal") { vm.signIn.state.value.problem == SignInProblem.WrongPassword(1, false) }
+        assertFalse(vm.signIn.state.value.isBusy)
+        assertEquals("grafana_session=old", cookies.getCookieHeader(""))
+        vm.signIn.signIn("sam", "right")
+        waitFor("ready") { vm.state.value.run { phase == Phase.READY && library != null } }
+        assertTrue(vm.backStack.value.current is Destination.Page)
+        assertEquals("grafana_session=ok", cookies.getCookieHeader(""))
+    }
+
+    @Test
+    fun `after several wrong tries the app says that Grafana may be refusing all`() {
+        val vm = atSignIn()
+        repeat(5) { n ->
+            vm.signIn.signIn("sam", "wrong")
+            waitFor("refusal") { vm.signIn.state.value.problem == SignInProblem.WrongPassword(n + 1, isMaybeBlocked = n == 4) }
+        }
+        vm.signIn.signIn("alex", "wrong")
+        waitFor("refusal") { vm.signIn.state.value.problem == SignInProblem.WrongPassword(1, false) }
+    }
+
+    @Test
+    fun `the first password of a new server can be changed, or not`() {
+        val vm = atSignIn()
+        vm.signIn.signIn("admin", "admin")
+        waitFor("suggestion") { vm.signIn.state.value.step == SignInState.Step.NEW_PASSWORD }
+        assertEquals(Phase.LOGIN, vm.state.value.phase)
+        vm.signIn.changePassword("longer")
+        waitFor("ready") { vm.state.value.phase == Phase.READY }
+
+        vm.signOut {}
+        waitFor("sign-in") { vm.state.value.phase == Phase.LOGIN && vm.signIn.state.value.offer is Offer.Known }
+        assertEquals(SignInState.Step.SIGN_IN, vm.signIn.state.value.step)
+        vm.signIn.signIn("admin", "admin")
+        waitFor("suggestion") { vm.signIn.state.value.step == SignInState.Step.NEW_PASSWORD }
+        vm.signIn.back()
+        waitFor("ready") { vm.state.value.phase == Phase.READY }
+
+        val ldap = atSignIn("""{"ldapEnabled":true}""")
+        ldap.signIn.signIn("admin", "admin")
+        waitFor("ready") { ldap.state.value.phase == Phase.READY }
+    }
+
+    @Test
+    fun `a session that doesn't arrive is explained`() {
+        val vm = atSignIn()
+        cookies.setCookie("", "grafana_session=; Max-Age=0")
+        grafana.givesCookie = false
+        vm.signIn.signIn("sam", "right")
+        waitFor("explanation") { vm.state.value.login.reason == LoginState.Reason.SESSION_NOT_KEPT }
+        assertFalse(vm.signIn.state.value.isBusy)
+        assertEquals(Phase.LOGIN, vm.state.value.phase)
+    }
+
+    @Test
+    fun `an attempt can be given up, also by leaving for another server`() {
+        val vm = atSignIn()
+        grafana.loginDelayMs = 400
+        vm.signIn.signIn("sam", "right")
+        waitFor("request") { grafana.logins.get() == 1 }
+        vm.cancelSignIn()
+        assertFalse(vm.signIn.state.value.isBusy)
+        vm.signIn.signIn("sam", "right")
+        waitFor("request") { grafana.logins.get() == 2 }
+        vm.openConnect()
+        Thread.sleep(500)
+        settle()
+        assertEquals(Phase.CONNECT, vm.state.value.phase)
+        vm.cancelConnect()
+        settle()
+        assertEquals(Phase.LOGIN, vm.state.value.phase)
+        assertFalse(vm.signIn.state.value.isBusy)
+        assertTrue("what is known stays", vm.signIn.state.value.offer is Offer.Known)
+    }
+
+    @Test
+    fun `the page of a sign-in service comes back with an explanation`() {
+        val vm = atSignIn("""{"oauth":{"github":{"name":"GitHub"}}}""")
+        vm.signIn.openProvider(vm.signIn.state.value.options.providers.single())
+        val web = vm.signIn.state.value.web!!
+        assertEquals(server.url("/login/github").toString(), web.url)
+        grafana.loginSettings = """{"loginError":"oauth.login.error"}"""
+        vm.signIn.onWebReturned()
+        assertNull(vm.signIn.state.value.web)
+        waitFor("explanation") { vm.signIn.state.value.problem == SignInProblem.Provider("GitHub", "oauth.login.error") }
+        vm.signIn.openProvider(SignInProvider("github", "GitHub"))
+        assertTrue("another page than before", vm.signIn.state.value.web!!.key != web.key)
+        grafana.isSignedIn = true
+        cookies.setCookie("", "grafana_session=ok")
+        vm.checkLogin(byUser = false)
+        waitFor("ready") { vm.state.value.phase == Phase.READY }
+    }
+
+    @Test
+    fun `a guard gets its own page, and the form comes after it`() {
+        val vm = atSignIn(settings = null)
+        assertTrue(vm.signIn.state.value.web!!.isGuard)
+        val asked = server.requestCount
+        vm.signIn.onGuardPassed()
+        waitFor("both questions") { server.requestCount == asked + 2 }
+        settle()
+        val page = vm.signIn.state.value.web
+        assertNotNull("still guarded", page)
+        vm.openConnect()
+        vm.cancelConnect()
+        settle()
+        assertEquals("the page is as it was", page, vm.signIn.state.value.web)
+        grafana.loginSettings = "{}"
+        vm.signIn.onGuardPassed()
+        waitFor("form") { vm.signIn.state.value.run { web == null && offer is Offer.Known } }
+    }
+
+    @Test
+    fun `the ways to sign in are asked for again when the phone is back online`() {
+        val vm = signedIn()
+        val port = server.port
+        server.shutdown()
+        vm.onSessionExpired()
+        waitFor("no answer") { vm.signIn.state.value.offer is Offer.Unreachable }
+        val again = MockWebServer().apply { dispatcher = grafana }
+        again.start(port)
+        vm.onNetworkAvailable()
+        waitFor("answer") { vm.signIn.state.value.offer is Offer.Known }
+        again.shutdown()
+    }
+
+    @SuppressLint("RestrictedApi")
+    @Test
+    fun `no password is in what is saved or shown`() {
+        val saved = SavedStateHandle()
+        val vm = atSignIn(saved = saved)
+        val seen = mutableListOf<String>()
+        val watching = scope.launch(Dispatchers.Main.immediate) { vm.signIn.state.collect { seen += it.toString() } }
+        vm.signIn.signIn("sam", "wrong-but-secret")
+        waitFor("refusal") { vm.signIn.state.value.problem != null }
+        watching.cancel()
+        val bundle = Parcel.obtain().run {
+            writeBundle(saved.savedStateProvider().saveState())
+            String(marshall(), Charsets.UTF_16LE) + String(marshall())
+        }
+        assertFalse((seen + bundle + vm.state.value).any { it.toString().contains("secret") })
+        assertTrue("there was something to look at", seen.size > 2)
+        assertTrue(ShadowLog.getLogs().none { "secret" in "${it.msg} ${it.throwable}" })
     }
 }

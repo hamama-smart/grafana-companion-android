@@ -46,7 +46,8 @@ The assistant in the app reads and explains. To build or edit a dashboard, it of
 
 ## Security
 
-- You sign in on Grafana's own page, so passwords, SSO and two-factor sign-in work as usual. The app stores no passwords, only Grafana's session cookie.
+- You type your username and password into the app's own form. The app sends them only to your server, over the connection you chose, and forgets the password right after. It stores only Grafana's session cookie. If you want your password saved, use your password manager: the form works with it.
+- Single sign-on (Google, GitHub, Okta, Keycloak, SAML…) stays on the provider's own page, which opens inside the app, with its address above it. So does two-factor sign-in there, and any sign-in page in front of your Grafana. The app doesn't read what you type on those pages.
 - Plain `http://` is refused for addresses on the internet and allowed on private networks, only after a warning.
 - Certificates from your own authority work once it's installed on the phone.
 - Links that lead away from your Grafana open in the browser.

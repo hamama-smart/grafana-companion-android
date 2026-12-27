@@ -43,6 +43,7 @@ import io.github.yogevm15.grafana.data.SessionHttp
 import io.github.yogevm15.grafana.data.ThemeMode
 import io.github.yogevm15.grafana.data.UnauthorizedException
 import io.github.yogevm15.grafana.data.WebViewCookieStore
+import io.github.yogevm15.grafana.login.SignIn
 import io.github.yogevm15.grafana.ui.nav.BackStack
 import io.github.yogevm15.grafana.ui.nav.Destination
 import io.github.yogevm15.grafana.ui.nav.PageState
@@ -109,6 +110,9 @@ class AppViewModel(
     val isInFront = MutableStateFlow(false)
     private val dashboards = OpenDashboards(viewModelScope, isInFront, ::onMoved, ::onSessionExpired, connectDashboards)
 
+    /** The sign-in screen's own state. Whether the app is signed in is up to [checkLogin]. */
+    val signIn = SignIn(viewModelScope, api.http, onAccepted = ::enter)
+
     private val noticeChannel = Channel<Notice>(Channel.BUFFERED)
     val notices: Flow<Notice> = noticeChannel.receiveAsFlow()
 
@@ -157,6 +161,16 @@ class AppViewModel(
         viewModelScope.launch {
             _backStack.collect { stack ->
                 dashboards.retain(stack.entries.filterIsInstance<Destination.Page>().filterNot(stack::isWeb).map { it.id }.toSet())
+            }
+        }
+        viewModelScope.launch {
+            _state.map { it.phase to it.urls }.distinctUntilChanged().collect { (phase, urls) ->
+                when (phase) {
+                    Phase.LOGIN -> urls?.let(signIn::open)
+                    // Someone who only looks at the other servers may come back.
+                    Phase.CONNECT -> signIn.cancel()
+                    else -> signIn.close()
+                }
             }
         }
         start()
@@ -325,8 +339,22 @@ class AppViewModel(
         _state.update { it.copy(urls = GrafanaUrls(base), version = version) }
     }
 
-    /** Called when the sign-in page seems done ([byUser] false), or when the user says so. */
-    fun checkLogin(byUser: Boolean) {
+    /** Called when the web page for signing in seems done ([byUser] false), or when the user says so. */
+    fun checkLogin(byUser: Boolean) = checkLogin(byUser, LoginState.Reason.NOT_SIGNED_IN_YET)
+
+    /** Grafana has just accepted the user. */
+    private fun enter() = checkLogin(byUser = true, ifRefused = LoginState.Reason.SESSION_NOT_KEPT)
+
+    /** Gives up waiting for the sign-in. */
+    fun cancelSignIn() {
+        signIn.cancel()
+        if (_state.value.run { phase != Phase.LOGIN || !login.isChecking }) return
+        sessionJob?.cancel()
+        _state.update { it.copy(login = LoginState()) }
+        signIn.onNotEntered()
+    }
+
+    private fun checkLogin(byUser: Boolean, ifRefused: LoginState.Reason) {
         val state = _state.value
         val base = state.urls?.base ?: return
         // The user's own request takes the place of one that runs unseen.
@@ -338,13 +366,14 @@ class AppViewModel(
                 signedIn(base, api.currentUser(base))
                 return@launch
             } catch (_: UnauthorizedException) {
-                if (byUser) LoginState.Reason.NOT_SIGNED_IN_YET else null
+                ifRefused.takeIf { byUser }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 LoginState.Reason.UNREACHABLE
             }
             _state.update { it.copy(login = LoginState(reason = reason ?: it.login.reason)) }
+            signIn.onNotEntered()
         }
     }
 
@@ -515,6 +544,7 @@ class AppViewModel(
     fun onNetworkAvailable() {
         when {
             _state.value.phase == Phase.UNREACHABLE -> retryStart()
+            _state.value.phase == Phase.LOGIN -> signIn.retry()
             _state.value.refreshProblem != null -> refresh(byUser = false)
         }
         dashboards.retryOffline()
