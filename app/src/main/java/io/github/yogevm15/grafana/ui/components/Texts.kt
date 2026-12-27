@@ -86,7 +86,7 @@ fun intervalLabel(interval: String): String {
         's' -> stringResource(R.string.unit_seconds, amount)
         'm' -> stringResource(R.string.unit_minutes, amount)
         'h' -> stringResource(R.string.unit_hours, amount)
-        'd' -> stringResource(R.string.unit_days, amount)
+        'd' -> pluralStringResource(R.plurals.unit_days, amount, amount)
         else -> interval
     }
 }

@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -121,9 +122,8 @@ internal fun spanParts(ms: Long, withSeconds: Boolean = false): List<Pair<Int, C
 /** "12 min", "2 h 5 min", "3 d 4 h", which stay on one line. */
 @Composable
 internal fun spanLabel(ms: Long, withSeconds: Boolean = false): String = spanParts(ms, withSeconds).map { (amount, unit) ->
-    stringResource(
+    if (unit == 'd') pluralStringResource(R.plurals.unit_days, amount, amount) else stringResource(
         when (unit) {
-            'd' -> R.string.unit_days
             'h' -> R.string.unit_hours
             'm' -> R.string.unit_minutes
             else -> R.string.unit_seconds
