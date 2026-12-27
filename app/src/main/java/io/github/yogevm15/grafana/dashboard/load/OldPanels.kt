@@ -7,6 +7,7 @@ import io.github.yogevm15.grafana.assistant.engine.strings
 import io.github.yogevm15.grafana.dashboard.field.calcName
 import io.github.yogevm15.grafana.dashboard.model.asDouble
 import io.github.yogevm15.grafana.dashboard.model.text
+import io.github.yogevm15.grafana.dashboard.panels.community.translateCommunity
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -18,6 +19,7 @@ import org.json.JSONObject
  * annotations, in the classic format, for the time regions of old graphs.
  */
 internal fun renewPanel(panel: JSONObject): List<JSONObject> {
+    translateCommunity(panel)
     val options = panel.child("options")
     val fields = panel.child("fieldConfig")
     fields.child("defaults")
@@ -51,7 +53,7 @@ internal fun renewPanel(panel: JSONObject): List<JSONObject> {
 }
 
 /** JSON can't hold an infinite one. */
-private fun Any?.number(): Double? = asDouble()?.takeIf { !it.isInfinite() }
+internal fun Any?.number(): Double? = asDouble()?.takeIf { !it.isInfinite() }
 
 private val DASHLIST_NAMES = mapOf(
     "starred" to "showStarred", "recent" to "showRecentlyViewed", "search" to "showSearch", "headings" to "showHeadings",
@@ -113,7 +115,7 @@ private fun renewMappings(mappings: JSONArray): JSONArray = mappings.map { m ->
     }
 }
 
-private fun valueMapping(value: String, text: String?, color: String? = null): JSONObject {
+internal fun valueMapping(value: String, text: String?, color: String? = null): JSONObject {
     val result = JSONObject().put("text", text).put("color", color)
     return if (value == "null") JSONObject().put("type", "special").put("options", JSONObject().put("match", "null").put("result", result))
     else JSONObject().put("type", "value").put("options", JSONObject().put(value, result))
@@ -127,7 +129,7 @@ private fun rangeMapping(from: Any?, to: Any?, text: String?, color: String? = n
 }
 
 /** The mappings of old single stats and table columns: texts for values or for ranges. */
-private fun angularMappings(old: JSONObject): JSONArray? {
+internal fun angularMappings(old: JSONObject): JSONArray? {
     val type = old.opt("mappingType").number()?.toInt()
     val values = old.arr("valueMaps")?.objects().orEmpty().mapNotNull { valueMapping(it.text("value") ?: return@mapNotNull null, it.text("text")) }
     val ranges = old.arr("rangeMaps")?.objects().orEmpty().map { rangeMapping(it.opt("from"), it.opt("to"), it.text("text")) }
@@ -417,7 +419,7 @@ private fun renewSingleStat(panel: JSONObject) {
 }
 
 /** One color more than there are [values]: the first is for everything below them. */
-private fun angularThresholds(values: List<String>?, colors: JSONArray?): JSONObject? {
+internal fun angularThresholds(values: List<String>?, colors: JSONArray?): JSONObject? {
     val limits = values.orEmpty().mapNotNull { it.number() }.ifEmpty { return null }
     val names = colors?.strings()?.ifEmpty { null } ?: return null
     return thresholds((listOf(null) + limits).zip(names))
@@ -785,21 +787,21 @@ private val STATISTICS = setOf(
 )
 
 /** Today's name of a statistic, null when there's none. */
-private fun statistic(name: String?): String? = when (name) {
+internal fun statistic(name: String?): String? = when (name) {
     "current" -> "lastNotNull"
     "avg" -> "mean"
     "total" -> "sum"
     else -> name?.takeIf { it in STATISTICS }
 }
 
-private fun fixedColor(color: String) = JSONObject().put("mode", "fixed").put("fixedColor", color)
+internal fun fixedColor(color: String) = JSONObject().put("mode", "fixed").put("fixedColor", color)
 
 private fun property(id: String, value: Any?) = JSONObject().put("id", id).put("value", value ?: JSONObject.NULL)
 
-private fun override(matcher: String, options: Any?, vararg properties: Pair<String, Any>) = JSONObject()
+internal fun override(matcher: String, options: Any?, vararg properties: Pair<String, Any>) = JSONObject()
     .put("matcher", JSONObject().put("id", matcher).put("options", options))
     .put("properties", JSONArray().also { list -> properties.forEach { (id, value) -> list.put(property(id, value)) } })
 
 /** A null stands for minus infinity, which JSON doesn't have. */
-private fun thresholds(steps: List<Pair<Double?, String>>) = JSONObject().put("mode", "absolute")
+internal fun thresholds(steps: List<Pair<Double?, String>>) = JSONObject().put("mode", "absolute")
     .put("steps", JSONArray().also { list -> steps.forEach { (value, color) -> list.put(JSONObject().put("value", value ?: JSONObject.NULL).put("color", color)) } })

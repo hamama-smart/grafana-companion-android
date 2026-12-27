@@ -87,7 +87,7 @@ fun Themed(look: Look, content: @Composable () -> Unit) {
 typealias Rule = AndroidComposeTestRule<*, ComponentActivity>
 
 /** Several panels below each other in simple cards, each with a height, into build/dashboard-screens/[name].png. */
-fun Rule.drawPanels(name: String, look: Look, vararg panels: Triple<Panel, List<Frame>, Dp>, isExpanded: Boolean = false) {
+fun Rule.drawPanels(name: String, look: Look, vararg panels: Triple<Panel, List<Frame>, Dp>, isExpanded: Boolean = false, window: TimeWindow = TimeWindow(NOW - 6 * HOUR, NOW)) {
     setContent {
         Themed(look) {
             Column(Modifier.background(MaterialTheme.colorScheme.surface).padding(8.dp)) {
@@ -97,7 +97,7 @@ fun Rule.drawPanels(name: String, look: Look, vararg panels: Triple<Panel, List<
                         Column {
                             Text(panel.title, Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall)
                             Box(Modifier.fillMaxWidth().height(height).padding(if (type.isFullBleed) 0.dp else 12.dp)) {
-                                type.view(props(panel, frames, look.isDark, isExpanded), Modifier.fillMaxSize())
+                                type.view(props(panel, frames, look.isDark, isExpanded, window), Modifier.fillMaxSize())
                             }
                         }
                     }

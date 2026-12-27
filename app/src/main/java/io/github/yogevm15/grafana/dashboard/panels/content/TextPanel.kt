@@ -57,16 +57,22 @@ fun TextPanel(props: PanelProps, modifier: Modifier = Modifier) {
         CodeContent(content, language.orEmpty(), options.obj("code")?.optBoolean("showLineNumbers") == true, props.isExpanded, inside)
         return
     }
+    val html = remember(content, options) { parseHtml(if (options.text("mode") == "html") content else markdownToHtml(content)) }
+    HtmlContent(html, props, inside)
+}
+
+/** Draws HTML in the direction it's written in. */
+@Composable
+internal fun HtmlContent(html: Element, props: PanelProps, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
     val palette = HtmlPalette(
         colors.onSurface, colors.onSurfaceVariant, colors.primary, colors.surfaceContainerLow, colors.surfaceContainerHighest,
         colors.outlineVariant,
     )
-    val page = remember(content, options, palette) {
-        layOut(parseHtml(if (options.text("mode") == "html") content else markdownToHtml(content)), palette)
-    }
+    val page = remember(html, palette) { layOut(html, palette) }
     val actions = remember(props.host) { HtmlActions(props.host.rest, props.host::openUrl) }
     val direction = remember(page) { isRtl(page.words) }?.let { if (it) LayoutDirection.Rtl else LayoutDirection.Ltr } ?: LocalLayoutDirection.current
-    Box(inside, if (page.isCentered) Alignment.Center else Alignment.TopStart) {
+    Box(modifier, if (page.isCentered) Alignment.Center else Alignment.TopStart) {
         CompositionLocalProvider(LocalLayoutDirection provides direction) {
             if (props.isExpanded) SelectionContainer { Flows(page.flows, actions, Modifier.fillMaxWidth()) } else Flows(
                 page.flows, actions, Modifier.fillMaxWidth(),

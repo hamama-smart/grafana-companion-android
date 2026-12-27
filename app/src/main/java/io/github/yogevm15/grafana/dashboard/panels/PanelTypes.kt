@@ -7,8 +7,21 @@ import io.github.yogevm15.grafana.dashboard.panels.canvas.canvasRatio
 import io.github.yogevm15.grafana.dashboard.panels.category.BarChartPanel
 import io.github.yogevm15.grafana.dashboard.panels.category.HistogramPanel
 import io.github.yogevm15.grafana.dashboard.panels.category.PieChartPanel
+import io.github.yogevm15.grafana.dashboard.panels.community.BoomTablePanel
+import io.github.yogevm15.grafana.dashboard.panels.community.BubbleChartPanel
+import io.github.yogevm15.grafana.dashboard.panels.community.BusinessTextPanel
 import io.github.yogevm15.grafana.dashboard.panels.community.ClockPanel
+import io.github.yogevm15.grafana.dashboard.panels.community.DiagramPanel
+import io.github.yogevm15.grafana.dashboard.panels.community.DynamicImagePanel
+import io.github.yogevm15.grafana.dashboard.panels.community.GanttPanel
+import io.github.yogevm15.grafana.dashboard.panels.community.HourlyHeatmapPanel
+import io.github.yogevm15.grafana.dashboard.panels.community.MediaPanel
+import io.github.yogevm15.grafana.dashboard.panels.community.ParetoPanel
 import io.github.yogevm15.grafana.dashboard.panels.community.PolystatPanel
+import io.github.yogevm15.grafana.dashboard.panels.community.StatusPanel
+import io.github.yogevm15.grafana.dashboard.panels.community.TrackMapPanel
+import io.github.yogevm15.grafana.dashboard.panels.community.TreemapPanel
+import io.github.yogevm15.grafana.dashboard.panels.community.WordCloudPanel
 import io.github.yogevm15.grafana.dashboard.panels.content.AlertListPanel
 import io.github.yogevm15.grafana.dashboard.panels.content.AnnotationListPanel
 import io.github.yogevm15.grafana.dashboard.panels.content.DashboardListPanel
@@ -66,5 +79,18 @@ val PANEL_TYPES: Map<String, PanelType> = mapOf(
     "live" to PanelType(minHeight = 200.dp, maxHeight = 400.dp, needsNoData = true) { p, m -> LivePanel(p, m) },
     "debug" to PanelType(minHeight = 120.dp, maxHeight = 260.dp, needsNoData = true) { p, m -> DebugPanel(p, m) },
     "grafana-polystat-panel" to PanelType(minHeight = 220.dp) { p, m -> PolystatPanel(p, m) },
-    "grafana-clock-panel" to PanelType(canShareRow = true, minHeight = 104.dp, needsNoData = true) { p, m -> ClockPanel(p, m) },
+    "grafana-clock-panel" to PanelType(canShareRow = true, minHeight = 104.dp, maxHeight = 280.dp, needsNoData = true) { p, m -> ClockPanel(p, m) },
+    "vonage-status-panel" to PanelType(canShareRow = true, minHeight = 112.dp, maxHeight = 320.dp, isFullBleed = true) { p, m -> StatusPanel(p, m) },
+    "marcusolsson-dynamictext-panel" to PanelType(minHeight = 56.dp, maxHeight = Dp.Infinity, needsNoData = true, hugsContent = true) { p, m -> BusinessTextPanel(p, m) },
+    "marcusolsson-treemap-panel" to PanelType(minHeight = 260.dp) { p, m -> TreemapPanel(p, m) },
+    "marcusolsson-gantt-panel" to PanelType(minHeight = 220.dp) { p, m -> GanttPanel(p, m) },
+    "marcusolsson-hourly-heatmap-panel" to PanelType(minHeight = 280.dp) { p, m -> HourlyHeatmapPanel(p, m) },
+    "jdbranham-diagram-panel" to PanelType(minHeight = 300.dp, maxHeight = 560.dp, needsNoData = true) { p, m -> DiagramPanel(p, m) },
+    "digrich-bubblechart-panel" to PanelType(minHeight = 280.dp) { p, m -> BubbleChartPanel(p, m) },
+    "magnesium-wordcloud-panel" to PanelType(minHeight = 220.dp, maxHeight = 400.dp) { p, m -> WordCloudPanel(p, m) },
+    "isaozler-paretochart-panel" to PanelType(minHeight = 240.dp, maxHeight = 400.dp) { p, m -> ParetoPanel(p, m) },
+    "dalvany-image-panel" to PanelType(canShareRow = true, minHeight = 120.dp) { p, m -> DynamicImagePanel(p, m) },
+    "volkovlabs-image-panel" to PanelType(canShareRow = true, minHeight = 120.dp) { p, m -> MediaPanel(p, m) },
+    "yesoreyeram-boomtable-panel" to PanelType(minHeight = 240.dp, maxHeight = 560.dp, isFullBleed = true, hugsContent = true) { p, m -> BoomTablePanel(p, m) },
+    "pr0ps-trackmap-panel" to PanelType(minHeight = 300.dp, isFullBleed = true) { p, m -> TrackMapPanel(p, m) },
 )
