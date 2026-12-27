@@ -21,8 +21,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
@@ -45,24 +52,44 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /** How strong skeletons are right now. One for the whole screen, so that all of them breathe together. */
-internal val LocalPulse = compositionLocalOf<State<Float>?> { null }
+@Stable
+internal class Pulse {
+    var skeletons by mutableIntStateOf(0)
+    var strength by mutableStateOf<State<Float>?>(null)
+}
+
+private val LocalPulse = compositionLocalOf<Pulse?> { null }
 
 @Composable
 internal fun ProvidePulse(content: @Composable () -> Unit) {
-    val pulse = rememberInfiniteTransition(label = "skeletons").animateFloat(
-        1f, 0.45f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "alpha",
-    )
+    val pulse = remember { Pulse() }
+    // An animation keeps the phone awake for each frame of the screen, also when nobody sees it.
+    if (pulse.skeletons > 0) {
+        pulse.strength = rememberInfiniteTransition(label = "skeletons").animateFloat(
+            1f, 0.45f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "alpha",
+        )
+    }
     CompositionLocalProvider(LocalPulse provides pulse, content)
+}
+
+/** For a part of a skeleton. */
+@Composable
+internal fun Modifier.breathing(): Modifier {
+    val pulse = LocalPulse.current
+    DisposableEffect(pulse) {
+        pulse?.run { skeletons++ }
+        onDispose { pulse?.run { skeletons-- } }
+    }
+    return graphicsLayer { alpha = pulse?.strength?.value ?: 1f }
 }
 
 /** A sketch of what a panel of this [type] will look like. */
 @Composable
 internal fun PanelSkeleton(type: String, modifier: Modifier = Modifier) {
-    val pulse = LocalPulse.current
     val loading = stringResource(R.string.page_loading)
     val ink = MaterialTheme.colorScheme.surfaceContainerHighest
     Spacer(
-        modifier.graphicsLayer { alpha = pulse?.value ?: 1f }.clearAndSetSemantics { contentDescription = loading }.drawWithCache {
+        modifier.breathing().clearAndSetSemantics { contentDescription = loading }.drawWithCache {
             val wave = if (type in SKETCHES) null else wave(size)
             onDrawBehind {
                 if (size.minDimension > 8.dp.toPx()) {
@@ -192,9 +219,8 @@ private fun SkeletonLine(types: List<String>, height: Dp, room: Room) = Row(Modi
     types.forEachIndexed { i, type ->
         Surface(Modifier.weight(1f), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
             Column {
-                val pulse = LocalPulse.current
                 Box(
-                    Modifier.padding(start = 16.dp, top = 16.dp).graphicsLayer { alpha = pulse?.value ?: 1f }
+                    Modifier.padding(start = 16.dp, top = 16.dp).breathing()
                         .width((72 + 24 * (i % 2)).dp).height(10.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape),
                 )
                 PanelSkeleton(type, Modifier.weight(1f).fillMaxWidth().padding(if (type == "stat") 4.dp else 16.dp))

@@ -65,6 +65,7 @@
     <string name="dash_shell_not_updated">Couldn\'t update</string>
     <string name="dash_shell_notices">Something to know about this data</string>
     <string name="dash_shell_failed">Couldn\'t load the data</string>
+    <string name="dash_shell_too_much">Too much data for this phone. Try a shorter time range.</string>
     <string name="dash_shell_timed_out">The data source took too long to answer</string>
     <string name="dash_shell_unreachable">The data source can\'t be reached</string>
     <string name="dash_shell_no_data_source">Data source %1$s is missing</string>

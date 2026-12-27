@@ -165,6 +165,40 @@ class LiveDashboardTest {
     }
 
     @Test
+    fun `panels that only fly by don't keep the others waiting`() = runTest {
+        val source = FakeDashboards { dashboard(*Array(20) { queryPanel(it + 1) }) }.apply { delayMs = 4_000 }
+        val live = open(source)
+        val screen = show(live)
+        pass(4_500)
+        for (i in 1..19) show(live, "panel-$i").also { pass(50) }.leave(this)
+        show(live, "panel-20")
+        pass(2_000)
+        assertEquals(listOf("panel-20"), (1..20).map { "panel-$it" }.filter { live.panel(it).value.isLoading })
+        pass(5_000)
+        assertEquals(1, source.finished)
+        screen.leave(this)
+    }
+
+    @Test
+    fun `a refresh only asks for what is on the screen`() = runTest {
+        val source = FakeDashboards { dashboard(queryPanel(1), queryPanel(2)) }
+        val live = open(source)
+        show(live, "panel-1")
+        val gone = show(live, "panel-2")
+        pass(500)
+        assertEquals(setOf(1, 2), source.take().toSet())
+        gone.leave(this)
+        live.refresh()
+        pass(500)
+        assertEquals(listOf(1), source.take())
+        assertFalse(live.state.value.isLoading)
+        // Back a moment later, as after a turn of the phone.
+        show(live, "panel-2")
+        pass(500)
+        assertEquals(listOf(2), source.take())
+    }
+
+    @Test
     fun `nothing loads while the app is in the background`() = runTest {
         val source = FakeDashboards { dashboard(queryPanel(1), refresh = "10s") }
         val live = open(source)

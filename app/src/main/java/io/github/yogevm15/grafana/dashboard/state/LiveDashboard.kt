@@ -32,6 +32,7 @@ import io.github.yogevm15.grafana.dashboard.vars.with
 import io.github.yogevm15.grafana.data.ConnectProblem
 import io.github.yogevm15.grafana.data.GrafanaApiException
 import io.github.yogevm15.grafana.data.ServerProbe
+import io.github.yogevm15.grafana.data.TOO_MUCH_DATA
 import io.github.yogevm15.grafana.data.UnauthorizedException
 import io.github.yogevm15.grafana.util.TimeRange
 import java.io.IOException
@@ -217,13 +218,16 @@ class LiveDashboard(
     }
 
     /** True while [isUsed] and the app is in front. A short absence doesn't count, such as a turn of the phone. */
-    private fun whileUsed(isUsed: Flow<Boolean>): Flow<Boolean> = combine(isUsed, isInFront) { a, b -> a && b }
+    private fun whileUsed(isUsed: Flow<Boolean>, grace: () -> Long = { GRACE_MS }): Flow<Boolean> = combine(isUsed, isInFront) { a, b -> a && b }
         .distinctUntilChanged()
         .transformLatest {
-            if (!it) delay(GRACE_MS)
+            if (!it) delay(grace())
             emit(it)
         }
         .distinctUntilChanged()
+
+    /** Lets go of the data of all panels that nobody looks at. It's loaded again when someone does. */
+    fun release() = panels.values.forEach(LivePanel::release)
 
     /** Ends everything that runs. The last state stays, for the screen on its way out. */
     fun close() = scope.cancel()
@@ -633,9 +637,10 @@ class LiveDashboard(
 
         /** The data on show and the one before it, so that going back is instant. */
         private val kept = ArrayDeque<Loaded>()
+        private var isUsed = false
 
         private val job = scope.launch {
-            combine(whileUsed(state.subscriptionCount.map { it > 0 }), env, width, attempt) { isUsed, env, _, _ -> if (isUsed) ask(env) else null }
+            combine(whileUsed(state.subscriptionCount.map { it > 0 }) { if (state.value.isLoading) PASSING_MS else GRACE_MS }, env, width, attempt) { isUsed, env, _, _ -> if (isUsed) ask(env) else null }
                 .distinctUntilChanged { a, b -> a?.request == b?.request && a?.isWaiting == b?.isWaiting }
                 .collectLatest(::answer)
         }
@@ -673,8 +678,12 @@ class LiveDashboard(
         }
 
         private suspend fun answer(ask: Ask?) {
+            isUsed = ask != null
             when {
-                ask == null -> setLoading(false)
+                ask == null -> {
+                    kept.retainAll { it === shown }
+                    setLoading(false)
+                }
                 ask.isWaiting -> setLoading(true)
                 else -> (kept.firstOrNull { it.request == ask.request }?.also(::show) ?: load(ask))?.let { follow(it) }
             }
@@ -692,6 +701,11 @@ class LiveDashboard(
         }
 
         private suspend fun load(ask: Ask): Loaded? {
+            // One that has just left the screen may not come back.
+            if (state.subscriptionCount.value == 0) {
+                setLoading(false)
+                state.subscriptionCount.first { it > 0 }
+            }
             setLoading(true)
             // The screen says how wide a panel is right after it was first drawn.
             if (width.value == null && ask.request.width == USUAL_WIDTH) delay(WIDTH_WAIT_MS)
@@ -754,6 +768,9 @@ class LiveDashboard(
                 currentCoroutineContext().ensureActive()
                 val problem = if (e is IOException) QueryProblem.Offline else QueryProblem.Failed(e.message ?: e.javaClass.simpleName)
                 Loaded(ask.request, emptyList(), emptyList(), env.window, problem, clock())
+            } catch (_: OutOfMemoryError) {
+                // Transformations can make much more of the data than there was.
+                Loaded(ask.request, emptyList(), emptyList(), env.window, QueryProblem.Failed(TOO_MUCH_DATA), clock())
             }
         }
 
@@ -786,6 +803,13 @@ class LiveDashboard(
 
         private fun loadingDone() {
             if (loadingPanels.remove(id)) updateLoading()
+        }
+
+        fun release() {
+            if (isUsed || state.subscriptionCount.value > 0) return
+            shown = null
+            kept.clear()
+            state.update { PanelState(alertState = it.alertState) }
         }
 
         fun setAlert() = state.update { it.copy(alertState = alertOf(id)) }
@@ -905,6 +929,9 @@ class LiveDashboard(
 
         /** How long a panel off the screen, or the app in the background, still counts as in use. */
         const val GRACE_MS = 5_000L
+
+        /** The same for a panel that is still loading. Those that only fly by would keep the ones on the screen waiting. */
+        const val PASSING_MS = 1_500L
         const val WIDTH_WAIT_MS = 100L
         const val USUAL_WIDTH = 800
         const val KEPT_MS = 5 * 60_000L

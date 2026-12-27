@@ -44,6 +44,7 @@ import io.github.yogevm15.grafana.dashboard.chart.toggle
 import io.github.yogevm15.grafana.dashboard.field.formatNumber
 import io.github.yogevm15.grafana.dashboard.model.text
 import io.github.yogevm15.grafana.dashboard.panels.PanelProps
+import io.github.yogevm15.grafana.dashboard.panels.matrix.rememberPrepared
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -55,7 +56,9 @@ import kotlin.math.min
 @Composable
 fun HistogramPanel(props: PanelProps, modifier: Modifier = Modifier) {
     val countName = stringResource(R.string.dash_category_count)
-    val data = remember(props.frames, props.panel, countName) { histogram(props.frames, HistogramOptions(props.panel.options), countName) }
+    val (data) = rememberPrepared(props.frames.sumOf { it.rows * it.fields.size }, props.frames, props.panel, countName) {
+        listOf(histogram(props.frames, HistogramOptions(props.panel.options), countName))
+    } ?: return
     if (data == null) return Note(stringResource(R.string.dash_category_needs_numbers), modifier)
     // Null until someone uses the legend; until then the dashboard decides.
     var chosen by rememberSaveable(props.id) { mutableStateOf<List<String>?>(null) }

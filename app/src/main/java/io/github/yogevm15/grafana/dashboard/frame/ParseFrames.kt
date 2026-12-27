@@ -8,6 +8,7 @@ import io.github.yogevm15.grafana.dashboard.model.MappingResult
 import io.github.yogevm15.grafana.dashboard.model.ValueMapping
 import io.github.yogevm15.grafana.dashboard.model.parseFieldConfig
 import io.github.yogevm15.grafana.dashboard.model.text
+import java.io.InputStream
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -24,7 +25,7 @@ class QueryAnswer(val frames: List<Frame>, val error: String? = null, val status
 class QueryAnswers(val byRefId: Map<String, QueryAnswer>, val message: String? = null)
 
 /** Reads the answer of `api/ds/query`, also one with an error status. Takes a while for big ones. */
-fun parseAnswers(body: String): QueryAnswers {
+fun parseAnswers(body: InputStream): QueryAnswers {
     val json = AnswerReader(body).read() as? JSONObject ?: throw JSONException("Not an answer to a query")
     val results = json.obj("results") ?: return QueryAnswers(emptyMap(), json.text("message") ?: json.text("error"))
     val answers = LinkedHashMap<String, QueryAnswer>()

@@ -8,6 +8,8 @@ import io.github.yogevm15.grafana.dashboard.frame.parseFrame
 import io.github.yogevm15.grafana.dashboard.frame.parseFrameList
 import io.github.yogevm15.grafana.dashboard.model.MappingResult
 import io.github.yogevm15.grafana.dashboard.model.ValueMapping
+import io.github.yogevm15.grafana.data.TooMuchDataException
+import java.io.InputStream
 import kotlin.system.measureTimeMillis
 import org.json.JSONArray
 import org.json.JSONException
@@ -20,8 +22,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FramesTest {
+    private fun parse(json: String) = parseAnswers(json.byteInputStream())
+
     private fun one(schema: String, data: String): Frame =
-        parseAnswers("""{"results":{"A":{"status":200,"frames":[{"schema":$schema,"data":$data}]}}}""").byRefId.getValue("A").frames.single()
+        parse("""{"results":{"A":{"status":200,"frames":[{"schema":$schema,"data":$data}]}}}""").byRefId.getValue("A").frames.single()
 
     @Test
     fun `reads every type of field`() {
@@ -86,15 +90,15 @@ class FramesTest {
 
     @Test
     fun `keeps good data next to errors`() {
-        val answers = parseAnswers("""{"results":{"A":{"error":"no","status":400,"frames":[{"schema":{"fields":[]},"data":{"values":[]}}]},"B":{"frames":[]}, "C":{"error":"half","frames":[{"schema":{"fields":[{"name":"x"}]},"data":{"values":[["1"]]}}]}}}""")
+        val answers = parse("""{"results":{"A":{"error":"no","status":400,"frames":[{"schema":{"fields":[]},"data":{"values":[]}}]},"B":{"frames":[]}, "C":{"error":"half","frames":[{"schema":{"fields":[{"name":"x"}]},"data":{"values":[["1"]]}}]}}}""")
         assertEquals("no", answers.byRefId.getValue("A").error)
         assertEquals(400, answers.byRefId.getValue("A").status)
         assertTrue(answers.byRefId.getValue("A").frames.isEmpty())
         assertNull(answers.byRefId.getValue("B").error)
         assertEquals(listOf<Any?>(1.0), answers.byRefId.getValue("C").frames.single().fields.single().values)
-        assertEquals("nope", parseAnswers("""{"message":"nope"}""").message)
+        assertEquals("nope", parse("""{"message":"nope"}""").message)
         for (broken in listOf("", "[]", "<html>", """{"results":{"A":""", """{"a":1}x""", """{"results":{"A":{"frames":[{"data":{"values":[[1,}""")) {
-            assertThrows(broken, JSONException::class.java) { parseAnswers(broken) }
+            assertThrows(broken, JSONException::class.java) { parse(broken) }
         }
     }
 
@@ -127,14 +131,67 @@ class FramesTest {
         assertEquals(0, frameOfObjects(JSONArray()).fields.size)
     }
 
+    /** As a network does, but worse. */
+    private class Drops(private val bytes: ByteArray, private val most: Int) : InputStream() {
+        private var at = 0
+        override fun read(): Int = throw UnsupportedOperationException()
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (at == bytes.size) return -1
+            val count = minOf(most, len, bytes.size - at)
+            bytes.copyInto(b, off, at, at + count)
+            at += count
+            return count
+        }
+    }
+
+    @Test
+    fun `reads an answer that comes in small pieces`() {
+        val long = "é\uD83D\uDE00x".repeat(20_000)
+        val numbers = List(9000) { it * 1.5 - 1e-9 }
+        val json = """ {"results":{"A":{"frames":[{"schema":{"fields":[{"name":"t","type":"string"},{"name":"v","type":"number"}]},""" +
+            """"data":{"values":[["$long","a\\b\"c\u00e9\ud83d\ude00\é",null,"","\n"],$numbers]}}]}}} """
+        for (size in listOf(1, 3, 7, 16 * 1024 - 1, 1 shl 20)) {
+            val (text, value) = parseAnswers(Drops(json.encodeToByteArray(), size)).byRefId.getValue("A").frames.single().fields
+            assertEquals("$size", listOf(long, "a\\b\"cé\uD83D\uDE00é", null, "", "\n"), text.values.take(5))
+            assertEquals("$size", numbers, value.values)
+        }
+    }
+
+    /** Never ends by itself. */
+    private class Endless(start: String, private val more: String) : InputStream() {
+        private var now = start.encodeToByteArray()
+        private var at = 0
+        var given = 0L
+        override fun read(): Int = throw UnsupportedOperationException()
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (at == now.size) now = more.encodeToByteArray().also { at = 0 }
+            val count = minOf(len, now.size - at)
+            now.copyInto(b, off, at, at + count)
+            at += count
+            given += count
+            return count
+        }
+    }
+
+    @Test
+    fun `gives up on more than the phone can hold`() {
+        val start = """{"results":{"A":{"frames":[{"schema":{},"data":{"values":[["""
+        for (more in listOf("1,".repeat(4000), "\"a\",".repeat(4000), "{\"a\":[1]},".repeat(1000))) {
+            val body = Endless(start, more)
+            assertThrows(TooMuchDataException::class.java) { parseAnswers(body) }
+            assertTrue("read ${body.given}", body.given < Runtime.getRuntime().maxMemory() / 6)
+        }
+        assertThrows(TooMuchDataException::class.java) { parseAnswers(Endless("{\"", "a".repeat(8000))) }
+    }
+
     @Test
     fun `is quick with a lot of data`() {
         val rows = 100_000
         val body = """{"results":{"A":{"frames":[{"schema":{"fields":[{"name":"t","type":"time"},{"name":"v","type":"number"},{"name":"s","type":"string"}]},"data":{"values":[""" +
             (0 until rows).joinToString(",", "[", "]") { "${1_700_000_000_000 + it}" } + "," + (0 until rows).joinToString(",", "[", "]") { "${it / 7.0}" } + "," +
             (0 until rows).joinToString(",", "[", "]") { "\"host-$it\"" } + "]}}]}}}"
-        repeat(3) { parseAnswers(body) }
-        val took = measureTimeMillis { assertEquals(rows, parseAnswers(body).byRefId.getValue("A").frames.single().rows) }
+        repeat(3) { parse(body) }
+        val took = measureTimeMillis { assertEquals(rows, parse(body).byRefId.getValue("A").frames.single().rows) }
         // Usually below 50 ms. This only finds something that takes many times longer the more there is.
         assertTrue("took $took ms", took < 1_000)
     }

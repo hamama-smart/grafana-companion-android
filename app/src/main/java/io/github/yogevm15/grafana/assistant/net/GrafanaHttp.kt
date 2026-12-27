@@ -4,6 +4,7 @@ import io.github.yogevm15.grafana.assistant.engine.SseParser
 import io.github.yogevm15.grafana.assistant.engine.parseObject
 import io.github.yogevm15.grafana.assistant.engine.str
 import io.github.yogevm15.grafana.data.GrafanaSession
+import io.github.yogevm15.grafana.data.text
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -35,7 +36,7 @@ class HttpStatusException(val code: Int, message: String) : Exception(message)
 
 /** Runs a request and reads the whole answer, off the caller's thread. */
 suspend fun GrafanaSession.fetch(request: Request): HttpResult = withContext(Dispatchers.IO) {
-    open(request).use { HttpResult(it.code, it.body.string(), it.headers.getInstant("Date")?.toEpochMilli()) }
+    open(request).use { HttpResult(it.code, it.body.text(), it.headers.getInstant("Date")?.toEpochMilli()) }
 }
 
 suspend fun GrafanaSession.get(path: String): HttpResult = fetch(request(path).get().build())

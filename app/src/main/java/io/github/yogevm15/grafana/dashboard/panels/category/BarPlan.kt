@@ -211,7 +211,10 @@ internal fun Density.planBars(
     // The names of the groups, and with them the room that's left.
     val hasNames = data.category.config.custom.optString("axisPlacement") != "hidden"
     val sample = List(min(rows.size, 400)) { rows[(it.toLong() * rows.size / min(rows.size, 400)).toInt()] }
-    fun widest(name: (Int) -> String) = if (hasNames) sample.maxOf { measurer.label(name(it), styles.axis).size.width } else 0
+    // Measuring takes longer than all the rest. Times all look alike, and one of the longest names is the widest.
+    fun widest(name: (Int) -> String) = if (!hasNames) 0 else {
+        sample.mapTo(HashSet(), name).sortedByDescending { it.length }.take(if (isTime) 8 else 40).maxOf { measurer.label(it, styles.axis).size.width }
+    }
     var names = name
     var widest = widest(names)
     if (!isTime && widest > if (isVertical) (width - 40.dp.toPx()) / rows.size - gap else width * 0.38f) {
