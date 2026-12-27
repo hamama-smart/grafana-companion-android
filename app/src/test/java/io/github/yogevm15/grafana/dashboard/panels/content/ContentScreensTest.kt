@@ -21,7 +21,9 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -301,6 +303,24 @@ class ContentScreensTest {
         rule.onNodeWithText("Labels").assertExists()
         rule.onNodeWithContentDescription("Next line").performClick()
         rule.waitForIdle()
+    }
+
+    /** Lines "line 1" to "line [last]", newest first. */
+    private fun numbered(last: Int, level: String = "info") = Frame(
+        null, "A", listOf(
+            Field("timestamp", FieldType.TIME, List(last) { NOW + (last - it) * 1000L }), Field("body", FieldType.STRING, List(last) { "level=$level line ${last - it};" }),
+        ),
+    )
+
+    @Test fun theNextLineIsNextToTheOneThatIsOpenAlsoAfterARefresh() {
+        var frames by mutableStateOf(listOf(numbered(9)))
+        rule.setContent { Themed(Look.LIGHT) { LogsPanel(props(panel("logs"), frames), Modifier.fillMaxSize()) } }
+        rule.onNodeWithText("line 6;", substring = true).performClick()
+        frames = listOf(numbered(12))
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Next line").performClick()
+        rule.waitForIdle()
+        rule.onNode(hasText("line 5;", substring = true) and hasAnyAncestor(isDialog())).assertExists()
     }
 
     @Test @Config(qualifiers = TABLET) fun logsOnATablet() {

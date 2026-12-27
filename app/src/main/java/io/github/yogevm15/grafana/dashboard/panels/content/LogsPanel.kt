@@ -153,7 +153,8 @@ fun LogsPanel(props: PanelProps, modifier: Modifier = Modifier) {
         }
     }
     opened?.let { row ->
-        val at = rows.indexOfFirst { it.key == row.key }
+        // After a refresh the same line is another object at another place.
+        val at = remember(rows, row) { rows.indexOf(row).let { i -> if (i >= 0) i else rows.indexOfFirst { it.order == row.order && it.raw == row.raw } } }
         LogDetailsSheet(
             row, props, { opened = null },
             onPrevious = if (at > 0) ({ opened = rows[at - 1] }) else null,
