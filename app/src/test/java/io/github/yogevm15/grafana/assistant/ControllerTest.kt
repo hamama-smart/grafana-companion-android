@@ -775,4 +775,18 @@ class ControllerTest {
         assertEquals("/d/abc?viewPanel=panel-2", path("""{"uid":"abc","panel_id":"panel-2"}"""))
         assertEquals("/d/abc?from=1700000000000&to=1700003600000", path("""{"uid":"abc","from":1700000000000,"to":1700003600000}"""))
     }
+
+    @Test
+    fun `a damaged chat says so and leaves the list`() = runBlocking {
+        ready()
+        val broken = ask("First").current.id
+        c.newChat().join()
+        val good = ask("Second").current.id
+        java.io.File(tmp.root, "c-$broken.json").writeText("")
+        val event = async(start = CoroutineStart.UNDISPATCHED) { c.events.first { it is AssistantEvent.Damaged } }
+        c.select(broken).join()
+        withTimeout(5000) { event.await() }
+        assertEquals(listOf(good), c.state.value.conversations.map { it.id })
+        assertEquals(good, c.state.value.current.id)
+    }
 }

@@ -261,6 +261,7 @@ private fun Assistant(
                 is AssistantEvent.ModelReplaced -> say(resources.getString(R.string.assistant_model_replaced, e.label))
                 AssistantEvent.SettingsNotSaved -> say(resources.getString(R.string.assistant_not_saved))
                 AssistantEvent.StorageFailed -> say(resources.getString(R.string.assistant_storage_failed))
+                AssistantEvent.Damaged -> say(resources.getString(R.string.assistant_damaged))
             }
         }
     }

@@ -520,7 +520,14 @@ class AssistantController(
 
     private fun open(id: String) {
         if (id == now.current.id) return
-        val c = running?.takeIf { it.id == id } ?: store.load(id) ?: return
+        val c = running?.takeIf { it.id == id } ?: store.load(id)
+        if (c == null) {
+            // Deleted meanwhile, or its file is damaged and it's still in the list.
+            if (now.conversations.none { it.id == id }) return
+            set { copy(conversations = store.list()) }
+            _events.tryEmit(AssistantEvent.Damaged)
+            return
+        }
         endEdit()
         show(c)
     }
