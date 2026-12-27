@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dash_vars_offline">אי אפשר להגיע ל־Grafana כדי לטעון את הערכים</string>
+    <string name="dash_vars_not_allowed">אין לך הרשאה לטעון את הערכים</string>
+    <string name="dash_vars_source_missing">מקור הנתונים %1$s לא קיים</string>
+    <string name="dash_vars_no_source">אין מקור נתונים לערכים</string>
+    <string name="dash_vars_not_supported">אפשר לטעון ערכים מ־%1$s רק בדף האינטרנט של Grafana</string>
+</resources>
