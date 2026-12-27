@@ -65,6 +65,16 @@ class MarkdownTest {
     }
 
     @Test
+    fun `an address in brackets ends before them`() {
+        fun url(text: String) = parseInline(text).filterIsInstance<Inline.Link>().single().url
+        assertEquals("https://x.org/wiki/Foo_(bar)", url("See (https://x.org/wiki/Foo_(bar))."))
+        assertEquals("https://x.org/wiki/Foo_(bar)", url("https://x.org/wiki/Foo_(bar)"))
+        assertEquals("https://x.org/a", url("(see https://x.org/a.)"))
+        assertEquals("https://x.org/a", url("(https://x.org/a)"))
+        assertEquals("https://x.org/a_(b)", url("[a](https://x.org/a_(b))"))
+    }
+
+    @Test
     fun `marks that are still being written don't flash`() {
         assertEquals("bold", plainText(parseInline("**bold", true)))
         assertEquals("**bold", plainText(parseInline("**bold", false)))
