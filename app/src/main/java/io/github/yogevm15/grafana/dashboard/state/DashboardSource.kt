@@ -1,0 +1,110 @@
+package io.github.yogevm15.grafana.dashboard.state
+
+import io.github.yogevm15.grafana.dashboard.load.DashboardLoader
+import io.github.yogevm15.grafana.dashboard.load.Placed
+import io.github.yogevm15.grafana.dashboard.load.arrange as arrangePlaced
+import io.github.yogevm15.grafana.dashboard.model.AdHocFilter
+import io.github.yogevm15.grafana.dashboard.model.Choice
+import io.github.yogevm15.grafana.dashboard.model.Dashboard
+import io.github.yogevm15.grafana.dashboard.model.Option
+import io.github.yogevm15.grafana.dashboard.model.Panel
+import io.github.yogevm15.grafana.dashboard.net.GrafanaRest
+import io.github.yogevm15.grafana.dashboard.query.Annotation
+import io.github.yogevm15.grafana.dashboard.query.DataSources
+import io.github.yogevm15.grafana.dashboard.query.PanelQueryRunner
+import io.github.yogevm15.grafana.dashboard.query.QueryContext
+import io.github.yogevm15.grafana.dashboard.query.QueryResult
+import io.github.yogevm15.grafana.dashboard.vars.Interpolator
+import io.github.yogevm15.grafana.dashboard.vars.VariableState
+import io.github.yogevm15.grafana.dashboard.vars.Variables
+import io.github.yogevm15.grafana.util.TimeRange
+import java.time.Instant
+import java.time.ZoneId
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/** Where dashboards and their data come from: a Grafana server, or a test. */
+interface DashboardSource {
+    /** The server, for messages about it. */
+    val host: String
+
+    /** The dashboard as it was a while ago, to show something at once. */
+    fun remembered(uid: String): Dashboard? = null
+    suspend fun load(uid: String): Dashboard
+    fun variables(dashboard: Dashboard, initial: Map<String, List<String>>): VariableValues
+    fun arrange(dashboard: Dashboard, variables: List<VariableState>, rangeMs: Long): Placed = arrangePlaced(dashboard, variables, rangeMs)
+    suspend fun query(panel: Panel, context: QueryContext): QueryResult
+    suspend fun annotations(context: QueryContext, enabled: Map<String, Boolean>): List<Annotation>
+
+    /** The state of the alert rules that watch a panel, by [Panel.id]. */
+    suspend fun alertStates(uid: String): Map<Int, String>
+    suspend fun dataSources(): DataSources
+}
+
+/** What a dashboard needs of [Variables]. */
+interface VariableValues {
+    val state: StateFlow<List<VariableState>>
+    suspend fun load(range: TimeRange, now: Instant, zone: ZoneId, onlyTimeDependent: Boolean)
+    suspend fun pick(name: String, choice: Choice, range: TimeRange, now: Instant, zone: ZoneId)
+    suspend fun setFilters(name: String, filters: List<AdHocFilter>, range: TimeRange, now: Instant, zone: ZoneId)
+    suspend fun filterKeys(name: String): List<Option>
+    suspend fun filterValues(name: String, key: String): List<Option>
+    fun interpolator(range: TimeRange, now: Instant, zone: ZoneId): Interpolator
+    fun adHocFilters(): Map<String, List<AdHocFilter>>
+    fun toParameters(): List<Pair<String, String>>
+}
+
+/** The dashboards of the signed-in user. */
+class GrafanaDashboards(
+    private val rest: GrafanaRest,
+    private val alerts: suspend (rest: GrafanaRest, uid: String) -> Map<Int, String> = { _, _ -> emptyMap() },
+) : DashboardSource {
+    private val loader = DashboardLoader(rest)
+    private val runner = PanelQueryRunner(rest, ::dataSources)
+    private val lock = Mutex()
+    private var sources: DataSources? = null
+    private val last = object : LinkedHashMap<String, Dashboard>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Dashboard>?) = size > MAX_REMEMBERED
+    }
+
+    override val host: String = rest.session.baseUrl.host
+
+    override fun remembered(uid: String): Dashboard? = last[uid]
+
+    override suspend fun load(uid: String): Dashboard {
+        // Someone who loads a dashboard again may just have added its data source.
+        if (uid in last) lock.withLock { sources = null }
+        return loader.load(uid).also { last[uid] = it }
+    }
+
+    override suspend fun dataSources(): DataSources = lock.withLock {
+        sources ?: DataSources.parse(rest.getObject("api/frontend/settings")).also { sources = it }
+    }
+
+    override suspend fun query(panel: Panel, context: QueryContext) = runner.run(panel, context)
+    override suspend fun annotations(context: QueryContext, enabled: Map<String, Boolean>) = runner.annotations(context, enabled)
+    override suspend fun alertStates(uid: String) = alerts(rest, uid)
+
+    override fun variables(dashboard: Dashboard, initial: Map<String, List<String>>): VariableValues {
+        val variables = Variables(dashboard, rest, ::dataSources, initial)
+        return object : VariableValues {
+            override val state = variables.state
+            override suspend fun load(range: TimeRange, now: Instant, zone: ZoneId, onlyTimeDependent: Boolean) =
+                variables.load(range, now, zone, onlyTimeDependent)
+            override suspend fun pick(name: String, choice: Choice, range: TimeRange, now: Instant, zone: ZoneId) =
+                variables.pick(name, choice, range, now, zone)
+            override suspend fun setFilters(name: String, filters: List<AdHocFilter>, range: TimeRange, now: Instant, zone: ZoneId) =
+                variables.setFilters(name, filters, range, now, zone)
+            override suspend fun filterKeys(name: String) = variables.filterKeys(name)
+            override suspend fun filterValues(name: String, key: String) = variables.filterValues(name, key)
+            override fun interpolator(range: TimeRange, now: Instant, zone: ZoneId) = variables.interpolator(range, now, zone)
+            override fun adHocFilters() = variables.adHocFilters()
+            override fun toParameters() = variables.toParameters()
+        }
+    }
+
+    private companion object {
+        const val MAX_REMEMBERED = 12
+    }
+}

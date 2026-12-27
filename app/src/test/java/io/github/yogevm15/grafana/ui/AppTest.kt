@@ -27,6 +27,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.core.app.ApplicationProvider
 import io.github.yogevm15.grafana.assistant.AssistantSessions
+import io.github.yogevm15.grafana.dashboard.FakeDashboards
+import io.github.yogevm15.grafana.dashboard.model.Dashboard
 import io.github.yogevm15.grafana.data.AppPreferences
 import io.github.yogevm15.grafana.data.GrafanaApiClient
 import io.github.yogevm15.grafana.data.MemoryCookieStore
@@ -58,6 +60,7 @@ class AppTest {
 
     private val server = MockWebServer().apply { dispatcher = FakeGrafana() }
     private lateinit var vm: AppViewModel
+    private val dashboards = FakeDashboards { Dashboard(it, if (it == "a") "Web servers" else "Orders") }
 
     @Before
     fun setUp() {
@@ -65,7 +68,7 @@ class AppTest {
         val application = ApplicationProvider.getApplicationContext<Application>()
         AppPreferences(application).serverUrl = server.url("/").toString().trimEnd('/')
         val api = GrafanaApiClient(SessionHttp(MemoryCookieStore("grafana_session=ok"), OkHttpClient()))
-        vm = AppViewModel(application, SavedStateHandle(), api)
+        vm = AppViewModel(application, SavedStateHandle(), api) { dashboards }
         rule.setContent {
             val state = vm.state.collectAsStateWithLifecycle().value
             GrafanaCompanionApp(vm, state, dark = false)
@@ -104,7 +107,8 @@ class AppTest {
         rule.onNodeWithText("Web servers").performClick()
         rule.waitForIdle()
         assertTrue(vm.backStack.value.current is Destination.Page)
-        rule.onNodeWithContentDescription("More options").assertIsDisplayed()
+        waitFor { vm.backStack.value.pages.values.single().path.startsWith("d/a/web-servers?from=") }
+        assertEquals("the app draws it itself", emptyList<WebView>(), webViews())
 
         pressBack()
         tab("Browse").assertIsSelected()
@@ -145,8 +149,8 @@ class AppTest {
         rule.onNodeWithText("Dark").assertIsOn()
 
         tab("Browse").performClick()
-        rule.onNodeWithText("Orders").performClick()
-        rule.waitForIdle()
+        rule.runOnUiThread { vm.openPage("d/b", asWebPage = true) }
+        waitFor { webViews().isNotEmpty() }
         val star = rule.onNodeWithContentDescription("Star Orders")
         star.assertIsOff().performClick()
         waitFor { vm.state.value.library!!.dashboards.any { it.uid == "b" && it.isStarred } }

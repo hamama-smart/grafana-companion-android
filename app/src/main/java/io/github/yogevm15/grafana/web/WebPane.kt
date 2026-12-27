@@ -99,6 +99,12 @@ class WebPane(
     /** The page's address or title changed. */
     var onMoved: () -> Unit = {}
 
+    /** Whether a dashboard that the page is about to go to is shown by the app instead. The page then stays where it was. */
+    var takesOver: (url: String) -> Boolean = { false }
+
+    /** The last one that was. Grafana may still be adding to its address. */
+    private var takenDashboard: String? = null
+
     /** Grafana, or a sign-in page in front of it, wants the user to sign in again. */
     var onLoginRequired: () -> Unit = {}
 
@@ -218,6 +224,7 @@ class WebPane(
     fun destroy() {
         isDestroyed = true
         onMoved = {}
+        takesOver = { false }
         onLoginRequired = {}
         webView?.let(::dispose)
         webView = null
@@ -341,6 +348,16 @@ class WebPane(
     private fun moved(view: WebView, newUrl: String) {
         if (failed || newUrl == "about:blank") return
         if (kind == Kind.PAGE && urls.isLoginPage(newUrl)) return requireLogin()
+        val dashboard = urls.dashboardUid(newUrl)?.takeIf { kind == Kind.PAGE }
+        if (dashboard != null && newUrl != url) {
+            if (dashboard == takenDashboard) return
+            if (takesOver(newUrl)) {
+                takenDashboard = dashboard
+                if (view.canGoBack()) view.goBack()
+                return
+            }
+        }
+        takenDashboard = null
         url = newUrl
         canGoBack = view.canGoBack()
         onMoved()

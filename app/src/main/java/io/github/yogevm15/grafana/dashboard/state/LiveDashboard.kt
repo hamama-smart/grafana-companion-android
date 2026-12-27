@@ -1,0 +1,867 @@
+package io.github.yogevm15.grafana.dashboard.state
+
+import io.github.yogevm15.grafana.assistant.engine.explorePath
+import io.github.yogevm15.grafana.assistant.engine.parseTime
+import io.github.yogevm15.grafana.assistant.net.HttpStatusException
+import io.github.yogevm15.grafana.dashboard.frame.Frame
+import io.github.yogevm15.grafana.dashboard.frame.QueryNotice
+import io.github.yogevm15.grafana.dashboard.load.Placed
+import io.github.yogevm15.grafana.dashboard.load.PlacedPanel
+import io.github.yogevm15.grafana.dashboard.load.PlacedSection
+import io.github.yogevm15.grafana.dashboard.load.UnreadableDashboard
+import io.github.yogevm15.grafana.dashboard.load.allPanels
+import io.github.yogevm15.grafana.dashboard.model.AdHocFilter
+import io.github.yogevm15.grafana.dashboard.model.Choice
+import io.github.yogevm15.grafana.dashboard.model.Dashboard
+import io.github.yogevm15.grafana.dashboard.model.Option
+import io.github.yogevm15.grafana.dashboard.model.Transformation
+import io.github.yogevm15.grafana.dashboard.query.DataSources
+import io.github.yogevm15.grafana.dashboard.query.QueryContext
+import io.github.yogevm15.grafana.dashboard.query.QueryProblem
+import io.github.yogevm15.grafana.dashboard.query.TimeWindow
+import io.github.yogevm15.grafana.dashboard.transform.TransformEnv
+import io.github.yogevm15.grafana.dashboard.transform.UnsupportedTransformation
+import io.github.yogevm15.grafana.dashboard.transform.applyTransformations
+import io.github.yogevm15.grafana.dashboard.vars.Interpolator
+import io.github.yogevm15.grafana.dashboard.vars.ScopedVar
+import io.github.yogevm15.grafana.dashboard.vars.VariableState
+import io.github.yogevm15.grafana.dashboard.vars.replaceAll
+import io.github.yogevm15.grafana.dashboard.vars.with
+import io.github.yogevm15.grafana.data.ConnectProblem
+import io.github.yogevm15.grafana.data.GrafanaApiException
+import io.github.yogevm15.grafana.data.ServerProbe
+import io.github.yogevm15.grafana.data.UnauthorizedException
+import io.github.yogevm15.grafana.util.TimeRange
+import java.io.IOException
+import java.time.DateTimeException
+import java.time.Instant
+import java.time.ZoneId
+import kotlin.coroutines.ContinuationInterceptor
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * An open dashboard. It lives as long as its page in the back stack, apart from any screen, and only asks Grafana for
+ * what is on the screen. All of it runs on the main thread of [parent], except for the work on the data.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class LiveDashboard(
+    val uid: String,
+    /** Where it starts, see [DashboardAddress]. */
+    path: String,
+    parent: CoroutineScope,
+    private val source: DashboardSource,
+    /** Whether the app is in front. Nothing is loaded while it isn't. */
+    private val isInFront: StateFlow<Boolean> = MutableStateFlow(true),
+    /** What is shown changed, and so did its address. */
+    private val onMoved: (path: String, title: String?) -> Unit = { _, _ -> },
+    private val onSessionExpired: () -> Unit = {},
+    private val transform: (List<Frame>, List<Transformation>, TransformEnv) -> Pair<List<Frame>, List<String>> = ::transformAll,
+    private val background: CoroutineContext = Dispatchers.Default,
+    private val clock: () -> Long = System::currentTimeMillis,
+) : DashboardController {
+    /** The time that "now" stands for in all panels, until the next refresh. Each refresh makes a new one. */
+    private class Moment(val now: Instant)
+
+    /** Everything that queries depend on. */
+    private class Env(
+        val version: Int,
+        val dashboard: Dashboard,
+        val references: References,
+        val range: TimeRange,
+        val moment: Moment,
+        val window: TimeWindow,
+        val zone: ZoneId,
+        val variables: List<VariableState>,
+        val interpolator: Interpolator,
+        val adHocFilters: Map<String, List<AdHocFilter>>,
+        val panels: Map<String, PlacedPanel>,
+        /** False while only what is remembered shows. */
+        val isFresh: Boolean,
+        /** Variables that are still loading. */
+        val busy: Set<String>,
+    )
+
+    /** What a panel's data answers. As long as it stays the same there's nothing to load. */
+    private data class Request(
+        val version: Int, val moment: Moment, val range: TimeRange, val zone: ZoneId,
+        val scoped: Map<String, ScopedVar>, val values: List<Any?>, val width: Int, val attempt: Int,
+    ) {
+        fun isSameExceptForTime(other: Request) = copy(moment = other.moment, attempt = other.attempt, width = other.width) == other
+    }
+
+    private class Ask(val placed: PlacedPanel, val env: Env, val request: Request, val isWaiting: Boolean)
+
+    private class Loaded(
+        val request: Request, val raw: List<Frame>, val frames: List<Frame>, val window: TimeWindow,
+        val problem: QueryProblem?, val missing: List<String>, val notices: List<QueryNotice>, val at: Long,
+    )
+
+    private class VariableWork(val key: String, val affects: Set<String>, val run: suspend (VariableValues) -> Unit)
+
+    private val job = SupervisorJob(parent.coroutineContext[Job])
+    private val scope = CoroutineScope(parent.coroutineContext + job)
+    private val mainThread = parent.coroutineContext[ContinuationInterceptor]!!
+
+    private var address = DashboardAddress.of(path) ?: DashboardAddress(uid)
+    private var lastMove: Pair<String, String?> = path to null
+
+    private var dashboard: Dashboard? = null
+    private var references: References? = null
+    private var version = 0
+    private var isFresh = false
+    private var moment = newMoment()
+    private var variables: VariableValues? = null
+    private var watchingVariables: Job? = null
+
+    /** Newest first: what the user just picked shows at once, and what it interrupted goes on after it. */
+    private val work = mutableListOf<VariableWork>()
+    private var worker: Job? = null
+    private val workLock = Mutex()
+
+    /** What the user picked; null while it's what the dashboard says. */
+    private var pickedRange: TimeRange? = address.range
+    private var pickedRefresh: String? = address.refresh
+
+    /** The panel and tab of the address, until the layout is known. */
+    private var wantedPanel: String? = address.panel
+    private var wantedTab: String? = address.tab
+
+    private class Step(val range: TimeRange?, val moment: Moment)
+
+    private val zooms = ArrayDeque<Step>()
+
+    private val _state = MutableStateFlow(DashboardState(range = address.range ?: DEFAULT_RANGE))
+    override val state: StateFlow<DashboardState> = _state.asStateFlow()
+
+    private val env = MutableStateFlow<Env?>(null)
+    private val panels = mutableMapOf<String, LivePanel>()
+    private var alerts: Map<Int, String> = emptyMap()
+
+    private var loading: Job? = null
+    private var isLoadingDashboard = false
+    private val loadingPanels = mutableSetOf<String>()
+
+    /** When the last panel was done; null while one is loading. */
+    private val finishedAt = MutableStateFlow<Long?>(null)
+    private val switches = MutableStateFlow<Map<String, Boolean>>(emptyMap())
+    private val refreshEvery = MutableStateFlow<Long?>(null)
+    private var isExpired = false
+
+    private var arrangedFor: List<Any?>? = null
+    private var arrangeProblem: DashboardProblem? = null
+    private var placed: Map<String, PlacedPanel> = emptyMap()
+
+    private val history = ArrayDeque<String>()
+    private val _canGoBack = MutableStateFlow(false)
+
+    /** Whether a link inside of the dashboard was followed to another view of it. */
+    val canGoBack: StateFlow<Boolean> = _canGoBack.asStateFlow()
+
+    init {
+        val isShown = whileUsed(_state.subscriptionCount.map { it > 0 })
+        scope.launch {
+            combine(isShown, refreshEvery, finishedAt) { shown, every, at -> if (shown && every != null && at != null) at + every else null }
+                .distinctUntilChanged()
+                .collectLatest { due ->
+                    if (due == null) return@collectLatest
+                    delay(due - clock())
+                    refresh()
+                }
+        }
+        scope.launch { watchAnnotations(isShown) }
+        source.remembered(uid)?.let(::show)
+        load()
+    }
+
+    /** True while [isUsed] and the app is in front. A short absence doesn't count, such as a turn of the phone. */
+    private fun whileUsed(isUsed: Flow<Boolean>): Flow<Boolean> = combine(isUsed, isInFront) { a, b -> a && b }
+        .distinctUntilChanged()
+        .transformLatest {
+            if (!it) delay(GRACE_MS)
+            emit(it)
+        }
+        .distinctUntilChanged()
+
+    /** Ends everything that runs. The last state stays, for the screen on its way out. */
+    fun close() = scope.cancel()
+
+    // The dashboard itself
+
+    override fun reload() = load()
+
+    private fun load() {
+        loading?.cancel()
+        if (dashboard == null) _state.update { it.copy(problem = null) }
+        isLoadingDashboard = true
+        updateLoading()
+        loading = scope.launch {
+            val problem = try {
+                val loaded = source.load(uid)
+                isFresh = true
+                show(loaded)
+                arrangeProblem
+            } catch (_: UnauthorizedException) {
+                expire()
+                state.value.problem
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+                problemOf(e)
+            }
+            _state.update { it.copy(problem = problem) }
+            isLoadingDashboard = false
+            updateLoading()
+            if (problem != null && !isFresh && dashboard != null) {
+                // The panels can say for themselves what they can't load.
+                isFresh = true
+                publish()
+            }
+        }
+    }
+
+    private fun problemOf(e: Exception): DashboardProblem {
+        val status = (e as? HttpStatusException)?.code ?: (e as? GrafanaApiException)?.statusCode ?: 0
+        return when {
+            e is IOException -> DashboardProblem.Offline(ServerProbe.problemOf(e, source.host))
+            status == 404 -> DashboardProblem.NotFound
+            status == 401 || status == 403 -> DashboardProblem.NoPermission
+            status in 502..504 -> DashboardProblem.Offline(ConnectProblem.ServerError(source.host, status))
+            e is UnreadableDashboard -> DashboardProblem.Unreadable(e.message.orEmpty())
+            else -> DashboardProblem.Unreadable(e.message ?: e.javaClass.simpleName)
+        }
+    }
+
+    private fun show(loaded: Dashboard) {
+        val parameters = parameters()
+        dashboard = loaded
+        references = References(loaded)
+        version++
+        moment = newMoment()
+        switches.update { set -> loaded.annotations.associate { it.name to (set[it.name] ?: it.isEnabled) } }
+        useVariables(loaded, parameters)
+        if (loadingPanels.isEmpty()) finishedAt.value = clock()
+    }
+
+    private fun useVariables(dashboard: Dashboard, parameters: Map<String, List<String>>) {
+        val values = source.variables(dashboard, parameters)
+        variables = values
+        work.clear()
+        val all = dashboard.variables.map { it.name }.toSet()
+        if (all.isNotEmpty()) startWork(VariableWork(ALL, all) { it.load(range, moment.now, zone, onlyTimeDependent = false) }) else publish()
+        watchingVariables?.cancel()
+        watchingVariables = scope.launch { values.state.collect { publish() } }
+    }
+
+    private fun parameters(): Map<String, List<String>> {
+        // Until they were loaded once, the values of the address may not have arrived in the variables.
+        val values = variables?.takeIf { work.none { it.key == ALL } } ?: return address.variables
+        return values.toParameters().groupBy({ it.first.removePrefix("var-") }, { it.second })
+    }
+
+    private val range: TimeRange get() = pickedRange ?: dashboard?.time ?: DEFAULT_RANGE
+
+    private val zone: ZoneId
+        get() = when (val name = address.timezone ?: dashboard?.timezone) {
+            null, "", "browser" -> ZoneId.systemDefault()
+            "utc" -> ZoneId.of("UTC")
+            else -> try {
+                ZoneId.of(name)
+            } catch (_: DateTimeException) {
+                ZoneId.systemDefault()
+            }
+        }
+
+    private val refreshInterval: String? get() = (pickedRefresh ?: dashboard?.refresh)?.takeIf { millisOf(it) != null }
+
+    private fun window(): TimeWindow {
+        val now = moment.now
+        val to = parseTime(range.to, now, zone, roundUp = true) ?: now.toEpochMilli()
+        val from = parseTime(range.from, now, zone, roundUp = false) ?: (to - 6 * HOUR_MS)
+        return TimeWindow(minOf(from, to), maxOf(from, to))
+    }
+
+    /** Works out the state again after anything changed. Only panels that depend on the change load. */
+    private fun publish() {
+        val dashboard = dashboard ?: return
+        val references = references ?: return
+        val variables = variables ?: return
+        val values = variables.state.value
+        val window = window()
+        val busy = work.flatMap { it.affects }.toSet()
+        val arrangement = listOf(version, window.span) + values.map { Triple(it.name, it.choice, it.options) }
+        val interpolator = variables.interpolator(range, moment.now, zone)
+        if (references.layout.none { it in busy }) {
+            if (arrangedFor != arrangement) {
+                val before = arrangeProblem
+                arrangeProblem = try {
+                    place(source.arrange(dashboard, values, window.span))
+                    null
+                } catch (e: Exception) {
+                    DashboardProblem.Unreadable(e.message ?: e.javaClass.simpleName)
+                }
+                arrangedFor = arrangement
+                if (arrangeProblem != before) _state.update { it.copy(problem = arrangeProblem) }
+            }
+            openWanted(interpolator)
+        }
+        refreshEvery.value = refreshInterval?.let(::millisOf)
+        _state.update {
+            it.copy(
+                dashboard = dashboard, variables = values, range = range, window = window, zone = zone, refresh = refreshInterval,
+                canZoomBack = zooms.isNotEmpty(), interpolator = interpolator, annotationSwitches = switches.value,
+            )
+        }
+        env.value = Env(
+            version, dashboard, references, range, moment, window, zone, values, interpolator, variables.adHocFilters(), placed, isFresh, busy,
+        )
+        announce()
+    }
+
+    private fun place(layout: Placed) {
+        val list = layout.allPanels()
+        placed = list.associateBy { it.id }
+        _state.update { it.copy(layout = layout, openPanel = it.openPanel?.takeIf { open -> open in placed }) }
+        // Those of values that aren't picked any more.
+        (panels.keys - placed.keys).filter { dashboard?.panels?.containsKey(it) != true }.forEach { panels.remove(it)?.close() }
+    }
+
+    /** Goes to the tab and panel that the address names. */
+    private fun openWanted(interpolator: Interpolator) {
+        val tab = wantedTab
+        val panel = wantedPanel
+        wantedTab = null
+        wantedPanel = null
+        if (panel != null) _state.update { it.copy(openPanel = placed.values.toList().byAddress(panel)?.id) }
+        if (tab != null) {
+            val tabs = (state.value.layout as? Placed.Tabs)?.tabs.orEmpty()
+            tabs.firstOrNull { it.slug(interpolator) == tab }?.let { found ->
+                _state.update { it.copy(selectedTabs = it.selectedTabs + (tabs.first().id to found.id)) }
+            }
+        }
+    }
+
+    private fun PlacedSection.slug(interpolator: Interpolator) = DashboardAddress.slugOf(interpolator.replace(title, scoped))
+
+    // The address
+
+    fun placedPanel(id: String): PlacedPanel? = placed[id]
+
+    /** Where the dashboard is now, for [panel] alone if it's given. */
+    fun path(panel: PlacedPanel? = null): String {
+        val state = state.value
+        val dashboard = dashboard
+        val tabs = (state.layout as? Placed.Tabs)?.tabs
+        return address.copy(
+            slug = dashboard?.let { DashboardAddress.slugOf(it.title) } ?: address.slug,
+            range = if (dashboard == null) pickedRange else range,
+            // Switched off has to be said when the dashboard would refresh by itself.
+            refresh = if (dashboard == null) pickedRefresh else refreshInterval ?: "".takeIf { dashboard.refresh?.let(::millisOf) != null },
+            variables = parameters(),
+            panel = (panel ?: state.openPanel?.let(placed::get))?.addressId() ?: wantedPanel,
+            tab = wantedTab ?: tabs?.firstOrNull()?.let { first ->
+                val selected = state.selectedTabs[first.id]?.takeIf { it != first.id }
+                tabs.firstOrNull { it.id == selected }?.slug(state.interpolator)
+            },
+        ).toPath()
+    }
+
+    private fun announce() {
+        val now = path() to dashboard?.title
+        if (now == lastMove || dashboard == null) return
+        lastMove = now
+        onMoved(now.first, now.second)
+    }
+
+    /** Follows a link to this same dashboard with another time, other values or another panel. [goBack] returns from it. */
+    fun go(path: String) {
+        val target = DashboardAddress.of(path) ?: return
+        history += path()
+        _canGoBack.value = true
+        apply(target)
+    }
+
+    fun goBack() {
+        val target = history.removeLastOrNull()?.let(DashboardAddress::of) ?: return
+        _canGoBack.value = history.isNotEmpty()
+        apply(target)
+    }
+
+    private fun apply(target: DashboardAddress) {
+        val current = parameters()
+        val wanted = current + target.variables
+        address = address.copy(timezone = target.timezone ?: address.timezone, variables = wanted)
+        if (target.refresh != null) pickedRefresh = target.refresh
+        wantedPanel = target.panel
+        wantedTab = target.tab
+        _state.update { it.copy(openPanel = null) }
+        val isOtherTime = target.range != null && target.range != range
+        if (isOtherTime) {
+            zooms.clear()
+            pickedRange = target.range
+        }
+        val dashboard = dashboard ?: return
+        if (wanted != current) {
+            if (isOtherTime) moment = newMoment()
+            useVariables(dashboard, wanted)
+        } else {
+            if (isOtherTime) refresh() else publish()
+        }
+    }
+
+    // Variables
+
+    private fun startWork(new: VariableWork) {
+        work.removeAll { it.key == new.key }
+        work.add(0, new)
+        doWork()
+    }
+
+    private fun doWork() {
+        worker?.cancel()
+        worker = scope.launch {
+            workLock.withLock {
+                while (work.isNotEmpty()) {
+                    val next = work.first()
+                    val values = variables ?: return@withLock
+                    try {
+                        next.run(values)
+                    } catch (_: UnauthorizedException) {
+                        return@withLock expire()
+                    } catch (_: Exception) {
+                        // Why is in the variable's own state.
+                        currentCoroutineContext().ensureActive()
+                    }
+                    work.remove(next)
+                    publish()
+                }
+            }
+        }
+        publish()
+    }
+
+    override fun pick(variable: String, choice: Choice) =
+        startWork(VariableWork(variable, references?.dependents(variable).orEmpty()) { it.pick(variable, choice, range, moment.now, zone) })
+
+    override fun setFilters(variable: String, filters: List<AdHocFilter>) =
+        startWork(VariableWork(variable, references?.dependents(variable).orEmpty()) { it.setFilters(variable, filters, range, moment.now, zone) })
+
+    override suspend fun filterKeys(variable: String): List<Option> = offered { filterKeys(variable) }
+
+    override suspend fun filterValues(variable: String, key: String): List<Option> = offered { filterValues(variable, key) }
+
+    /** Without an answer there's nothing to offer, but a filter can still be typed. */
+    private suspend fun offered(ask: suspend VariableValues.() -> List<Option>): List<Option> = try {
+        variables?.ask().orEmpty()
+    } catch (_: UnauthorizedException) {
+        expire()
+        emptyList()
+    } catch (_: Exception) {
+        currentCoroutineContext().ensureActive()
+        emptyList()
+    }
+
+    // Time
+
+    private fun newMoment() = Moment(Instant.ofEpochMilli(clock()))
+
+    override fun refresh() = moveTo(newMoment())
+
+    /** Loads what depends on the time, for the current [range] as of [target]. */
+    private fun moveTo(target: Moment) {
+        moment = target
+        if (loadingPanels.isEmpty()) finishedAt.value = clock()
+        val timed = references?.timed.orEmpty()
+        when {
+            timed.isEmpty() -> publish()
+            // It starts again with the new time.
+            work.any { it.key == ALL } -> doWork()
+            else -> startWork(VariableWork(TIMED, timed) { it.load(range, moment.now, zone, onlyTimeDependent = true) })
+        }
+    }
+
+    override fun refreshPanel(id: String) {
+        livePanel(id).loadAgain()
+        // Without data of its own, it's the other panel that has to load.
+        val panel = placed[id]?.panel ?: return
+        references?.reusedBy(panel)?.let { other -> placed.values.firstOrNull { it.panel.id == other.id }?.let { livePanel(it.id).loadAgain() } }
+    }
+
+    override fun setRange(range: TimeRange) {
+        zooms.clear()
+        pickedRange = range
+        refresh()
+    }
+
+    override fun zoom(from: Long, to: Long) {
+        if (from >= to) return
+        zooms += Step(pickedRange, moment)
+        if (zooms.size > MAX_ZOOMS) zooms.removeFirst()
+        pickedRange = TimeRange("$from", "$to")
+        refresh()
+    }
+
+    override fun zoomBack() {
+        val step = zooms.removeLastOrNull() ?: return
+        pickedRange = step.range
+        // Right after the zoom, the data from before it is still there.
+        moveTo(if (clock() - step.moment.now.toEpochMilli() < KEPT_MS) step.moment else newMoment())
+    }
+
+    override fun zoomOut() {
+        val last = range.last
+        if (last != null && last.first in 1..MAX_AMOUNT) {
+            pickedRange = TimeRange.last(last.first * 2, last.second)
+            return refresh()
+        }
+        val window = window()
+        val half = maxOf(window.span, 1000) / 2
+        goTo(window.from - half, window.to + half)
+    }
+
+    override fun shift(direction: Int) {
+        val window = window()
+        val by = window.span / 2 * direction
+        goTo(window.from + by, window.to + by)
+    }
+
+    /** To a fixed range of this length, but not further into the future than it was. */
+    private fun goTo(from: Long, to: Long) {
+        val over = (to - maxOf(clock(), window().to)).coerceAtLeast(0)
+        pickedRange = TimeRange("${from - over}", "${to - over}")
+        refresh()
+    }
+
+    override fun setRefresh(interval: String?) {
+        pickedRefresh = interval.orEmpty()
+        publish()
+    }
+
+    // What is open
+
+    override fun setAnnotations(name: String, isOn: Boolean) {
+        switches.update { it + (name to isOn) }
+        publish()
+    }
+
+    override fun setCollapsed(row: String, isCollapsed: Boolean) = _state.update { it.copy(collapsed = it.collapsed + (row to isCollapsed)) }
+
+    override fun setAllCollapsed(isCollapsed: Boolean) = _state.update { state ->
+        state.copy(collapsed = state.collapsed + state.layout?.rowIds().orEmpty().associateWith { isCollapsed })
+    }
+
+    private fun Placed.rowIds(): List<String> = when (this) {
+        is Placed.Rows -> rows.flatMap { listOf(it.id) + it.content.rowIds() }
+        is Placed.Tabs -> tabs.flatMap { it.content.rowIds() }
+        else -> emptyList()
+    }
+
+    override fun selectTab(group: String, tab: String) {
+        _state.update { it.copy(selectedTabs = it.selectedTabs + (group to tab)) }
+        announce()
+    }
+
+    override fun openPanel(id: String?) {
+        wantedPanel = null
+        _state.update { it.copy(openPanel = id) }
+        announce()
+    }
+
+    // Panels
+
+    override fun panel(id: String): StateFlow<PanelState> = livePanel(id).state
+
+    override fun setPanelWidth(id: String, widthPx: Int) = livePanel(id).setWidth(widthPx)
+
+    private fun livePanel(id: String) = panels.getOrPut(id) { LivePanel(id) }
+
+    private inner class LivePanel(private val id: String) {
+        val state = MutableStateFlow(PanelState(alertState = alertOf(id)))
+        private val width = MutableStateFlow<Int?>(null)
+        private val attempt = MutableStateFlow(0)
+
+        /** The width of the last query, and so the number of points in the data. */
+        private var askedWidth: Int? = null
+        private var shown: Loaded? = null
+
+        /** The data on show and the one before it, so that going back is instant. */
+        private val kept = ArrayDeque<Loaded>()
+
+        private val job = scope.launch {
+            combine(whileUsed(state.subscriptionCount.map { it > 0 }), env, width, attempt) { isUsed, env, _, _ -> if (isUsed) ask(env) else null }
+                .distinctUntilChanged { a, b -> a?.request == b?.request && a?.isWaiting == b?.isWaiting }
+                .collectLatest(::answer)
+        }
+
+        fun close() {
+            job.cancel()
+            setLoading(false)
+        }
+
+        fun setWidth(px: Int) {
+            if (px > 0) width.value = px
+        }
+
+        fun loadAgain() = attempt.update { it + 1 }
+
+        private fun ask(env: Env?): Ask? {
+            env ?: return null
+            val placed = env.panels[id] ?: env.dashboard.panels[id]?.let { PlacedPanel(id, it) } ?: return null
+            // The value a panel is repeated for is its own.
+            val used = env.references.of(placed.panel) - placed.scoped.keys
+            val values = env.variables.filter { it.name in used }.map { listOf(it.name, it.choice, it.options.takeIf { _ -> it.choice.isAll }, it.filters) }
+            val request = Request(env.version, env.moment, env.range, env.zone, placed.scoped, values, queryWidth(placed), attempt.value)
+            return Ask(placed, env, request, !env.isFresh || used.any { it in env.busy })
+        }
+
+        /** Stays as it was asked for until the number of points would be a very different one. */
+        private fun queryWidth(placed: PlacedPanel): Int {
+            if (placed.panel.queryOptions.maxDataPoints != null) return 0
+            val asked = askedWidth
+            val now = width.value ?: return asked ?: USUAL_WIDTH
+            if (asked == null) return now
+            return if (maxOf(now, asked) > 1.5 * minOf(now, asked)) now else asked
+        }
+
+        private suspend fun answer(ask: Ask?) {
+            when {
+                ask == null -> setLoading(false)
+                ask.isWaiting -> setLoading(true)
+                else -> kept.firstOrNull { it.request == ask.request }?.let(::show) ?: load(ask)
+            }
+        }
+
+        private suspend fun load(ask: Ask) {
+            setLoading(true)
+            // The screen says how wide a panel is right after it was first drawn.
+            if (width.value == null && ask.request.width == USUAL_WIDTH) delay(WIDTH_WAIT_MS)
+            if (ask.request.width > 0) askedWidth = ask.request.width
+            val panel = ask.placed.panel
+            val env = ask.env
+            val interpolator = env.interpolator.with(ask.placed.scoped)
+            var reused: Loaded? = null
+            val context = QueryContext(
+                env.dashboard, env.range, env.moment.now, env.zone, interpolator, env.adHocFilters, width.value ?: USUAL_WIDTH,
+            ) { panelId, transformed ->
+                withContext(mainThread) { other(ask, panelId) }?.let {
+                    reused = it
+                    if (transformed) it.frames else it.raw
+                }
+            }
+            val loaded = try {
+                if (panel.queries.isEmpty()) {
+                    Loaded(ask.request, emptyList(), emptyList(), env.window, null, emptyList(), emptyList(), clock())
+                } else {
+                    withContext(background) {
+                        val result = source.query(panel, context)
+                        val wanted = panel.transformations.filter { !it.isDisabled && it.topic == null }
+                        val (frames, missing) = transform(result.frames, wanted, TransformEnv(interpolator, env.zone, result.window.from, result.window.to))
+                        Loaded(ask.request, result.frames, frames, result.window, result.error ?: reused?.problem, missing, result.notices, clock())
+                    }
+                }
+            } catch (_: UnauthorizedException) {
+                setLoading(false)
+                return expire()
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+                val problem = if (e is IOException) QueryProblem.Offline else QueryProblem.Failed(e.message ?: e.javaClass.simpleName)
+                Loaded(ask.request, emptyList(), emptyList(), env.window, problem, emptyList(), emptyList(), clock())
+            }
+            show(loaded)
+        }
+
+        private fun show(loaded: Loaded) {
+            kept.removeAll { it.request == loaded.request }
+            if (loaded.problem == null) kept += loaded
+            while (kept.size > 2) kept.removeFirst()
+            val before = shown
+            shown = loaded
+            // Old data with a warning says more than none, as long as it's an answer to the same question.
+            val isLost = loaded.problem != null && loaded.frames.isEmpty() && before != null && loaded.request.isSameExceptForTime(before.request)
+            state.update {
+                if (isLost) it.copy(problem = loaded.problem, isLoading = false)
+                else it.copy(loaded.frames, loaded.window, false, loaded.problem, loaded.missing, loaded.notices, loadedAt = loaded.at)
+            }
+            loadingDone()
+        }
+
+        private fun setLoading(isLoading: Boolean) {
+            state.update { it.copy(isLoading = isLoading) }
+            if (isLoading) {
+                if (loadingPanels.add(id)) updateLoading()
+            } else {
+                loadingDone()
+            }
+        }
+
+        private fun loadingDone() {
+            if (loadingPanels.remove(id)) updateLoading()
+        }
+
+        fun setAlert() = state.update { it.copy(alertState = alertOf(id)) }
+
+        val isOffline: Boolean get() = state.value.problem == QueryProblem.Offline
+
+        /** The data for how things are now. Asking for it counts as looking at the panel. */
+        suspend fun current(): Loaded? {
+            state.first { !it.isLoading && shown != null && shown?.request == ask(env.value)?.request }
+            return shown
+        }
+    }
+
+    private fun alertOf(id: String) = alerts[(placed[id]?.panel ?: dashboard?.panels?.get(id))?.id]
+
+    /** The data of the panel that [ask] reuses. */
+    private suspend fun other(ask: Ask, panelId: Int): Loaded? {
+        val same = ask.env.panels.values.filter { it.panel.id == panelId }
+        val target = same.firstOrNull { it.scoped == ask.placed.scoped } ?: same.firstOrNull()
+        val panel = target?.panel ?: ask.env.dashboard.panels.values.firstOrNull { it.id == panelId } ?: return null
+        // Two panels that wait for each other would do so forever.
+        val chain = generateSequence(panel) { ask.env.references.reusedBy(it) }.take(ask.env.dashboard.panels.size + 1)
+        if (chain.any { it.id == ask.placed.panel.id }) return null
+        return livePanel(target?.id ?: panel.key).current()
+    }
+
+    private fun updateLoading() {
+        _state.update { it.copy(isLoading = isLoadingDashboard || loadingPanels.isNotEmpty()) }
+        finishedAt.value = if (loadingPanels.isEmpty()) clock() else null
+    }
+
+    // Annotations and alerts
+
+    private suspend fun watchAnnotations(isShown: Flow<Boolean>) {
+        var lastMoment: Moment? = null
+        var last: List<Any?>? = null
+        combine(isShown, env, switches) { shown, env, switches ->
+            if (!shown || env == null || !env.isFresh || env.busy.isNotEmpty()) return@combine null
+            Triple(listOf(env.version, env.moment, env.range, env.zone, env.variables.map { it.choice }, switches), env, switches)
+        }.distinctUntilChangedBy { it?.first }.collectLatest { now ->
+            val (key, env, switches) = now ?: return@collectLatest
+            if (last == key) return@collectLatest
+            if (lastMoment != env.moment) {
+                quietly { source.alertStates(uid) }?.let {
+                    alerts = it
+                    panels.values.forEach(LivePanel::setAlert)
+                }
+                lastMoment = env.moment
+            }
+            val context = QueryContext(env.dashboard, env.range, env.moment.now, env.zone, env.interpolator, env.adHocFilters)
+            quietly { source.annotations(context, switches) }?.let { found -> _state.update { it.copy(annotations = found) } }
+            last = key
+        }
+    }
+
+    /** For what the dashboard can do without. */
+    private suspend fun <T> quietly(block: suspend () -> T): T? = try {
+        withContext(background) { block() }
+    } catch (_: UnauthorizedException) {
+        expire()
+        null
+    } catch (_: Exception) {
+        currentCoroutineContext().ensureActive()
+        null
+    }
+
+    // Session and network
+
+    private fun expire() {
+        if (isExpired) return
+        isExpired = true
+        onSessionExpired()
+    }
+
+    /** The user is signed in again. */
+    fun resume() {
+        if (!isExpired) return
+        isExpired = false
+        if (!isFresh) load() else refresh()
+        if (work.isNotEmpty()) doWork()
+    }
+
+    /** The phone has a connection again. */
+    fun retryOffline() {
+        when {
+            state.value.problem is DashboardProblem.Offline -> load()
+            panels.values.any { it.isOffline } -> refresh()
+        }
+    }
+
+    /** The queries of a panel in Explore; null when it has none. */
+    suspend fun explorePath(target: PlacedPanel, orgId: Long): String? {
+        val env = env.value ?: return null
+        val panel = generateSequence(target.panel) { env.references.reusedBy(it) }.take(5).last()
+        val interpolator = env.interpolator.with(target.scoped)
+        val sources = quietly { source.dataSources() } ?: DataSources(emptyList())
+        val queries = panel.queries.filter { !it.isHidden }.map { query ->
+            val ref = query.dataSource ?: panel.dataSource
+            val found = sources.resolve(ref, interpolator)
+            (interpolator.replaceAll(query.model) as JSONObject).put("refId", query.refId)
+                .put("datasource", JSONObject().put("type", found?.type ?: ref?.type).put("uid", found?.uid ?: ref?.uid?.let { interpolator.replace(it) }))
+        }
+        val used = queries.map { it.getJSONObject("datasource").optString("uid") }.filter { it != DataSources.EXPRESSION }.distinct()
+        if (queries.isEmpty()) return null
+        return explorePath(orgId, used.singleOrNull() ?: DataSources.MIXED, JSONArray(queries), range.from, range.to)
+    }
+
+    private companion object {
+        val DEFAULT_RANGE = TimeRange("now-6h", "now")
+        const val ALL = "*"
+        const val TIMED = "*time"
+        const val HOUR_MS = 3_600_000L
+
+        /** How long a panel off the screen, or the app in the background, still counts as in use. */
+        const val GRACE_MS = 5_000L
+        const val WIDTH_WAIT_MS = 100L
+        const val USUAL_WIDTH = 800
+        const val KEPT_MS = 5 * 60_000L
+        const val MAX_ZOOMS = 20
+        const val MAX_AMOUNT = 100_000
+
+        /** "30s" or "1h30m" in ms. Null for "", "auto", "live" and anything else. */
+        fun millisOf(interval: String): Long? {
+            if (!Regex("(\\d+(ms|[smhdwMy]))+").matches(interval)) return null
+            val units = mapOf("ms" to 1L, "s" to 1000L, "m" to 60_000L, "h" to HOUR_MS, "d" to 24 * HOUR_MS, "w" to 168 * HOUR_MS, "M" to 720 * HOUR_MS, "y" to 8760 * HOUR_MS)
+            return Regex("(\\d+)(ms|[smhdwMy])").findAll(interval)
+                .sumOf { (it.groupValues[1].toLongOrNull() ?: 0) * units.getValue(it.groupValues[2]) }.takeIf { it > 0 }?.coerceAtLeast(1000)
+        }
+    }
+}
+
+/** Runs the transformations, without those this app doesn't have. Gives their names too. */
+private fun transformAll(frames: List<Frame>, transformations: List<Transformation>, env: TransformEnv): Pair<List<Frame>, List<String>> {
+    val missing = mutableListOf<String>()
+    while (true) {
+        try {
+            return applyTransformations(frames, transformations.filter { it.id !in missing }, env) to missing
+        } catch (e: UnsupportedTransformation) {
+            if (e.id in missing) return frames to missing
+            missing += e.id
+        }
+    }
+}

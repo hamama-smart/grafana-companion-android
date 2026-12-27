@@ -5,7 +5,9 @@ import io.github.yogevm15.grafana.ui.nav.Destination
 import io.github.yogevm15.grafana.ui.nav.PageState
 import io.github.yogevm15.grafana.ui.nav.Tab
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BackStackTest {
@@ -38,10 +40,30 @@ class BackStackTest {
 
     @Test
     fun `keeps a limited number of pages`() {
-        val stack = (1..6).fold(BackStack()) { stack, n -> stack.openPage("d/$n") }
-        assertEquals(listOf("d/3", "d/4", "d/5", "d/6"), stack.entries.filterIsInstance<Destination.Page>().map { it.path })
-        assertEquals(4, stack.pages.size)
+        val stack = (1..6).fold(BackStack()) { stack, n -> stack.openPage("explore?n=$n").openPage("d/$n") }
+        val paths = stack.entries.filterIsInstance<Destination.Page>().map { it.path }
+        assertEquals("web pages take a lot of memory", listOf("explore?n=3", "explore?n=4", "explore?n=5", "explore?n=6"), paths.filter { "explore" in it })
+        assertEquals(6, paths.count { it.startsWith("d/") })
+        assertEquals(10, stack.pages.size)
         assertEquals(home, stack.entries.first())
+        assertEquals(10, (1..20).fold(BackStack()) { all, n -> all.openPage("d/$n") }.pages.size)
+    }
+
+    @Test
+    fun `a dashboard and Grafana's own page of it are two pages`() {
+        val stack = BackStack().openPage("d/a").openPage("d/a", "A", isWeb = true)
+        val (native, web) = stack.entries.filterIsInstance<Destination.Page>()
+        assertFalse(stack.isWeb(native))
+        assertTrue(stack.isWeb(web))
+        assertEquals("page-1", stack.openPage("d/a").current.key)
+        assertEquals("page-2", stack.openPage("d/a", isWeb = true).current.key)
+        val restored = BackStack.fromJson(stack.toJson())
+        assertEquals(listOf(false, true), restored.entries.filterIsInstance<Destination.Page>().map(restored::isWeb))
+        listOf("explore", "d/a?editPanel=3", "dashboard/new").forEach { assertTrue(it, BackStack().openPage(it).pages.getValue(1).isWeb) }
+        // Saved before the app drew dashboards itself.
+        val old = BackStack.fromJson("""{"next":3,"entries":[{"tab":"HOME"},{"page":1,"path":"d/a"},{"page":2,"path":"alerting/list"}]}""")
+        assertEquals(listOf(false, true), old.entries.filterIsInstance<Destination.Page>().map(old::isWeb))
+        assertEquals("page-1", stack.removePage(2).current.key)
     }
 
     @Test
