@@ -239,4 +239,11 @@ class CommunityScreensTest {
     }
 
     @Test fun picturesLight() = rule.drawPanels("community-pictures-light", Look.LIGHT, *pictures)
+
+    /** On the app's own map; the tiles aren't there in a test. */
+    @Test fun trackLight() {
+        fun line(value: (Int) -> Double) = Frame(fields = listOf(times(40), Field("Value", FieldType.NUMBER, List(40, value))))
+        val ways = listOf(line { 52.5 + it * 0.002 }, line { 13.3 + it * 0.004 + 0.02 * sin(it / 5.0) })
+        rule.drawPanels("community-track-light", Look.LIGHT, Triple(panel("pr0ps-trackmap-panel", """{"lineColor":"red"}""", title = "Trip"), ways, 300.dp))
+    }
 }
