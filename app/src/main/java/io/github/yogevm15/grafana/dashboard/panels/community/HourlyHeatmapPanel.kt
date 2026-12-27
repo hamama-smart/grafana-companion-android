@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -185,7 +186,7 @@ private fun Segment(hours: Hours, props: PanelProps, modifier: Modifier) {
             picked.now?.takeIf { options.optBoolean("showTooltip", true) }?.let { cell ->
                 val v = hours.value(cell.day, cell.row)
                 val text = if (v.isNaN()) hours.field.config.noValue ?: "–" else hours.field.display(v).full
-                val day = DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault()).format(hours.firstDay.plusDays(cell.day.toLong()))
+                val day = DateTimeFormatter.ofPattern("EEE d MMM", LocalLocale.current.platformLocale).format(hours.firstDay.plusDays(cell.day.toLong()))
                 Tip("$day, ${clock(hours.minute(cell.row))} – ${clock(hours.minute(cell.row) + hours.minutes)}", listOf(TooltipRow(hours.field.name, text, color(v))), cell.at, picked::close)
             }
         }
