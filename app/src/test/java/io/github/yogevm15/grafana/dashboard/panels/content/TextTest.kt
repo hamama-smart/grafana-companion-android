@@ -52,6 +52,11 @@ class TextTest {
         assertEquals("<b>open", parsed("<b>open").removeSuffix("</>"))
     }
 
+    @Test fun cellsOverSeveralRowsKeepTheirPlace() {
+        val table = all(page("<table><tr><th rowspan=2>Host</th><th colspan=2>CPU</th></tr><tr><th>user</th><th>sys</th></tr><tr><td>web</td><td>1</td><td>2</td></tr></table>")).filterIsInstance<HtmlTable>().single()
+        assertEquals(listOf("0:0", "0:1", "1:1", "1:2", "2:0", "2:1", "2:2"), table.places().map { "${it.row}:${it.column}" })
+    }
+
     @Test fun nothingThatRunsIsKept() {
         assertEquals("ab", parsed("a<script>alert('<b>')</script>b"))
         assertEquals("a", parsed("a<style>.x { color: red }"))

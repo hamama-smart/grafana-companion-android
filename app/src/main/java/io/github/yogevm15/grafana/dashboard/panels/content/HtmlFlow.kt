@@ -54,8 +54,27 @@ internal class Stack(
 ) : Flow
 internal class ListItem(val marker: String, val isDone: Boolean?, val children: List<Flow>)
 internal class Items(override val box: BoxStyle, val items: List<ListItem>) : Flow
-internal class Cell(val children: List<Flow>, val isHeader: Boolean, val fill: Fill?, val span: Int, val align: TextAlign, val color: Color)
-internal class HtmlTable(override val box: BoxStyle, val rows: List<List<Cell>>, val hasLines: Boolean, val isWide: Boolean) : Flow
+internal class Cell(
+    val children: List<Flow>, val isHeader: Boolean, val fill: Fill?, val span: Int, /** Over how many rows it goes. */ val down: Int,
+    val align: TextAlign, val color: Color,
+)
+internal class HtmlTable(override val box: BoxStyle, val rows: List<List<Cell>>, val hasLines: Boolean, val isWide: Boolean) : Flow {
+    class Place(val row: Int, val column: Int, val cell: Cell)
+
+    /** Each cell with its first row and column. What reaches down from the rows above keeps its columns. */
+    fun places(): List<Place> = buildList {
+        val taken = HashMap<Int, Int>()
+        rows.forEachIndexed { r, row ->
+            var c = 0
+            row.forEach { cell ->
+                while ((taken[c] ?: 0) > r) c++
+                add(Place(r, c, cell))
+                if (cell.down > 1) for (i in c until c + cell.span) taken[i] = r + cell.down
+                c += cell.span
+            }
+        }
+    }
+}
 internal class Picture(
     override val box: BoxStyle, val src: String, val alt: String, val width: Float?, val height: Float?, val link: String?,
     val align: TextAlign,
@@ -480,7 +499,8 @@ private class FlowBuilder(private val palette: HtmlPalette) {
                 if (cssBorder(cell.style["border"]) != null) hasBorder = true
                 Cell(
                     flows(cell.children, cellLook, cellAlign, depth), isHeader, fill ?: rowFill,
-                    cell.attributes["colspan"]?.toIntOrNull()?.coerceIn(1, 50) ?: 1, cellAlign, cellLook.color,
+                    cell.attributes["colspan"]?.toIntOrNull()?.coerceIn(1, 50) ?: 1, cell.attributes["rowspan"]?.toIntOrNull()?.coerceIn(1, 1000) ?: 1,
+                    cellAlign, cellLook.color,
                 )
             }
         }
