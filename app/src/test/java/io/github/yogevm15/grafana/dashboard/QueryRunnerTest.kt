@@ -316,6 +316,21 @@ class QueryRunnerTest {
     }
 
     @Test
+    fun `sorts the rows of several Prometheus series by time`() {
+        answer = { results("A" to listOf(series("A", """{"job":"x"}""", "1,2"), series("A", """{"job":"y"}""", "3,4"))) }
+        val table = run(query("A", "prom", """{"expr":"a","format":"table"}""")).frames.single()
+        assertEquals(listOf(listOf(1000L, 1000L, 2000L, 2000L), listOf("x", "y", "x", "y"), listOf(1.0, 3.0, 2.0, 4.0)), table.fields.map { it.values })
+    }
+
+    @Test
+    fun `keeps the columns of a Prometheus table without rows`() {
+        val empty = """{"schema":{"refId":"A","meta":{"typeVersion":[0,0],"custom":{"calculatedMinStep":1}},"fields":[]},"data":{"values":[]}}"""
+        answer = { results("A" to listOf(empty), "B" to listOf(series("B", """{"job":"x"}""", "9", "5"))) }
+        val result = run(query("A", "prom", """{"expr":"a","format":"table","instant":true}"""), query("B", "prom", """{"expr":"b","format":"table","instant":true}"""))
+        assertEquals(listOf(listOf("Time", "Value #A"), listOf("Time", "job", "Value #B")), result.frames.map { f -> f.fields.map { it.name } })
+    }
+
+    @Test
     fun `turns cumulative buckets into single ones`() {
         answer = {
             results("A" to listOf(series("A", """{"le":"+Inf"}""", "10,20"), series("A", """{"le":"5"}""", "4,20"), series("A", """{"le":"10"}""", "7", "2000"), series("A", """{"le":"0.5"}""", "1,null")))

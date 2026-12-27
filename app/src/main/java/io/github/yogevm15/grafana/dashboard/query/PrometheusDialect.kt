@@ -100,11 +100,18 @@ internal object PrometheusDialect : Dialect() {
             }
             Frame(
                 refId = refId,
-                fields = listOf(Field("Time", FieldType.TIME, TimeColumn(times))) + columns +
-                    Field(if (byQuery.size > 1) "Value #$refId" else "Value", FieldType.NUMBER, values),
+                fields = (listOf(Field("Time", FieldType.TIME, TimeColumn(times))) + columns +
+                    Field(if (byQuery.size > 1) "Value #$refId" else "Value", FieldType.NUMBER, values)).inOrderOf(times),
                 meta = all[0].meta.with(preferred = "table"),
             )
         }
+    }
+
+    /** Rows of several series one after another have to be sorted by their [times]. */
+    private fun List<Field>.inOrderOf(times: LongArray): List<Field> {
+        if ((1 until times.size).none { times[it] < times[it - 1] }) return this
+        val order = times.indices.sortedBy { times[it] }
+        return map { f -> f.copy(values = if (f.type == FieldType.TIME) TimeColumn(LongArray(order.size) { times[order[it]] }) else order.map { f.values[it] }) }
     }
 
     /**
