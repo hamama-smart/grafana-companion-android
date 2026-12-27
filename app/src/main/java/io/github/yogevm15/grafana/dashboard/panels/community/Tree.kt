@@ -29,6 +29,9 @@ internal class TreeNode(val name: String, private val parent: TreeNode? = null) 
     /** The leaf at the end of [path], with the groups on the way made where they're missing. */
     fun leaf(path: List<String>): TreeNode = path.fold(this) { node, name -> node.child(name) }
 
+    /** Whether it stands for the same as one from other data. */
+    fun isLike(other: TreeNode): Boolean = name == other.name && (parent === other.parent || parent != null && other.parent != null && parent.isLike(other.parent))
+
     fun leaves(): Sequence<TreeNode> = if (isLeaf) sequenceOf(this) else children.asSequence().flatMap { it.leaves() }
 }
 

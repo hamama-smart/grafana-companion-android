@@ -58,10 +58,14 @@ fun TreemapPanel(props: PanelProps, modifier: Modifier = Modifier) {
     val description = stringResource(R.string.dash_community_treemap_description, leaves.take(12).joinToString { "${it.name} ${it.text}" })
     val picked = remember { Picked<Pair<TreeNode, Offset>>() }
     Box(modifier.semantics { contentDescription = description }) {
-        Tiles(root, leaves, options, { picked.now?.first }) { node, at -> picked.pick(if (node == null || picked.recent()?.first === node) null else node to at) }
-        picked.now?.let { (node, at) -> NodeTip(node, at, props, picked::close) }
+        Tiles(root, leaves, options, { picked.now?.among(leaves)?.first }) { node, at -> picked.pick(if (node == null || picked.recent()?.first?.isLike(node) == true) null else node to at) }
+        picked.now?.among(leaves)?.let { (node, at) -> NodeTip(node, at, props, picked::close) }
     }
 }
+
+/** What was picked, as it is in the data of now. Null when it's gone. */
+internal fun Pair<TreeNode, Offset>.among(nodes: List<TreeNode>): Pair<TreeNode, Offset>? =
+    (nodes.firstOrNull { it === first } ?: nodes.firstOrNull { it.isLike(first) })?.to(second)
 
 /** What one tile or bubble stands for. */
 @Composable

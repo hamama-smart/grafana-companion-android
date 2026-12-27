@@ -102,6 +102,19 @@ class CommunityTouchTest {
         rule.onNodeWithText("5").assertIsDisplayed()
     }
 
+    @Test fun whatIsPickedStaysWithNewData() {
+        val panel = panel("marcusolsson-treemap-panel")
+        var value by mutableIntStateOf(5)
+        rule.setContent {
+            Themed(Look.LIGHT) { PANEL_TYPES.getValue(panel.type).view(props(panel, listOf(Frame(fields = listOf(texts("n", "one", "two"), numbers("v", value, 1))))), Modifier.size(380.dp, 240.dp)) }
+        }
+        rule.onRoot().captureToImage()
+        rule.onNodeWithContentDescription("one 5", substring = true).performTouchInput { click(Offset(20f, 20f)) }
+        rule.onNodeWithText("5").assertIsDisplayed()
+        value = 7
+        rule.onNodeWithText("7").assertIsDisplayed()
+    }
+
     @Test fun statusPanelsLeadToTheirCluster() {
         show(panel("vonage-status-panel", """{"clusterName":"Shop","clusterUrl":"/d/shop"}"""), loads)
         rule.onNodeWithText("Shop").performClick()
