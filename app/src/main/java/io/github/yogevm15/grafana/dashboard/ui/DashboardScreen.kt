@@ -76,6 +76,7 @@ import io.github.yogevm15.grafana.dashboard.panels.PanelHost
 import io.github.yogevm15.grafana.dashboard.state.ChartCursor
 import io.github.yogevm15.grafana.dashboard.state.DashboardController
 import io.github.yogevm15.grafana.dashboard.state.DashboardState
+import io.github.yogevm15.grafana.ui.components.HideSystemBars
 import io.github.yogevm15.grafana.ui.components.StateMessage
 import io.github.yogevm15.grafana.ui.components.isLowWindow
 import io.github.yogevm15.grafana.ui.screens.RefreshBox

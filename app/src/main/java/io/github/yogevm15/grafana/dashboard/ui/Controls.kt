@@ -205,7 +205,7 @@ private fun Step(icon: ImageVector, label: Int, shape: Shape, onClick: () -> Uni
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun RefreshButton(isLoading: Boolean, interval: String?, onRefresh: () -> Unit) {
-    var isShown by remember { mutableStateOf(isLoading) }
+    var isShown by remember { mutableStateOf(false) }
     LaunchedEffect(isLoading) {
         delay(if (isLoading) 300 else 200)
         isShown = isLoading

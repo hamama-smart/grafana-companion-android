@@ -1,7 +1,6 @@
 package io.github.yogevm15.grafana.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -62,13 +61,11 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.assistant.AssistantPageContext
 import io.github.yogevm15.grafana.data.DashboardSummary
 import io.github.yogevm15.grafana.ui.Notice
+import io.github.yogevm15.grafana.ui.components.HideSystemBars
 import io.github.yogevm15.grafana.ui.components.StarButton
 import io.github.yogevm15.grafana.ui.components.StateAction
 import io.github.yogevm15.grafana.ui.components.WebContent
@@ -336,16 +333,5 @@ private fun MoreMenu(menu: PageMenu, isMenuHidden: Boolean, onFullScreen: () -> 
             Item(Icons.Rounded.Refresh, R.string.action_reload, menu.onReload)
             menu.onPin?.let { Item(Icons.AutoMirrored.Rounded.AddToHomeScreen, R.string.page_pin, it) }
         }
-    }
-}
-
-@Composable
-private fun HideSystemBars() {
-    val window = LocalActivity.current?.window ?: return
-    DisposableEffect(window) {
-        val controller = WindowCompat.getInsetsController(window, window.decorView)
-        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        controller.hide(WindowInsetsCompat.Type.systemBars())
-        onDispose { controller.show(WindowInsetsCompat.Type.systemBars()) }
     }
 }

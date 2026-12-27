@@ -10,9 +10,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import io.github.yogevm15.grafana.assistant.engine.obj
 import io.github.yogevm15.grafana.dashboard.field.DisplayFrame
 import io.github.yogevm15.grafana.dashboard.field.FieldEnv
 import io.github.yogevm15.grafana.dashboard.field.processFields
+import io.github.yogevm15.grafana.dashboard.field.reduceValues
 import io.github.yogevm15.grafana.dashboard.frame.Field
 import io.github.yogevm15.grafana.dashboard.frame.FieldType
 import io.github.yogevm15.grafana.dashboard.frame.Frame
@@ -76,8 +78,11 @@ internal data class Source(
 
 /** The data of a panel, ready to be drawn. */
 internal class Picture(
-    val source: Source, val frames: List<DisplayFrame>, /** Drawn from a missing value,
-    because there was none. */ val isMissing: Boolean = false,
+    val source: Source, val frames: List<DisplayFrame>,
+    /** Drawn from a missing value, because there was none. */
+    val isMissing: Boolean = false,
+    /** How many numbers a stat or gauge shows; 1 for all others. */
+    val values: Int = 1,
 ) {
     val hasData: Boolean = frames.any { it.rows > 0 }
 }
@@ -89,7 +94,7 @@ internal fun missingText(config: FieldConfig): String? =
     }?.result?.text?.ifBlank { null } ?: config.noValue
 
 /** These still draw themselves without any data when there's a text for it, such as an empty gauge with "N/A". */
-private val DRAWN_WITHOUT_DATA = setOf("stat", "gauge", "bargauge")
+private val SHOWS_NUMBERS = setOf("stat", "gauge", "bargauge")
 private val MISSING = listOf(Frame(fields = listOf(Field("", FieldType.NUMBER, listOf(null)))))
 
 /** The last picture of each panel, so that one that comes back into view is there at once. */
@@ -98,17 +103,15 @@ internal class Pictures {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Picture>?) = size > 80
     }
 
-    private val nothing = mutableStateMapOf<String, Boolean>()
+    private val values = mutableStateMapOf<String, Int>()
 
-    /** Whether a panel had nothing to show when it was last loaded. Stays until it's known otherwise. */
-    fun isNothing(id: String): Boolean = nothing[id] == true
-    fun note(id: String, isNothing: Boolean) {
-        if (nothing[id] != isNothing) nothing[id] = isNothing
-    }
+    /** How many numbers a stat or gauge showed last. */
+    fun values(id: String): Int = values[id] ?: 1
 
     operator fun get(id: String): Picture? = last[id]
     operator fun set(id: String, picture: Picture) {
         last[id] = picture
+        if (values(id) != picture.values) values[id] = picture.values
     }
 }
 
@@ -121,18 +124,22 @@ internal fun pictureOf(placed: PlacedPanel, state: PanelState, env: PanelEnv): P
     val source = state.frames?.let { Source(it, state.window, placed.panel, env.isDark, env.zone, env.picked, placed.scoped) }
     LaunchedEffect(source, env.pictures) {
         if (source == null || picture?.source == source) return@LaunchedEffect
-        val isMissing = source.panel.type in DRAWN_WITHOUT_DATA && source.frames.none { it.rows > 0 } && missingText(source.panel.fieldConfig.defaults) != null
+        val isMissing = source.panel.type in SHOWS_NUMBERS && source.frames.none { it.rows > 0 } && missingText(source.panel.fieldConfig.defaults) != null
         val made = withContext(work) {
             val fields = FieldEnv(source.isDark, source.zone, interpolator, source.window.from, source.window.to, source.panel.type)
+            val panel = source.panel
             try {
-                processFields(if (isMissing) MISSING else source.frames, source.panel.fieldConfig, fields)
+                val frames = processFields(if (isMissing) MISSING else source.frames, panel.fieldConfig, fields)
+                val values = if (panel.type in SHOWS_NUMBERS) reduceValues(frames, panel.options.obj("reduceOptions")).size else 1
+                Picture(source, frames, isMissing, values)
             } catch (e: RuntimeException) {
                 // Data and settings come from outside: one odd panel must not take the others down.
-                Log.w("Dashboard", "Can't show ${source.panel.key}", e)
-                emptyList()
+                Log.w("Dashboard", "Can't show ${panel.key}", e)
+                Picture(source, emptyList())
             }
         }
-        picture = Picture(source, made, isMissing).also { env.pictures[placed.id] = it }
+        picture = made
+        env.pictures[placed.id] = made
     }
     return picture
 }

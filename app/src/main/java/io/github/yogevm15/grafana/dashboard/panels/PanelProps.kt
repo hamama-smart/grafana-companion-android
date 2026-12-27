@@ -66,7 +66,7 @@ class PanelType(
     val needsNoData: Boolean = false,
     /** Fills the card up to its edges instead of keeping a distance. */
     val isFullBleed: Boolean = false,
-    /** Gets up to [maxHeight] on a phone, but only takes what it needs. For those that don't fill the height they're offered. */
+    /** Is offered up to [maxHeight] on a phone, but only takes what it needs. Infinite for what doesn't scroll by itself there. */
     val hugsContent: Boolean = false,
     /** Fills the space it's given. Never scrolls sideways unless it's [PanelProps.isExpanded], except for tables. */
     val view: @Composable (PanelProps, Modifier) -> Unit,

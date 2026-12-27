@@ -1,7 +1,6 @@
 package io.github.yogevm15.grafana.dashboard.ui
 
 import android.view.accessibility.AccessibilityManager
-import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -49,7 +48,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -71,9 +69,6 @@ import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.dashboard.state.DashboardController
 import io.github.yogevm15.grafana.dashboard.state.DashboardProblem
@@ -185,17 +180,6 @@ internal fun rememberBackTransition(isOpen: Boolean, onBack: () -> Unit): Transi
         }
     }
     return transition
-}
-
-@Composable
-internal fun HideSystemBars() {
-    val window = LocalActivity.current?.window ?: return
-    DisposableEffect(window) {
-        val controller = WindowCompat.getInsetsController(window, window.decorView)
-        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        controller.hide(WindowInsetsCompat.Type.systemBars())
-        onDispose { controller.show(WindowInsetsCompat.Type.systemBars()) }
-    }
 }
 
 /** The way back after zooming into a chart, within reach of the thumb. It makes room while scrolling down. */

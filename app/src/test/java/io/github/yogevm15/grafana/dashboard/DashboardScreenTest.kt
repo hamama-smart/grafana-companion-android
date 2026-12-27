@@ -28,7 +28,9 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import io.github.yogevm15.grafana.dashboard.field.DisplayFrame
+import io.github.yogevm15.grafana.dashboard.frame.Frame
 import io.github.yogevm15.grafana.dashboard.load.Placed
+import io.github.yogevm15.grafana.dashboard.load.PlacedPanel
 import io.github.yogevm15.grafana.dashboard.model.AdHocFilter
 import io.github.yogevm15.grafana.dashboard.panels.PanelHost
 import io.github.yogevm15.grafana.dashboard.state.ChartCursor
@@ -332,6 +334,22 @@ class DashboardScreenTest {
         rule.waitForIdle()
         rule.onNodeWithText("Inspect data").assertExists()
         rule.onNodeWithText("Explore").assertDoesNotExist()
+    }
+
+    @Test fun `cards are as high as what they show`() {
+        fun table(id: String, y: Int) = PlacedPanel(id, panel("table", title = id), y = y)
+        fun rows(count: Int) = PanelState(listOf(Frame("rows", "A", listOf(numbers("Value", *Array(count) { it })))))
+        val some = FakeDashboard.controller(
+            Placed.Grid(listOf(table("few", 0), table("none", 8), table("many", 16), table("last", 24))),
+            panels = mapOf("few" to rows(2), "none" to PanelState(emptyList()), "many" to rows(500), "last" to rows(2)),
+        )
+        show(some)
+        rule.waitForIdle()
+        val tops = listOf("few", "none", "many", "last").map { rule.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y / 2 }
+        val (few, none, many) = tops.zipWithNext { a, b -> b - a }
+        assertTrue("$few", few in 150f..260f)
+        assertTrue("$none", none in 80f..120f)
+        assertTrue("$many", many in 340f..420f)
     }
 
     @Test fun `panels far away are not loaded`() {

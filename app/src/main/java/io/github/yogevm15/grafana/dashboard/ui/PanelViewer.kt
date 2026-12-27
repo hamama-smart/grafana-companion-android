@@ -52,9 +52,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.dashboard.load.PlacedPanel
 import io.github.yogevm15.grafana.dashboard.load.allPanels
@@ -89,7 +87,7 @@ internal fun PanelViewer(panel: PlacedPanel, state: DashboardState, env: PanelEn
     val current = pages.getOrElse(pager.currentPage) { panel }
     val isLow = isLowWindow()
     val isOneLine = isLow || LocalWindowInfo.current.containerDpSize.width >= 840.dp
-    val currentState by remember(env.controller, current.id) { env.controller.panel(current.id) }.collectAsStateWithLifecycle()
+    val currentState = panelState(current, env)
     // Charts need sideways gestures for themselves, so pages turn by swiping the bars.
     val swipe = Modifier.scrollable(
         pager, Orientation.Horizontal, reverseDirection = ScrollableDefaults.reverseDirection(
@@ -98,18 +96,25 @@ internal fun PanelViewer(panel: PlacedPanel, state: DashboardState, env: PanelEn
         flingBehavior = PagerDefaults.flingBehavior(pager),
     )
     Surface(
-        (morph?.modifier(panel.id, MaterialTheme.shapes.extraLarge) ?: Modifier).fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerLow,
+        (if (morph == null) Modifier else with(morph) { Modifier.growing(
+            panel.id, MaterialTheme.shapes.extraLarge,
+        ) }).fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
-        Column((morph?.run { Modifier.content() } ?: Modifier).windowInsetsPadding(WindowInsets.safeDrawing)) {
+        Column((if (morph == null) Modifier else with(morph) { Modifier.content() }).windowInsetsPadding(WindowInsets.safeDrawing)) {
             Column(swipe) {
                 val controls: @Composable RowScope.() -> Unit = {
                     TimeControls(
-                        state.copy(isLoading = currentState.isLoading), env.controller, hasZoomOut = false, isOneLine,
+                        state.copy(isLoading = currentState.isLoading), env.controller, hasZoomOut = isLow, isOneLine,
                     ) { env.show(Sheet.Time) }
                 }
                 TopAppBar(
-                    title = { BarTitle(env.title(current).ifEmpty { stringResource(R.string.dash_shell_panel_untitled) }, 2) },
-                    subtitle = { ownTimeLabel(current.panel.queryOptions)?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+                    title = {
+                        BarTitle(
+                            env.title(current).ifEmpty {
+                                stringResource(R.string.dash_shell_panel_untitled)
+                            }, ownTimeLabel(current.panel.queryOptions), important = true,
+                        )
+                    },
                     navigationIcon = { BackButton { env.controller.openPanel(null) } },
                     actions = {
                         if (isOneLine) controls()
@@ -139,7 +144,7 @@ internal fun PanelViewer(panel: PlacedPanel, state: DashboardState, env: PanelEn
 
 @Composable
 private fun Page(placed: PlacedPanel, env: PanelEnv) {
-    val state by remember(env.controller, placed.id) { env.controller.panel(placed.id) }.collectAsStateWithLifecycle()
+    val state = panelState(placed, env)
     val type = PANEL_TYPES[placed.panel.type]
     val picture = pictureOf(placed, state, env)
     Column(Modifier.fillMaxSize().padding(top = 4.dp)) {

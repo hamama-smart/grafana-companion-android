@@ -262,7 +262,8 @@ private fun FrameTable(props: PanelProps, options: TableOptions, source: TableSo
     var filtering by remember { mutableStateOf<String?>(null) }
 
     Column(modifier) {
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        // As high as its rows when it doesn't have to fill the space.
+        Box(Modifier.weight(1f, fill = false).fillMaxWidth()) {
             if (view != null) TableBody(
                 view, options, style, props.isExpanded, sort, filters,
                 onSort = { name -> sort = nextSort(sort, name) }, onFilter = { filtering = it }, onClearFilters = { filters = emptyMap() },
@@ -349,7 +350,7 @@ private val SUB_END = 12.dp
 private fun TableBody(
     view: TableView, options: TableOptions, style: TableStyle, isExpanded: Boolean, sort: List<SortBy>, filters: Map<String, Set<String>>,
     onSort: (String) -> Unit, onFilter: (String) -> Unit, onClearFilters: () -> Unit, onToggle: (Int) -> Unit, onOpen: (OpenRow) -> Unit,
-) = BoxWithConstraints(Modifier.fillMaxSize()) {
+) = BoxWithConstraints(Modifier.fillMaxWidth()) {
     val type = style.type
     val width = constraints.maxWidth
     val height = maxHeight
