@@ -127,7 +127,7 @@ fun PieChartPanel(props: PanelProps, modifier: Modifier = Modifier) {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
             }, m)
         }
-        val chart = @Composable { m: Modifier -> Pie(props, shown, total, pick, options, hasLegend, ::choose, m) }
+        val chart = @Composable { m: Modifier -> Pie(props, shown, total, pick, options, hasLegend, { choose(it) }, m) }
         when {
             !hasLegend || !isBeside && room < 150.dp -> chart(Modifier.fillMaxSize())
             isBeside -> {
