@@ -331,6 +331,17 @@ class QueryRunnerTest {
     }
 
     @Test
+    fun `makes one table of Loki's values at a moment`() {
+        answer = { results("A" to listOf(series("A", """{"level":"info"}""", "7", "5", "numeric-multi"), series("A", """{"app":"x","level":"error"}""", "3", "5", "numeric-multi"))) }
+        for (kind in listOf(""""queryType":"instant"""", """"instant":true,"range":false""")) {
+            val table = run(query("A", "loki", """{"expr":"sum by (app, level) (count_over_time({a=\"b\"}[1m]))",$kind}""")).frames.single()
+            assertEquals(listOf("Time", "app", "level", "Value #A"), table.fields.map { it.name })
+            assertEquals(listOf(listOf(5L, 5L), listOf("", "x"), listOf("info", "error"), listOf(7.0, 3.0)), table.fields.map { it.values })
+        }
+        assertEquals(2, run(query("A", "loki", """{"expr":"sum(rate({a=\"b\"}[1m]))"}""")).frames.size)
+    }
+
+    @Test
     fun `turns cumulative buckets into single ones`() {
         answer = {
             results("A" to listOf(series("A", """{"le":"+Inf"}""", "10,20"), series("A", """{"le":"5"}""", "4,20"), series("A", """{"le":"10"}""", "7", "2000"), series("A", """{"le":"0.5"}""", "1,null")))
