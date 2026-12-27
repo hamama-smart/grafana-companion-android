@@ -8,6 +8,7 @@ import io.github.yogevm15.grafana.dashboard.frame.Field
 import io.github.yogevm15.grafana.dashboard.frame.FieldType
 import io.github.yogevm15.grafana.dashboard.frame.Frame
 import io.github.yogevm15.grafana.dashboard.frame.FrameMeta
+import io.github.yogevm15.grafana.dashboard.frame.QueryAnswers
 import io.github.yogevm15.grafana.dashboard.frame.frameOfObjects
 import io.github.yogevm15.grafana.dashboard.frame.parseFrameList
 import io.github.yogevm15.grafana.dashboard.model.AdHocFilter
@@ -17,6 +18,7 @@ import io.github.yogevm15.grafana.dashboard.model.text
 import io.github.yogevm15.grafana.dashboard.net.GrafanaRest
 import io.github.yogevm15.grafana.dashboard.vars.percentEncode
 import io.github.yogevm15.grafana.dashboard.vars.testTree
+import io.github.yogevm15.grafana.dashboard.panels.content.fetchOutside
 import kotlin.random.Random
 import org.json.JSONArray
 import org.json.JSONException
@@ -25,16 +27,33 @@ import org.json.JSONObject
 // Some queries never reach a data source's server part: Grafana's web page answers them, and so does this.
 
 /** The answer to a query that needs no data source, or why there's none. */
-internal class LocalAnswer(val frames: List<Frame> = emptyList(), val problem: QueryProblem? = null)
+internal class LocalAnswer(
+    val frames: List<Frame> = emptyList(), val problem: QueryProblem? = null,
+    /** In place of [frames] when the data keeps coming in. */
+    val live: LiveQuery? = null,
+)
 
 /** What the queries here depend on. */
-internal class LocalEnv(val rest: GrafanaRest, val window: TimeWindow, val now: Long, val intervalMs: Long, val points: Int)
+internal class LocalEnv(
+    val rest: GrafanaRest, val window: TimeWindow, val now: Long, val intervalMs: Long, val points: Int,
+    val feeds: LiveFeeds,
+    /** How many rows of a feed to show, and for how long; null for as long as there's room. */
+    val rows: Int, val span: Long?,
+    val clock: () -> Long,
+    /** Another data source, by its UID. */
+    val find: suspend (String) -> DataSourceInfo? = { null },
+    /** Asks another data source. */
+    val ask: suspend (DataSourceInfo, List<JSONObject>) -> QueryAnswers = { _, _ -> QueryAnswers(emptyMap()) },
+) {
+    fun live(feed: LiveFeed, query: SourceQuery, source: DataSourceInfo, only: Set<String>? = null, keepFor: Long? = null) =
+        LocalAnswer(live = LiveQuery(feed, query.refId, if (keepFor == null) rows else rows * 2, keepFor ?: span, only, source.type))
+}
 
 /** Answers a query if the server can't; null when it has to be sent. */
 internal suspend fun answerLocally(query: SourceQuery, env: QueryEnv, local: LocalEnv): LocalAnswer? = when {
     env.source.name == DataSources.GRAFANA || env.source.uid == "grafana" -> grafana(query, env, local)
     env.source.type == "grafana-testdata-datasource" || env.source.type == "testdata" -> testData(query, env, local)
-    env.source.type == "tempo" -> tempo(query, env, local)
+    env.source.type in TRACE_SOURCES -> traces(query, env, local)
     !env.source.hasBackend -> LocalAnswer(problem = QueryProblem.NeedsBrowser(env.source.name))
     else -> null
 }
@@ -55,8 +74,12 @@ private suspend fun grafana(query: SourceQuery, env: QueryEnv, local: LocalEnv):
             val found = local.rest.getArray("api/search?" + parameters("query" to words, "limit" to (search.text("limit") ?: "50")))
             LocalAnswer(listOf(searchFrame(found, query.refId)))
         }
-        // They come over a connection that only the page has.
-        "measurements" -> LocalAnswer(problem = QueryProblem.NeedsBrowser(DataSources.GRAFANA))
+        "measurements" -> {
+            val channel = env.fill(model.text("channel").orEmpty()).trim('/')
+            val feed = channel.takeIf { it.count { c -> c == '/' } >= 2 }?.let(local.feeds::channel) ?: return LocalAnswer()
+            val only = model.obj("filter")?.arr("fields")?.strings()?.takeIf { it.isNotEmpty() }?.toSet()
+            local.live(feed, query, env.source, only, model.opt("buffer").asDouble()?.toLong()?.takeIf { it > 0 })
+        }
         else -> null
     }
 }
@@ -117,12 +140,22 @@ private suspend fun testData(query: SourceQuery, env: QueryEnv, local: LocalEnv)
         } catch (e: JSONException) {
             LocalAnswer(problem = QueryProblem.Failed(e.message ?: "Invalid JSON", query.refId))
         }
-        "live" -> LocalAnswer(listOf(signal(query.refId, null, JSONObject(), local)))
+        "live" -> {
+            val feed = local.feeds.channel("plugin/testdata/${model.text("channel") ?: "random-2s-stream"}") ?: return LocalAnswer()
+            local.live(feed, query, env.source)
+        }
         "streaming_client" -> {
             val stream = model.obj("stream") ?: JSONObject()
+            val name = model.text("alias")
+            // Panels with the same settings share one, as they do with a channel.
+            fun start(make: Maker) = local.live(local.feeds.get("test $name $stream") { madeUp(it, make, stream, local) }, query, env.source)
             when (stream.text("type") ?: "signal") {
-                "signal" -> LocalAnswer(listOf(signal(query.refId, model.text("alias"), stream, local)))
-                "logs" -> LocalAnswer(listOf(logLines(query.refId, model.text("alias"), stream, local)))
+                "signal" -> start(Signal(name, stream))
+                "logs" -> start(LogLines(name ?: "Logs ${query.refId}"))
+                "fetch" -> {
+                    val file = fetchOutside(stream.text("url").orEmpty(), local.rest).decodeToString()
+                    LocalAnswer(listOf(parseCsv(file, name ?: "Fetch ${query.refId}", query.refId)))
+                }
                 else -> LocalAnswer(problem = QueryProblem.NeedsBrowser(env.source.name))
             }
         }
@@ -166,7 +199,10 @@ private suspend fun testData(query: SourceQuery, env: QueryEnv, local: LocalEnv)
                 ),
             )
         }
-        "node_graph", "flame_graph", "trace" -> LocalAnswer(problem = QueryProblem.NeedsBrowser(env.source.name))
+        "flame_graph" -> LocalAnswer(listOf(madeUpProfile(query.refId, isDiff = model.optBoolean("flamegraphDiff"))))
+        "flame_graph_diff" -> LocalAnswer(listOf(madeUpProfile(query.refId, isDiff = true)))
+        "trace" -> LocalAnswer(listOf(madeUpTrace(query.refId, model.opt("spanCount").asDouble()?.toInt() ?: 10, local.now)))
+        "node_graph" -> LocalAnswer(testGraph(query.refId, model.obj("nodes")))
         "server_error_500" -> when {
             input.isNotEmpty() || model.text("errorType") == "server_panic" -> null
             else -> LocalAnswer(problem = QueryProblem.Failed("Scenario returned an error because the input was empty.", query.refId))
@@ -175,56 +211,14 @@ private suspend fun testData(query: SourceQuery, env: QueryEnv, local: LocalEnv)
     }
 }
 
-/** What a stream of random values would have shown up to now. */
-private fun signal(refId: String, alias: String?, stream: JSONObject, local: LocalEnv): Frame {
-    val speed = (stream.opt("speed").asDouble() ?: 250.0).coerceAtLeast(10.0)
-    val spread = stream.opt("spread").asDouble() ?: 3.5
-    val noise = stream.opt("noise").asDouble() ?: 2.2
-    val bands = (stream.opt("bands").asDouble()?.toInt() ?: 1).coerceIn(0, 50)
-    val count = local.points.coerceIn(2, 1000)
-    val times = List(count) { local.now - ((count - 1 - it) * speed).toLong() }
-    val columns = List(1 + bands * 2) { ArrayList<Any?>(count) }
-    var value = Random.nextDouble() * 100
-    repeat(count) {
-        value += (Random.nextDouble() - 0.5) * spread
-        var min = value
-        var max = value
-        columns[0] += value
-        for (band in 0 until bands) {
-            min -= Random.nextDouble() * noise
-            max += Random.nextDouble() * noise
-            columns[1 + band * 2] += min
-            columns[2 + band * 2] += max
-        }
-    }
-    val names = listOf(alias ?: "value") + (1..bands).flatMap { band -> (if (bands > 1) " $band" else "").let { listOf("Min$it", "Max$it") } }
-    val fields = names.zip(columns) { name, values -> Field(name, FieldType.NUMBER, values) }
-    return Frame(refId = refId, fields = listOf(Field("time", FieldType.TIME, times)) + fields)
-}
-
-private val WORDS = listOf("lorem", "ipsum", "dolor", "sit", "amet", "consectetur", "adipiscing", "elit", "sed", "do", "eiusmod", "tempor")
-
-private fun logLines(refId: String, alias: String?, stream: JSONObject, local: LocalEnv): Frame {
-    val speed = (stream.opt("speed").asDouble() ?: 250.0).coerceAtLeast(10.0)
-    val count = local.points.coerceIn(2, 100)
-    return Frame(
-        name = alias ?: "Logs $refId", refId = refId,
-        fields = listOf(
-            Field("line", FieldType.STRING, List(count) { List(8) { WORDS.random() }.joinToString(" ") }),
-            Field("time", FieldType.TIME, List(count) { local.now - ((count - 1 - it) * speed).toLong() }),
-        ),
-        meta = FrameMeta(preferredVisualization = "logs"),
-    )
-}
-
 private val TEMPO_METRICS = Regex("""\|\s*(rate|\w+_over_time|compare|topk|bottomk)\s*\(""")
-private val TRACE_ID = Regex("[0-9a-fA-F]{16,32}")
 
-/** Tempo's search only goes through the page. Metrics and single traces have a server part. */
-private suspend fun tempo(query: SourceQuery, env: QueryEnv, local: LocalEnv): LocalAnswer? {
+/** Tempo's search and its map of services only go through the page. Metrics have a server part. */
+internal suspend fun searchTempo(query: SourceQuery, env: QueryEnv, local: LocalEnv): LocalAnswer? {
     val model = query.model
+    if (model.text("queryType") == "serviceMap") return serviceMap(query, env, local)
     val search = when (model.text("queryType")) {
-        "traceql" -> env.fill(model.text("query") ?: "{}", "pipe").takeUnless { TEMPO_METRICS.containsMatchIn(it) || TRACE_ID.matches(it.trim()) }
+        "traceql" -> env.fill(model.text("query") ?: "{}", "pipe").takeUnless(TEMPO_METRICS::containsMatchIn)
         "traceqlSearch", "nativeSearch" -> traceQuery(model.arr("filters")?.objects().orEmpty(), env)
         else -> null
     } ?: return null

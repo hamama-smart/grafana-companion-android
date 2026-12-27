@@ -3,6 +3,8 @@ package io.github.yogevm15.grafana.data
 import okhttp3.HttpUrl
 import okhttp3.Request
 import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 
 /**
  * A signed-in Grafana session: what features need to talk to Grafana without
@@ -25,6 +27,12 @@ interface GrafanaSession {
      * @throws java.io.IOException when Grafana can't be reached
      */
     suspend fun open(request: Request): Response
+
+    /**
+     * Opens a WebSocket with the session cookie. It doesn't renew the session: [listener] fails with the status 401
+     * then, and any request to [open] will do it.
+     */
+    fun openSocket(request: Request, listener: WebSocketListener): WebSocket = throw UnsupportedOperationException()
 
     /** A request builder for a path below [baseUrl], e.g. "api/user" (no leading slash). */
     fun request(path: String): Request.Builder = Request.Builder().url(baseUrl.resolve(path)!!)

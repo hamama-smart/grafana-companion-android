@@ -96,7 +96,7 @@ fun PieChartPanel(props: PanelProps, modifier: Modifier = Modifier) {
     val all = remember(props.frames, options) { slices(props.frames, options) }
     if (all.isEmpty()) return Note(stringResource(R.string.dash_category_needs_numbers), modifier)
     // Null until someone uses the legend; until then the dashboard decides.
-    var chosen by rememberSaveable(props.id) { mutableStateOf<ArrayList<String>?>(null) }
+    var chosen by rememberSaveable(props.id) { mutableStateOf<List<String>?>(null) }
     val hidden = remember(all, chosen) { chosen?.toSet() ?: all.filter { it.isHidden }.mapTo(mutableSetOf()) { it.key } }
     val shown = remember(all, hidden) { all.filter { it.key !in hidden } }
     val total = remember(shown) { shown.sumOf { it.weight } }
@@ -123,11 +123,11 @@ fun PieChartPanel(props: PanelProps, modifier: Modifier = Modifier) {
         val isBeside = whole >= 260.dp && beside >= if (legend.isRight) below * 0.7f else below
         val rows = @Composable { m: Modifier, width: Dp ->
             PieLegend(inLegend, hidden, pick?.key, total, options, rowSize.fit(width, inLegend.size), props.isExpanded, { choose(if (picked == it) null else it) }, { key ->
-                chosen = ArrayList(toggle(key, hidden))
+                chosen = toggle(key, hidden).toList()
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
             }, m)
         }
-        val chart = @Composable { m: Modifier -> Pie(props, shown, total, pick, options, hasLegend, ::choose, m) }
+        val chart = @Composable { m: Modifier -> Pie(props, shown, total, pick, options, hasLegend, { choose(it) }, m) }
         when {
             !hasLegend || !isBeside && room < 150.dp -> chart(Modifier.fillMaxSize())
             isBeside -> {

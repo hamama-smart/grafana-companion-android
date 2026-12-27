@@ -13,6 +13,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import io.github.yogevm15.grafana.dashboard.chart.LANE_HEIGHT
 import io.github.yogevm15.grafana.dashboard.chart.ScaleKind
 import io.github.yogevm15.grafana.dashboard.chart.ScaleOptions
 import io.github.yogevm15.grafana.dashboard.chart.ValueScale
@@ -25,7 +26,10 @@ import io.github.yogevm15.grafana.dashboard.chart.widestTimeLabel
 import io.github.yogevm15.grafana.dashboard.field.DisplayField
 import io.github.yogevm15.grafana.dashboard.field.formatNumber
 import io.github.yogevm15.grafana.dashboard.model.ValueMapping
+import java.time.Instant
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.abs
 
 /** Room for the halves of bars whose times are at the ends of the chart: how much more it has to show before and after. */
@@ -47,13 +51,17 @@ internal fun barRoom(chart: List<PlacedSeries>, candles: Candles?, from: Double,
 }
 
 /** What runs from left to right: time, or the numbers of a field. */
-internal class Horizontal(val from: Double, val to: Double, val zone: ZoneId, /** Null for time. */ val field: DisplayField? = null) {
+internal class Horizontal(
+    val from: Double, val to: Double, val zone: ZoneId, /** Null for time. */ val field: DisplayField? = null,
+    /** All time zones the panel wants to see, when it's more than [zone]. */
+    val zones: List<ZoneId> = listOf(zone),
+) {
     val isTime: Boolean get() = this.field == null
 
     fun describe(x: Double, step: Double): String =
         if (field == null) preciseTime(x.toLong(), step.toLong().coerceAtLeast(1), zone) else "${field.title}  ${field.display(x).full}"
 
-    fun ticks(from: Double, to: Double, max: Int): List<Pair<Double, String>> =
+    fun ticks(from: Double, to: Double, max: Int, zone: ZoneId = this.zone): List<Pair<Double, String>> =
         if (field == null) chartTimeTicks(from.toLong(), to.toLong(), max, zone).map { it.at.toDouble() to it.label } else {
             val scale = valueScale(from, to, ScaleOptions(min = from, max = to, unit = field.config.unit, decimals = field.config.decimals), max - 1)
             scale.ticks.zip(exactLabels(scale.ticks, field))
@@ -66,18 +74,23 @@ internal class Horizontal(val from: Double, val to: Double, val zone: ZoneId, /*
 internal class ValueAxis(
     val scale: ValueScale, val labels: List<TextLayoutResult>, val title: TextLayoutResult?, val isLeft: Boolean,
     /** Where the labels end (left) or start (right). */
-    val x: Float, val color: Color, val hasGrid: Boolean,
+    val x: Float, val color: Color, val hasGrid: Boolean, val hasLine: Boolean = false,
 )
+
+/** One line of labels below the chart; with several time zones, each has its own. */
+internal class TickRow(val name: TextLayoutResult?, val ticks: List<Pair<Double, TextLayoutResult>>)
 
 /** Where everything is, for one size and one stretch of time. Pixels from the top left. */
 internal class ChartLayout(
     val size: Size, val plot: Rect, val from: Double, val to: Double, val scales: Map<String, ValueScale>, val axes: List<ValueAxis>,
-    val ticks: List<Pair<Double, TextLayoutResult>>,
+    val rows: List<TickRow>, private val rowHeight: Float,
     /** What runs from left to right, when it isn't time. */
     val name: TextLayoutResult? = null,
 ) {
-    /** Where the labels below the chart end. */
-    val labelBottom: Float get() = size.height - (name?.size?.height ?: 0)
+    /** Where the first line of labels below the chart ends. */
+    val labelBottom: Float get() = size.height - (name?.size?.height ?: 0) - rowHeight * (rows.size - 1)
+
+    fun rowBottom(row: Int): Float = labelBottom + rowHeight * row
 
     fun x(at: Double): Float = plot.left + (plot.width * ((at - from) / (to - from))).coerceIn(-1e5, 1e5).toFloat()
     fun at(x: Float): Double = from + (x - plot.left) / plot.width.toDouble() * (to - from)
@@ -134,7 +147,8 @@ private const val WIDE = 600
 
 internal fun layOut(
     chart: List<PlacedSeries>, candles: Candles?, horizontal: Horizontal, from: Double, to: Double, size: Size, text: ChartText, density: Density,
-    hasMarks: Boolean,
+    /** Lines of marks below the chart. */
+    lanes: Int = 0,
 ): ChartLayout =
     with(density) {
         val measurer = text.measurer
@@ -143,6 +157,8 @@ internal fun layOut(
         val byAxis = chart.groupBy { it.series.axis }
         val extents = byAxis.mapValues { (_, list) -> Extent().also { e -> list.forEach { e.add(it, from, to) } } }
         val sides = LinkedHashMap<String, Boolean>()
+        // Volumes below prices only take what others leave.
+        val quietAxis = candles?.volumeAxis?.takeIf { candles.hasPrice }
         for ((axis, list) in byAxis) {
             val wanted = when (list[0].style.placement) {
                 Placement.HIDDEN -> continue
@@ -150,9 +166,13 @@ internal fun layOut(
                 Placement.RIGHT -> false
                 Placement.AUTO -> true !in sides.values
             }
-            if (candles != null && axis == candles.volumeAxis && candles.hasPrice) continue
+            if (axis == quietAxis) continue
             // A phone has room for one axis on each side. The values of the others are a touch away.
             if (sides.values.count { it == wanted } < if (isWide) 2 else 1) sides[axis] = wanted
+        }
+        val hasRoom = false !in sides.values && size.width >= 300.dp.toPx()
+        if (hasRoom && quietAxis in byAxis && byAxis.getValue(quietAxis!!)[0].style.placement != Placement.HIDDEN) {
+            sides[quietAxis] = false
         }
         if (size.width < 180.dp.toPx() && true in sides.values) sides.values.removeAll { !it }
         val hasTitles = sides.keys.any { byAxis.getValue(it)[0].style.axisLabel != null }
@@ -165,14 +185,18 @@ internal fun layOut(
                 maxLines = 1, constraints = Constraints(maxWidth = size.width.toInt()),
             )
         }
-        val bottom = size.height - (name?.size?.height ?: 0) - height - (if (hasMarks) 12 else 7).dp.toPx()
+        val rowHeight = height + 2.dp.toPx()
+        val bottom = size.height - (name?.size?.height ?: 0) - height - rowHeight * (horizontal.zones.size - 1) -
+            if (lanes == 0) 7.dp.toPx() else 4.dp.toPx() + LANE_HEIGHT.toPx() * lanes
         val target = ((bottom - top) / (height * 1.5f)).toInt().coerceIn(2, 8)
         val scales = byAxis.mapValues { (axis, list) ->
             val e = extents.getValue(axis)
             val low = if (e.low > e.high) Double.NaN else e.low
             val options = scaleOptions(list, e)
-            if (candles != null && axis == candles.volumeAxis && candles.hasPrice) ValueScale(
-                0.0, maxOf(e.high * candles.volumeRoom, 1e-9), emptyList(),
+            if (axis == quietAxis) ValueScale(
+                0.0, maxOf(e.high * candles.volumeRoom, 1e-9), if (e.high > 0) valueScale(
+                    0.0, e.high, ScaleOptions(max = e.high, unit = options.unit), 1,
+                ).ticks else emptyList(),
             )
             else list[0].series.states?.let { ValueScale(options.min!!, options.max!!, (0..maxOf(1, it.size - 1)).map { n -> n.toDouble() }) }
                 ?: valueScale(low, if (e.low > e.high) Double.NaN else e.high, options, target, e.lowestPositive).withMeanings(list)
@@ -192,7 +216,9 @@ internal fun layOut(
                     constraints = Constraints(maxWidth = (size.width * 0.3f).toInt()),
                 )
             }
-            val width = (labels.maxOfOrNull { it.size.width } ?: 0) + gap
+            // On a phone, lining up with the chart above isn't worth the room.
+            val least = if (isWide) first.style.axisWidth?.dp?.toPx() ?: 0f else 0f
+            val width = ((labels.maxOfOrNull { it.size.width } ?: 0) + gap).coerceAtLeast(minOf(least, size.width * 0.3f))
             val title = first.style.axisLabel?.let {
                 measurer.measure(
                     it, style.copy(textDirection = TextDirection.Content), TextOverflow.Ellipsis, maxLines = 1,
@@ -200,16 +226,22 @@ internal fun layOut(
                 )
             }
             val x = if (isLeft) { left += width; left - gap } else { right -= width; right + gap }
-            ValueAxis(scale, labels, title, isLeft, x, style.color, first.style.hasGrid)
+            ValueAxis(scale, labels, title, isLeft, x, style.color, first.style.hasGrid && axis != quietAxis, first.style.hasAxisLine)
         }
         // Half of the round end of a line, or of the first time's label, has to fit too.
         val plot = Rect(maxOf(left, edge), top, minOf(right, size.width - edge).coerceAtLeast(maxOf(left, edge) + 1), bottom.coerceAtLeast(top + 1))
         val widest = measurer.measure(horizontal.widest(from, to), text.label).size.width
         val count = (plot.width / (widest + 22.dp.toPx())).toInt().coerceIn(2, 12)
-        val ticks = if (from >= to) emptyList() else horizontal.ticks(from, to, count + 1).map { (at, label) ->
-            at to measurer.measure(label, text.label, maxLines = 1, softWrap = false)
+        val rows = horizontal.zones.map { zone ->
+            val ticks = if (from >= to) emptyList() else horizontal.ticks(from, to, count + 1, zone).map { (at, label) ->
+                at to measurer.measure(label, text.label, maxLines = 1, softWrap = false)
+            }
+            TickRow(
+                if (horizontal.zones.size == 1) null else measurer.measure(zoneName(zone, to.toLong()), text.label, maxLines = 1, softWrap = false),
+                ticks,
+            )
         }
-        ChartLayout(size, plot, from, to, scales, axes, ticks, name)
+        ChartLayout(size, plot, from, to, scales, axes, rows, rowHeight, name)
     }
 
 /** When all values stand for something, as 0 for "OK" and 1 for "Warning", there is nothing to label between them. */
@@ -256,21 +288,31 @@ private fun List<String>.isDistinct() = toSet().size == size
 
 private fun String.withoutZeros() = if ('.' in this && 'e' !in this) trimEnd('0').trimEnd('.') else this
 
-/** Where labels go so that none is cut off or covers its neighbour. */
-internal fun ChartLayout.timeLabels(gap: Float, xOf: (Double) -> Float = ::x): List<Pair<TextLayoutResult, Offset>> {
+/** Where the labels of a [row] go so that none is cut off or covers its neighbour. */
+internal fun ChartLayout.timeLabels(row: Int, gap: Float, xOf: (Double) -> Float = ::x): List<Pair<TextLayoutResult, Offset>> {
+    val result = ArrayList<Pair<TextLayoutResult, Offset>>()
+    val bottom = rowBottom(row)
     var end = Float.NEGATIVE_INFINITY
-    val result = ArrayList<Pair<TextLayoutResult, Offset>>(ticks.size)
-    for ((at, text) in ticks) {
+    rows[row].name?.let { name ->
+        result += name to Offset(0f, bottom - name.size.height)
+        end = name.size.width.toFloat()
+    }
+    val first = result.size
+    for ((at, text) in rows[row].ticks) {
         val middle = xOf(at)
         if (middle < plot.left - 1 || middle > plot.right + 1) continue
         val wanted = middle - text.size.width / 2f
         val left = wanted.coerceIn(0f, (size.width - text.size.width).coerceAtLeast(0f))
         // One that had to move far from its place says the wrong thing.
-        if (left < end + gap || abs(left - wanted) > text.size.width / 4f && result.isNotEmpty()) continue
-        result += text to Offset(left, labelBottom - text.size.height)
+        if (left < end + gap || abs(left - wanted) > text.size.width / 4f && result.size > first) continue
+        result += text to Offset(left, bottom - text.size.height)
         end = left + text.size.width
     }
     return result
 }
+
+/** Short, such as "UTC" or "GMT+2", as of the time shown. */
+private fun zoneName(zone: ZoneId, at: Long): String =
+    DateTimeFormatter.ofPattern("zzz", Locale.getDefault()).format(Instant.ofEpochMilli(at).atZone(zone)).let { if (it == "Z") "UTC" else it }
 
 internal val ValueScale.isLog: Boolean get() = kind == ScaleKind.LOG

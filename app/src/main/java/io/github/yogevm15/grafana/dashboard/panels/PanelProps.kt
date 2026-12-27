@@ -10,6 +10,7 @@ import io.github.yogevm15.grafana.dashboard.field.ResolvedLink
 import io.github.yogevm15.grafana.dashboard.model.Panel
 import io.github.yogevm15.grafana.dashboard.net.GrafanaRest
 import io.github.yogevm15.grafana.dashboard.query.Annotation
+import io.github.yogevm15.grafana.dashboard.query.LiveClient
 import io.github.yogevm15.grafana.dashboard.query.TimeWindow
 import io.github.yogevm15.grafana.dashboard.state.ChartCursor
 import io.github.yogevm15.grafana.dashboard.vars.Interpolator
@@ -29,16 +30,25 @@ class PanelProps(
     val interpolator: Interpolator = Interpolator.None,
     /** Those meant for this panel, by time. */
     val annotations: List<Annotation> = emptyList(),
+    /** Single requests behind the numbers, for charts to show as points: those with an [Annotation.exemplar]. */
+    val exemplars: List<Annotation> = emptyList(),
     val cursor: ChartCursor = ChartCursor(),
     /** It has the whole screen, with room for details, and may take gestures in both directions. */
     val isExpanded: Boolean = false,
     val host: PanelHost = PanelHost.None,
+    /** How large it is on the web, in units of the dashboard's grid. For panels that are made for a certain size. */
+    val columns: Int = 24,
+    val rows: Int = 8,
+    /** New data comes in several times a second, too often to move from one to the next. */
+    val isStreaming: Boolean = false,
 )
 
 /** What a panel can ask of the screen around it. */
 interface PanelHost {
     /** Null in previews and tests. */
     val rest: GrafanaRest?
+    /** Null without a connection. */
+    val live: LiveClient? get() = null
     /** Opens one link, or lets the user choose. [title] says what they belong to. */
     fun openLinks(title: String, links: List<ResolvedLink>)
     /** Opens an address below the server, or anywhere else. */
@@ -68,6 +78,11 @@ class PanelType(
     val isFullBleed: Boolean = false,
     /** Is offered up to [maxHeight] on a phone, but only takes what it needs. Infinite for what doesn't scroll by itself there. */
     val hugsContent: Boolean = false,
+    /**
+     * The width for a height of 1 that a panel looks best at, by its options and its size on the web's grid. A card on a phone then takes that form, and
+     * neither [minHeight] nor its height on the web counts.
+     */
+    val ratio: ((panel: Panel, columns: Int, rows: Int) -> Float)? = null,
     /** Fills the space it's given. Never scrolls sideways unless it's [PanelProps.isExpanded], except for tables. */
     val view: @Composable (PanelProps, Modifier) -> Unit,
 )

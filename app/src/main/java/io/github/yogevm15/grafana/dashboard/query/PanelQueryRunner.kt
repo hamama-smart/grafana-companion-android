@@ -4,6 +4,7 @@ import io.github.yogevm15.grafana.assistant.engine.obj
 import io.github.yogevm15.grafana.dashboard.frame.Frame
 import io.github.yogevm15.grafana.dashboard.frame.QueryAnswers
 import io.github.yogevm15.grafana.dashboard.frame.QueryNotice
+import io.github.yogevm15.grafana.dashboard.frame.earlier
 import io.github.yogevm15.grafana.dashboard.model.AnnotationQuery
 import io.github.yogevm15.grafana.dashboard.model.Dashboard
 import io.github.yogevm15.grafana.dashboard.model.DataSourceRef
@@ -18,10 +19,12 @@ import io.github.yogevm15.grafana.dashboard.vars.intervalText
 import io.github.yogevm15.grafana.util.TimeRange
 import java.time.Instant
 import java.time.ZoneId
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -58,6 +61,11 @@ class QueryResult(
     val intervalMs: Long = 0,
     /** Annotations that came with the data, only for this panel. */
     val annotations: List<Annotation> = emptyList(),
+    /**
+     * Newer results for as long as it's collected, when the data keeps coming in; null when it's complete. Nothing is
+     * asked of the server before that. Fails when the session has ended.
+     */
+    val updates: Flow<QueryResult>? = null,
 )
 
 sealed interface QueryProblem {
@@ -76,14 +84,25 @@ class Annotation(
     val time: Long, /** Different from [time] for a period. */ val timeEnd: Long, val title: String?, val text: String, val tags: List<String>,
     /** As in the settings, for [io.github.yogevm15.grafana.dashboard.field.namedColor]. */
     val color: String?, val source: String, /** Alert states: "Alerting", "Normal"… */ val newState: String? = null, val panelId: Int? = null,
+    /** Set when it isn't an event but one request behind the numbers of a chart. */
+    val exemplar: Exemplar? = null,
 )
 
 /** Asks Grafana for the data of panels. Safe to use from many coroutines at once. */
-class PanelQueryRunner(private val rest: GrafanaRest, private val dataSources: suspend () -> DataSources) {
+class PanelQueryRunner internal constructor(
+    private val rest: GrafanaRest, private val dataSources: suspend () -> DataSources, private val feeds: LiveFeeds,
+    private val clock: () -> Long = System::currentTimeMillis, private val work: CoroutineDispatcher = Dispatchers.Default,
+) {
+    /** With a connection to Grafana Live, data that keeps coming in is shown as it does. */
+    constructor(rest: GrafanaRest, live: LiveClient? = null, dataSources: suspend () -> DataSources) : this(rest, dataSources, LiveFeeds(live))
+
     private val requests = Requests(rest)
 
+    /** Ends all connections. */
+    fun close() = feeds.close()
+
     /** Never throws for a failed query, but does when the session has ended ([io.github.yogevm15.grafana.data.UnauthorizedException]). */
-    suspend fun run(panel: Panel, context: QueryContext): QueryResult = withContext(Dispatchers.Default) {
+    suspend fun run(panel: Panel, context: QueryContext): QueryResult = withContext(work) {
         val options = panel.queryOptions
         val window = panelWindow(options, context.range, context.now, context.zone, context.interpolator)
         if (panel.queries.isEmpty()) return@withContext QueryResult(emptyList(), window)
@@ -99,26 +118,53 @@ class PanelQueryRunner(private val rest: GrafanaRest, private val dataSources: s
         val min = options.minInterval?.let { context.interpolator.replace(it) }?.takeIf { intervalMs(it) != null }
             ?: used.singleOrNull()?.let { Dialect.of(it).minInterval(it) }
         val interval = calculateInterval(window, points, min)
-        val step = Step(window, interval, points)
+        // Grafana keeps as many rows as there are pixels, which is less than a minute of a quick stream on a phone.
+        val step = Step(window, interval, points, options.maxDataPoints ?: (points * 4).coerceIn(1000, 5000))
 
-        val scoped = scopedOf(step, isOwnTime = options.timeFrom != null || options.timeShift != null)
-        val parts = coroutineScope {
-            groupsOf(targets).map { group -> async { runGroup(group, panel, context, step, scoped) } }.awaitAll()
+        val shift = earlierBy(options, window, context.interpolator)
+        val (parts, earlier) = coroutineScope {
+            val now = async { runAll(targets, panel, context, step, isOwnTime = options.timeFrom != null || options.timeShift != null) }
+            val before = if (shift == 0L) null else async {
+                val compared = targets.filter { it.query.model.optBoolean("timeRangeCompare", true) && it.source?.name != DataSources.DASHBOARD }
+                runAll(compared, panel, context, Step(TimeWindow(window.from - shift, window.to - shift), interval, points), isOwnTime = true)
+            }
+            now.await() to before?.await().orEmpty()
         }
-        // In the order of the queries, whichever answered first.
-        val frames = parts.flatMap { it.frames }.sortedBy { it.first }.map { it.second }
-        QueryResult(
-            frames = frames.filter { it.meta.topic != ANNOTATIONS },
-            window = window,
-            error = parts.mapNotNull { it.problem }.minByOrNull { it.first }?.second,
-            notices = frames.flatMap { it.meta.notices }.distinctBy { it.severity to it.text },
-            intervalMs = interval,
-            annotations = frames.filter { it.meta.topic == ANNOTATIONS }.flatMap { eventsOf(it, null, null, panel.title) },
-        )
+        val before = earlier.flatMap { it.frames }.sortedBy { it.first }.map { it.second }
+            .filter { it.meta.topic != ANNOTATIONS && !it.isExemplars }.map { it.earlier(shift) }
+        fun result(window: TimeWindow, updates: Flow<QueryResult>? = null): QueryResult {
+            // In the order of the queries, whichever answered first.
+            val all = parts.flatMap { p -> p.frames + p.live.mapNotNull { (i, live) -> live.frame()?.let { i to it } } }
+            val (exemplars, frames) = all.sortedBy { it.first }.map { it.second }.partition { it.isExemplars }
+            val stopped = parts.flatMap { p -> p.live.mapNotNull { (i, live) -> live.feed.problem?.let { i to it } } }
+            return QueryResult(
+                frames = frames.filter { it.meta.topic != ANNOTATIONS } + before,
+                window = window,
+                error = ((parts + earlier).mapNotNull { it.problem } + stopped).minByOrNull { it.first }?.second,
+                notices = frames.flatMap { it.meta.notices }.distinctBy { it.severity to it.text },
+                intervalMs = interval,
+                // Each table has a name of its own, for charts that mark them on separate lines.
+                annotations = frames.filter { it.meta.topic == ANNOTATIONS }.flatMapIndexed { i, f -> eventsOf(f, null, null, f.name ?: "${panel.title} ${i + 1}") } +
+                    exemplars.flatMap { exemplarsOf(it, targets.firstOrNull { t -> t.query.refId == it.refId }?.source, sources, window) },
+                updates = updates,
+            )
+        }
+
+        val feeds = parts.flatMap { p -> p.live.map { it.second.feed } }.distinct()
+        // A range that ended stays as it is.
+        val isOpen = feeds.isNotEmpty() && context.range.to.startsWith("now")
+        result(window, if (!isOpen) null else updatesOf(feeds, window.span) {
+            result(panelWindow(options, context.range, Instant.ofEpochMilli(clock()), context.zone, context.interpolator))
+        })
+    }
+
+    private suspend fun runAll(targets: List<Target>, panel: Panel, context: QueryContext, step: Step, isOwnTime: Boolean): List<Part> = coroutineScope {
+        val scoped = scopedOf(step, isOwnTime)
+        groupsOf(targets).map { group -> async { runGroup(group, panel, context, step, scoped) } }.awaitAll()
     }
 
     /** Of all the dashboard's annotation queries that are on. [enabled] overrides what was saved, by name. */
-    suspend fun annotations(context: QueryContext, enabled: Map<String, Boolean> = emptyMap()): List<Annotation> = withContext(Dispatchers.Default) {
+    suspend fun annotations(context: QueryContext, enabled: Map<String, Boolean> = emptyMap()): List<Annotation> = withContext(work) {
         val on = context.dashboard.annotations.filter { enabled[it.name] ?: it.isEnabled }
         if (on.isEmpty()) return@withContext emptyList()
         coroutineScope {
@@ -145,10 +191,13 @@ class PanelQueryRunner(private val rest: GrafanaRest, private val dataSources: s
     /** Queries that are sent together. */
     private class Group(val targets: List<Target>, val hasExpression: Boolean)
 
-    private class Step(val window: TimeWindow, val intervalMs: Long, val points: Int)
+    private class Step(val window: TimeWindow, val intervalMs: Long, val points: Int, /** Of what keeps coming in. */ val liveRows: Int = 0)
 
     /** Frames and problems with the place of their query in the panel. */
-    private class Part(val frames: List<Pair<Int, Frame>> = emptyList(), val problem: Pair<Int, QueryProblem>? = null)
+    private class Part(
+        val frames: List<Pair<Int, Frame>> = emptyList(), val problem: Pair<Int, QueryProblem>? = null,
+        val live: List<Pair<Int, LiveQuery>> = emptyList(),
+    )
 
     private fun targetsOf(panel: Panel, sources: DataSources, interpolator: Interpolator): List<Target> {
         // The panel's own choice counts, unless it leaves it to the queries.
@@ -216,7 +265,15 @@ class PanelQueryRunner(private val rest: GrafanaRest, private val dataSources: s
         source: DataSourceInfo, queries: List<SourceQuery>, panel: Panel, context: QueryContext, step: Step, scoped: Map<String, ScopedVar>,
     ): Part {
         val env = QueryEnv(source, context.interpolator, scoped, context.adHocFilters[source.uid].orEmpty())
-        val local = LocalEnv(rest, step.window, context.now.toEpochMilli(), step.intervalMs, step.points)
+        val span = step.window.span.takeIf { context.range.to.startsWith("now") }
+        val local = LocalEnv(
+            rest, step.window, context.now.toEpochMilli(), step.intervalMs, step.points, feeds, step.liveRows, span, clock,
+            find = { uid -> dataSources().all.firstOrNull { it.uid == uid } },
+            ask = { other, models ->
+                requests.query(other.type, models.map { sendable(it, it.text("refId")!!, other, step) }, step.window, headers(listOf(other), panel, context))
+            },
+        )
+        val live = ArrayList<Pair<Int, LiveQuery>>()
         val frames = ArrayList<Pair<Int, Frame>>()
         val problems = ArrayList<Pair<Int, QueryProblem>>()
         val send = ArrayList<Pair<SourceQuery, JSONObject>>()
@@ -224,10 +281,11 @@ class PanelQueryRunner(private val rest: GrafanaRest, private val dataSources: s
             if (query.isHidden) continue
             val answer = answerLocally(query, env, local)
             if (answer == null) {
-                Dialect.of(source, query.model).prepare(query, queries, env)?.let { send += query to sendable(it, query, source, step) }
+                Dialect.of(source, query.model).prepare(query, queries, env)?.let { send += query to sendable(it, query.refId, source, step) }
                 continue
             }
             answer.frames.mapTo(frames) { query.index to it.from(source) }
+            answer.live?.let { live += query.index to it }
             answer.problem?.let { problems += query.index to it }
         }
         if (send.isNotEmpty()) {
@@ -237,13 +295,19 @@ class PanelQueryRunner(private val rest: GrafanaRest, private val dataSources: s
                 val headers = dialect.headers + headers(listOf(source), panel, context)
                 val answers = requests.query(source.type, send.map { it.second }, step.window, headers)
                 val found = framesOf(answers, sent)
-                dialect.finish(found.frames.map { it.second }, sent).mapTo(frames) { indexOf(it, sent) to it.from(source) }
+                for (frame in dialect.finish(found.frames.map { it.second }, sent)) {
+                    val index = indexOf(frame, sent)
+                    val feed = frame.meta.channel?.let(feeds::channel)
+                    feed?.buffer?.begin(frame)
+                    if (feed == null) frames += index to frame.from(source)
+                    else live += index to LiveQuery(feed, frame.refId ?: sent[0].refId, step.liveRows, span, null, source.type)
+                }
                 found.problem?.let { problems += it }
             } catch (e: Exception) {
                 problems += sent[0].index to problemOf(e, source.name)
             }
         }
-        return Part(frames, problems.minByOrNull { it.first })
+        return Part(frames, problems.minByOrNull { it.first }, live)
     }
 
     /** The server works expressions out, so it gets the queries they use too, also hidden ones. */
@@ -260,7 +324,7 @@ class PanelQueryRunner(private val rest: GrafanaRest, private val dataSources: s
                 val env = QueryEnv(t.source!!, context.interpolator, scoped + t.scoped, context.adHocFilters[t.source.uid].orEmpty())
                 val same = targets.filter { it.source === t.source }.map { it.query }
                 val model = Dialect.of(t.source, t.query.model).prepare(t.query, same, env) ?: t.query.model
-                sendable(model, t.query, t.source, step).put("hide", t.query.isHidden)
+                sendable(model, t.query.refId, t.source, step).put("hide", t.query.isHidden)
             }
         }
         val sources = targets.mapNotNull { it.source }.distinct()
@@ -296,8 +360,8 @@ class PanelQueryRunner(private val rest: GrafanaRest, private val dataSources: s
         return Part(frames.filteredBy(filters).map { index to it })
     }
 
-    private fun sendable(model: JSONObject, query: SourceQuery, source: DataSourceInfo, step: Step): JSONObject = model.with("hide" to null)
-        .put("refId", query.refId).put("datasource", JSONObject().put("type", source.type).put("uid", source.uid))
+    private fun sendable(model: JSONObject, refId: String, source: DataSourceInfo, step: Step): JSONObject = model.with("hide" to null)
+        .put("refId", refId).put("datasource", JSONObject().put("type", source.type).put("uid", source.uid))
         .put("intervalMs", step.intervalMs).put("maxDataPoints", step.points)
 
     /** What Grafana notes down about a query, and what its cache goes by. */
@@ -322,7 +386,7 @@ class PanelQueryRunner(private val rest: GrafanaRest, private val dataSources: s
 
     private fun indexOf(frame: Frame, queries: List<SourceQuery>): Int = (queries.firstOrNull { it.refId == frame.refId } ?: queries.last()).index
 
-    private fun Frame.from(source: DataSourceInfo) = copy(meta = meta.with(dataSource = source.type))
+    private fun Frame.from(source: DataSourceInfo) = copy(meta = meta.with(dataSource = source.type, uid = source.uid))
 
     private fun scopedOf(step: Step, isOwnTime: Boolean): Map<String, ScopedVar> {
         val interval = mapOf("__interval" to ScopedVar(intervalText(step.intervalMs)), "__interval_ms" to ScopedVar(step.intervalMs))
@@ -355,11 +419,11 @@ class PanelQueryRunner(private val rest: GrafanaRest, private val dataSources: s
         }
         if (!env.source.hasBackend) return emptyList()
         val sent = SourceQuery("Anno", 0, false, annotationModel(env.source, query.query, target))
-        val local = LocalEnv(rest, window, context.now.toEpochMilli(), step.intervalMs, points)
+        val local = LocalEnv(rest, window, context.now.toEpochMilli(), step.intervalMs, points, feeds, 0, null, clock)
         val frames = answerLocally(sent, env, local)?.frames ?: run {
             val model = dialect!!.prepare(sent, listOf(sent), env) ?: return emptyList()
             val headers = dialect.headers + headers(listOf(env.source), null, context)
-            val answers = requests.query(env.source.type, listOf(sendable(model, sent, env.source, step)), window, headers)
+            val answers = requests.query(env.source.type, listOf(sendable(model, sent.refId, env.source, step)), window, headers)
             framesOf(answers, listOf(sent)).frames.map { it.second }
         }
         return readAnnotations(env.source, query, frames)

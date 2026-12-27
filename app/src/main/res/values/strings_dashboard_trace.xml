@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Profiles: where a program spends its time or memory. -->
+    <string name="dash_trace_no_profile">There is no profile in this data.</string>
+    <string name="dash_trace_search_functions">Search functions</string>
+    <string name="dash_trace_table">Table</string>
+    <string name="dash_trace_graph">Flame graph</string>
+    <!-- Leaves out functions that only call one other. -->
+    <string name="dash_trace_hide_chains">Shorten call chains</string>
+    <string name="dash_trace_by_package">Color by package</string>
+    <string name="dash_trace_by_value">Color by value</string>
+    <string name="dash_trace_diff_usual">Green to red</string>
+    <string name="dash_trace_diff_blind">Blue to orange</string>
+    <plurals name="dash_trace_functions">
+        <item quantity="one">%1$d function</item>
+        <item quantity="other">%1$d functions</item>
+    </plurals>
+    <plurals name="dash_trace_more_calls">
+        <item quantity="one">%1$d more</item>
+        <item quantity="other">%1$d more</item>
+    </plurals>
+    <!-- How much of all time or memory the search result makes up, such as "Found 12%". -->
+    <string name="dash_trace_found">Found %1$s</string>
+    <string name="dash_trace_symbol">Function</string>
+    <!-- What a function takes itself, without what it calls. -->
+    <string name="dash_trace_self">Self</string>
+    <string name="dash_trace_total">Total</string>
+    <string name="dash_trace_baseline">Before</string>
+    <string name="dash_trace_comparison">After</string>
+    <string name="dash_trace_difference">Change</string>
+    <string name="dash_trace_ascending">Ascending</string>
+    <string name="dash_trace_descending">Descending</string>
+    <string name="dash_trace_focus">Focus</string>
+    <string name="dash_trace_around">Show callers and callees</string>
+    <string name="dash_trace_highlight">Highlight everywhere</string>
+    <string name="dash_trace_copy_name">Copy name</string>
+    <!-- Takes back what was picked, such as the focus on a function. Read aloud. -->
+    <string name="dash_trace_remove">Remove %1$s</string>
+    <!-- Read aloud by screen readers: all time or memory, then the function that takes the most and its part. -->
+    <string name="dash_trace_flame_description">Flame graph of %1$s. %2$s takes the most, %3$s.</string>
+
+    <!-- Traces: how a request went through services. A span is the work of one of them. -->
+    <string name="dash_trace_none">There is no trace in this data.</string>
+    <string name="dash_trace_search_spans">Search spans</string>
+    <plurals name="dash_trace_spans">
+        <item quantity="one">%1$d span</item>
+        <item quantity="other">%1$d spans</item>
+    </plurals>
+    <plurals name="dash_trace_services">
+        <item quantity="one">%1$d service</item>
+        <item quantity="other">%1$d services</item>
+    </plurals>
+    <!-- Read aloud. A tap goes to the next one. -->
+    <plurals name="dash_trace_errors">
+        <item quantity="one">%1$d error, go to it</item>
+        <item quantity="other">%1$d errors, go to the next</item>
+    </plurals>
+    <string name="dash_trace_error">Error</string>
+    <string name="dash_trace_only_errors">Errors</string>
+    <!-- The spans that the whole request had to wait for. -->
+    <string name="dash_trace_path">Critical path</string>
+    <!-- Filters that are saved in the dashboard. -->
+    <string name="dash_trace_preset">Dashboard\'s filter</string>
+    <string name="dash_trace_open">Expand</string>
+    <string name="dash_trace_close">Collapse</string>
+    <string name="dash_trace_open_all">Expand all</string>
+    <string name="dash_trace_close_all">Collapse all</string>
+    <string name="dash_trace_zoom_out">Show the whole time</string>
+    <string name="dash_trace_copy_id">Copy trace ID</string>
+    <string name="dash_trace_copy_span">Copy span ID</string>
+    <string name="dash_trace_previous">Previous span</string>
+    <string name="dash_trace_next">Next span</string>
+    <string name="dash_trace_caller">Called by %1$s</string>
+    <!-- How long after the start, such as "after 12 ms". -->
+    <string name="dash_trace_after">after %1$s</string>
+    <string name="dash_trace_lost">What called this is missing from the trace.</string>
+    <string name="dash_trace_clocks">It seems to start before its caller. The clocks of the two may differ.</string>
+    <string name="dash_trace_tags">Attributes</string>
+    <!-- %1$s is a time, such as "after 12 ms". -->
+    <string name="dash_trace_event">Event %1$s</string>
+    <!-- The number of the event, then a time, such as "after 12 ms". -->
+    <string name="dash_trace_event_of">Event %1$d, %2$s</string>
+    <string name="dash_trace_references">Linked spans</string>
+    <!-- %1$s is the start of an ID. -->
+    <string name="dash_trace_other">Trace %1$s</string>
+    <string name="dash_trace_stack">Stack trace</string>
+    <string name="dash_trace_process">Service</string>
+</resources>

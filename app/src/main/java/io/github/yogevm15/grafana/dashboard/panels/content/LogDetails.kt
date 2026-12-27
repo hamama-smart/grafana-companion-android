@@ -128,10 +128,10 @@ private fun SmallButton(icon: ImageVector, label: String, onClick: () -> Unit) =
 
 /** Names and values; a tap copies the value. */
 @Composable
-private fun Facts(title: String, facts: Map<String, String>, copy: (String) -> Unit) {
+internal fun Facts(title: String?, facts: Map<String, String>, copy: (String) -> Unit) {
     if (facts.isEmpty()) return
     val copyLabel = stringResource(R.string.assistant_copy)
-    ListHeading(title, Modifier.padding(top = 8.dp))
+    if (title != null) ListHeading(title, Modifier.padding(top = 8.dp))
     Surface(Modifier.fillMaxWidth(), MaterialTheme.shapes.large, MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column {
             facts.entries.forEachIndexed { i, (name, value) ->

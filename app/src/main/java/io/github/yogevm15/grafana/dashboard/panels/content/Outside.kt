@@ -2,10 +2,13 @@ package io.github.yogevm15.grafana.dashboard.panels.content
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.util.Base64
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import io.github.yogevm15.grafana.dashboard.chart.SvgPicture
+import io.github.yogevm15.grafana.dashboard.chart.parseSvg
 import io.github.yogevm15.grafana.dashboard.net.GrafanaRest
 import io.github.yogevm15.grafana.data.SessionHttp
 import java.io.IOException
@@ -32,6 +35,11 @@ private val pictures = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
     override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
 }
 
+/** Counted by how much there is to draw. */
+private val drawings = object : LruCache<String, SvgPicture>(20_000) {
+    override fun sizeOf(key: String, value: SvgPicture) = value.weight
+}
+
 /** The address of [src] as written in a panel, or null when it leads nowhere. */
 internal fun fullAddress(src: String, rest: GrafanaRest?): String? = when {
     src.startsWith("data:", ignoreCase = true) -> src
@@ -43,7 +51,10 @@ internal fun fullAddress(src: String, rest: GrafanaRest?): String? = when {
 }
 
 /** Some may be only for the user who signs out. */
-internal fun forgetPictures() = pictures.evictAll()
+internal fun forgetPictures() {
+    pictures.evictAll()
+    drawings.evictAll()
+}
 
 internal fun cachedPicture(address: String): ImageBitmap? = pictures.get(address)?.asImageBitmap()
 
@@ -57,8 +68,46 @@ internal suspend fun loadPicture(address: String, rest: GrafanaRest?): ImageBitm
     null
 }
 
+/** A picture made of pixels or of shapes. */
+internal sealed interface AnyPicture {
+    /** How large it is on a web page, in px. */
+    val width: Float
+    val height: Float
+
+    class Pixels(val image: ImageBitmap) : AnyPicture {
+        override val width get() = image.width.toFloat()
+        override val height get() = image.height.toFloat()
+    }
+
+    class Shapes(val drawing: SvgPicture) : AnyPicture {
+        override val width get() = drawing.width
+        override val height get() = drawing.height
+    }
+}
+
+internal fun cachedAnyPicture(address: String): AnyPicture? =
+    drawings.get(address)?.let(AnyPicture::Shapes) ?: cachedPicture(address)?.let(AnyPicture::Pixels)
+
+/** As [loadPicture], but knows SVG too. */
+internal suspend fun loadAnyPicture(address: String, rest: GrafanaRest?): AnyPicture? = try {
+    val bytes = if (address.startsWith("data:", ignoreCase = true)) decodeData(address) else fetchOutside(address, rest)
+    if (bytes == null) null else withContext(Dispatchers.Default) {
+        val drawing = if (isSvg(bytes)) parseSvg(bytes.decodeToString()) else null
+        if (drawing != null) AnyPicture.Shapes(drawing.also { drawings.put(address, it) })
+        else decode(bytes)?.let { pictures.put(address, it); AnyPicture.Pixels(it.asImageBitmap()) }
+    }
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Exception) {
+    null
+}
+
+/** Servers don't always say it, so the file has to. Comments and declarations can come first. */
+private fun isSvg(bytes: ByteArray): Boolean = bytes.decodeToString(0, minOf(bytes.size, 8192)).let { "<svg" in it }
+
 private fun decodeData(address: String): ByteArray? =
-    if (";base64," !in address) null else Base64.decode(address.substringAfter(','), Base64.DEFAULT)
+    if (address.substringBefore(',').endsWith(";base64")) Base64.decode(address.substringAfter(','), Base64.DEFAULT)
+    else Uri.decode(address.substringAfter(',')).encodeToByteArray()
 
 private fun decode(bytes: ByteArray): Bitmap? {
     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }

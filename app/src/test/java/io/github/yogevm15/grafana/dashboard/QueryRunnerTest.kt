@@ -1,9 +1,11 @@
 package io.github.yogevm15.grafana.dashboard
 
 import io.github.yogevm15.grafana.assistant.TestSession
+import io.github.yogevm15.grafana.dashboard.field.fieldName
 import io.github.yogevm15.grafana.dashboard.frame.Field
 import io.github.yogevm15.grafana.dashboard.frame.FieldType
 import io.github.yogevm15.grafana.dashboard.frame.Frame
+import io.github.yogevm15.grafana.dashboard.frame.earlierBy
 import io.github.yogevm15.grafana.dashboard.model.AdHocFilter
 import io.github.yogevm15.grafana.dashboard.model.AnnotationQuery
 import io.github.yogevm15.grafana.dashboard.model.Dashboard
@@ -77,6 +79,7 @@ class QueryRunnerTest {
                 listOf("prom" to "prometheus", "prom2" to "prometheus", "loki" to "loki", "sql" to "mysql", "es" to "elasticsearch", "graphite" to "graphite", "cw" to "cloudwatch", "influx" to "influxdb", "test" to "grafana-testdata-datasource", "tempo" to "tempo").forEach { (uid, type) ->
                     all.put(uid, JSONObject().put("uid", uid).put("name", if (uid == "prom") "Prom" else uid).put("type", type).put("meta", JSONObject().put("backend", true)))
                 }
+                all.getJSONObject("tempo").put("jsonData", JSONObject("""{"serviceMap":{"datasourceUid":"prom2"}}"""))
                 all.put("web", JSONObject().put("uid", "web").put("name", "Web").put("type", "web").put("meta", JSONObject()))
                 all.put("g", JSONObject().put("uid", "grafana").put("name", "-- Grafana --").put("type", "datasource").put("meta", JSONObject().put("backend", true)))
                 all.put("d", JSONObject().put("name", "-- Dashboard --").put("type", "datasource").put("meta", JSONObject()))
@@ -95,6 +98,48 @@ class QueryRunnerTest {
     }
 
     @After fun stop() = server.close()
+
+    private fun samples(refId: String, extra: String = "") =
+        """"$refId":{"frames":[{"schema":{"refId":"$refId","fields":[{"name":"Time","type":"time"},{"name":"Value","type":"number","labels":{"job":"api"}}]},"data":{"values":[[1700000000000],[1]]}}$extra]}"""
+
+    @Test fun `an earlier time is asked for to compare with`() {
+        answer = { ok("""{"results":{${samples("A")},${samples("B")}}}""") }
+        val result = run(
+            query("A", "test", """{"scenarioId":"csv_metric_values"}"""), query("B", "test", """{"scenarioId":"csv_metric_values","timeRangeCompare":false}"""),
+            options = QueryOptions(timeCompare = "1d"),
+        )
+        val day = 86_400_000L
+        val bodies = asked.map { JSONObject(it.body!!.utf8()) }.sortedByDescending { it.getString("from").toLong() }
+        assertEquals(2, bodies.size)
+        assertEquals(day, bodies[0].getString("from").toLong() - bodies[1].getString("from").toLong())
+        assertEquals(listOf(2, 1), bodies.map { it.getJSONArray("queries").length() })
+        assertEquals(result.window.from, bodies[0].getString("from").toLong())
+        assertEquals(day, result.frames.last().earlierBy)
+        assertEquals("A-compare", result.frames.last().refId)
+        assertTrue(result.frames.dropLast(1).all { it.earlierBy == 0L })
+        assertEquals("api (comparison)", fieldName(result.frames.last().fields[1], result.frames.last(), result.frames))
+
+        asked.clear()
+        run(query("A", "test", """{"scenarioId":"csv_metric_values"}"""), options = QueryOptions(timeCompare = "__previousPeriod"))
+        assertEquals(2 * HOUR, asked.map { JSONObject(it.body!!.utf8()) }.let { all -> all.maxOf { it.getString("to").toLong() } - all.minOf { it.getString("from").toLong() } })
+    }
+
+    @Test fun `exemplars come apart from the series, with links to their traces`() {
+        val exemplars = """,{"schema":{"refId":"A","name":"exemplar","meta":{"custom":{"resultType":"exemplar"}},"fields":[{"name":"Time","type":"time"},{"name":"Value","type":"number"},{"name":"traceID","type":"string"},{"name":"job","type":"string"}]},"data":{"values":[[1700000000000,1700000001000],[0.25,null],["abc 1","x"],["api","api"]]}}"""
+        answer = { ok("""{"results":{${samples("A", exemplars)}}}""") }
+        sources.all.first { it.uid == "prom" }.settings.put(
+            "exemplarTraceIdDestinations", JSONArray("""[{"name":"traceID","datasourceUid":"tempo"},{"name":"traceID","url":"https://t.example/${'$'}{__value.raw}","urlDisplayLabel":"Trace"},{"name":"other","url":"x"}]"""),
+        )
+        val result = run(query("A", "prom", """{"expr":"up","exemplar":true}"""))
+        assertEquals(1, result.frames.size)
+        assertTrue(JSONObject(asked.single().body!!.utf8()).getJSONArray("queries").getJSONObject(0).getBoolean("exemplar"))
+        val exemplar = result.annotations.single().exemplar!!
+        assertEquals(0.25, exemplar.value, 0.0)
+        assertEquals(listOf("traceID" to "abc 1", "job" to "api"), exemplar.labels)
+        assertEquals(listOf("tempo", "Trace"), exemplar.links.map { it.title })
+        assertEquals("https://t.example/abc%201", exemplar.links[1].url)
+        assertTrue(exemplar.links[0].url.startsWith("/explore?schemaVersion=1&panes=") && "abc%201" in exemplar.links[0].url)
+    }
 
     private fun ok(body: String, code: Int = 200) = MockResponse(code = code, body = body)
 
@@ -299,10 +344,9 @@ class QueryRunnerTest {
     fun `answers what only the page can`() {
         assertEquals(2, run(query("A", "grafana", """{"queryType":"randomWalk","seriesCount":2,"min":0}""")).frames.size)
         assertEquals(2, run(query("A", null, """{"queryType":"snapshot","snapshot":[${series("Q")}]}"""), source = "-- Grafana --").frames.single().rows)
-        assertEquals(QueryProblem.NeedsBrowser("-- Grafana --"), run(query("A", "grafana", """{"queryType":"measurements"}""")).error)
+        assertTrue(run(query("A", "grafana", """{"queryType":"measurements"}""")).orFail().frames.isEmpty())
         run(query("A", "test", """{"scenarioId":"raw_frame","rawFrameContent":"[{\"fields\":[{\"name\":\"x\",\"values\":[1]}]}]"}""")).let { assertEquals("A", it.frames.single().refId) }
         assertTrue(run(query("A", "test", """{"scenarioId":"raw_frame","rawFrameContent":"[{"}""")).error is QueryProblem.Failed)
-        assertEquals(5, run(query("A", "test", """{"scenarioId":"streaming_client","stream":{"bands":2}}""")).frames.single().fields.size - 1)
         run(query("A", "test", """{"scenarioId":"annotations","lines":3}""")).let {
             assertTrue(it.frames.isEmpty())
             assertEquals(listOf("text", "server"), it.annotations[2].tags)
@@ -368,5 +412,49 @@ class QueryRunnerTest {
             assertEquals(emptyMap<Int, String>(), alertStates(rest, "dash"))
         }
         assertFalse(asked.isEmpty())
+    }
+
+    @Test
+    fun `makes graphs like TestData`() {
+        val result = run(query("A", "test", """{"scenarioId":"node_graph","nodes":{"type":"random","count":30,"seed":5}}"""))
+        assertNull(result.error)
+        val (nodes, edges) = result.frames
+        assertEquals(30, nodes.rows)
+        assertEquals("nodeGraph", nodes.meta.preferredVisualization)
+        val ids = nodes.fields.first { it.name == "id" }.values
+        for (end in listOf("source", "target")) assertTrue(ids.containsAll(edges.fields.first { it.name == end }.values))
+        val same = run(query("A", "test", """{"scenarioId":"node_graph","nodes":{"type":"random","count":30,"seed":5}}""")).frames
+        assertEquals(edges.fields.map { it.values }, same[1].fields.map { it.values })
+        assertEquals(1, run(query("A", "test", """{"scenarioId":"node_graph","nodes":{"type":"random edges"}}""")).frames.size)
+        assertEquals(4, run(query("A", "test", """{"scenarioId":"node_graph","nodes":{"type":"feature_showcase"}}""")).frames[0].rows)
+    }
+
+    @Test
+    fun `asks Prometheus for Tempo's map of services`() {
+        fun series(client: String, server: String, value: Double, more: String = "") =
+            """{"schema":{"fields":[{"name":"Time","type":"time"},{"name":"Value","type":"number","labels":{"client":"$client","server":"$server"$more}}]},"data":{"values":[[1],[$value]]}}"""
+        answer = {
+            ok(
+                """{"results":{
+                "traces_service_graph_request_total":{"frames":[${series("web", "shop", 4.0)},${series("shop", "db", 2.0)},${series("job", "db", 2.0)}]},
+                "traces_service_graph_request_server_seconds_sum":{"frames":[${series("web", "shop", 2.0)},${series("shop", "db", 0.1)},${series("job", "db", 0.3)}]},
+                "traces_service_graph_request_failed_total":{"frames":[${series("web", "shop", 1.0)}]},
+                "traces_service_graph_request_total_labels":{"frames":[${series("web", "shop", 1.0, ""","connection_type":""""")},${series("shop", "db", 1.0, ""","connection_type":"database"""")}]}}}""",
+            )
+        }
+        val result = run(query("A", "tempo", """{"queryType":"serviceMap","serviceMapQuery":"{cluster=\"a\"}"}"""))
+        assertNull(result.error)
+        val sent = JSONObject(asked.single().body!!.utf8()).getJSONArray("queries")
+        assertEquals("prom2", sent.getJSONObject(0).getJSONObject("datasource").getString("uid"))
+        assertEquals("sum by (client, server) (rate(traces_service_graph_request_total{cluster=\"a\"}[3600s]))", sent.getJSONObject(0).getString("expr"))
+        assertTrue(sent.getJSONObject(0).getBoolean("instant"))
+        val (nodes, edges) = result.frames
+        fun values(frame: Frame, name: String) = frame.fields.first { it.name == name }.values
+        assertEquals(listOf("web", "shop", "db", "job"), values(nodes, "id"))
+        assertEquals(listOf(Double.NaN, 500.0, 100.0, Double.NaN), values(nodes, "mainstat"))
+        assertEquals(listOf(0.0, 0.25, 0.0, 0.0), values(nodes, "arc__failed"))
+        assertEquals(listOf(true, true, false, true), values(nodes, "isinstrumented"))
+        assertEquals(listOf("web_shop", "shop_db", "job_db"), values(edges, "id"))
+        assertEquals(listOf(4.0, 2.0, 2.0), values(edges, "secondarystat"))
     }
 }

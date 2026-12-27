@@ -28,6 +28,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.asResponseBody
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import okio.Buffer
 import okio.ForwardingSource
 import okio.buffer
@@ -66,6 +68,9 @@ class SessionHttp(
             ?: client
         return sender.newCall(request).await()
     }
+
+    /** See [GrafanaSession.openSocket]. */
+    fun openSocket(request: Request, listener: WebSocketListener): WebSocket = client.newWebSocket(request, listener)
 
     /** See [GrafanaSession.open]. */
     suspend fun open(baseUrl: HttpUrl, request: Request): Response {
@@ -249,6 +254,8 @@ class CookieGrafanaSession(
     override val user: GrafanaUser,
     private val http: SessionHttp,
 ) : GrafanaSession {
+    override fun openSocket(request: Request, listener: WebSocketListener): WebSocket = http.openSocket(request, listener)
+
     override suspend fun open(request: Request): Response {
         val response = http.open(baseUrl, request)
         if (response.code !in 300..399) return response

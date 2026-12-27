@@ -108,7 +108,7 @@ object FakeDashboard {
         placed("gauge", "CPU", 0, 8, 4, 5, "percent"), placed("gauge", "Memory", 4, 8, 4, 5, "percent"), placed("gauge", "Disk", 8, 8, 4, 5, "percent"),
         placed("bargauge", "Queue length", 12, 8, 12, 5, "short"),
         placed("table", "Top pages", 0, 13, 12, 9), placed("piechart", "Payments", 12, 13, 12, 9, "short"),
-        placed("geomap", "Orders on the map", 0, 22, 12, 6), placed("logs", "Errors in the log", 12, 22, 12, 6),
+        placed("acme-floor-plan-panel", "Orders on the map", 0, 22, 12, 6), placed("logs", "Errors in the log", 12, 22, 12, 6),
     )
 
     private fun section(id: String, title: String, panels: List<PlacedPanel>, isCollapsed: Boolean = false, hideHeader: Boolean = false) =

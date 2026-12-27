@@ -3,10 +3,14 @@ package io.github.yogevm15.grafana.dashboard.field
 import io.github.yogevm15.grafana.dashboard.frame.Field
 import io.github.yogevm15.grafana.dashboard.frame.FieldType
 import io.github.yogevm15.grafana.dashboard.frame.Frame
+import io.github.yogevm15.grafana.dashboard.frame.earlierBy
 import io.github.yogevm15.grafana.dashboard.model.FieldConfig
 
 /** What data sources call the values of a time series when they have no better name. */
 private const val VALUE = "Value"
+
+/** What Grafana adds to the names of series of an earlier time. Overrides go by it, so it isn't translated. */
+internal const val COMPARISON = " (comparison)"
 
 /** The name of a field as Grafana shows it: what sets it apart from the [all] others. Also what transformations and overrides go by. */
 fun fieldName(field: Field, frame: Frame?, all: List<Frame> = emptyList()): String = FieldNames(all).of(field, frame)
@@ -34,7 +38,10 @@ internal class FieldNames(val frames: List<Frame>) {
     /** The name of the label when all fields have just that one. */
     private val onlyLabel by lazy(LazyThreadSafetyMode.PUBLICATION) { onlyLabel(frames) }
 
-    fun of(field: Field, frame: Frame?, config: FieldConfig = field.config): String {
+    fun of(field: Field, frame: Frame?, config: FieldConfig = field.config): String =
+        nameOf(field, frame, config).let { if (frame != null && frame.earlierBy > 0 && field.type != FieldType.TIME) it + COMPARISON else it }
+
+    private fun nameOf(field: Field, frame: Frame?, config: FieldConfig): String {
         config.displayName?.takeIf { it.isNotEmpty() }?.let { return it }
         if (frame != null) config.displayNameFromDS?.takeIf { it.isNotEmpty() }?.let { return it }
         if (field.type == FieldType.TIME && field.labels.isEmpty()) return field.name

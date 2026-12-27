@@ -66,7 +66,7 @@ fun BarChartPanel(props: PanelProps, modifier: Modifier = Modifier) {
     if (data.category == null || data.series.isEmpty()) return Note(stringResource(R.string.dash_category_needs_numbers), modifier)
 
     // Null until someone uses the legend; until then the dashboard decides.
-    var chosen by rememberSaveable(props.id) { mutableStateOf<ArrayList<String>?>(null) }
+    var chosen by rememberSaveable(props.id) { mutableStateOf<List<String>?>(null) }
     val names = data.series.map { it.name }
     val hidden = remember(data, chosen) { chosen?.toSet() ?: data.series.filter { it.isHidden("viz") }.mapTo(mutableSetOf()) { it.name } }
     val shown = remember(data, hidden) { data.series.indices.filter { data.series[it].name !in hidden } }
@@ -76,7 +76,7 @@ fun BarChartPanel(props: PanelProps, modifier: Modifier = Modifier) {
 
     val direction = LocalLayoutDirection.current
     ChartWithLegend(
-        items, legend, { if (it in names) chosen = ArrayList(isolate(it, names, hidden)) }, { if (it in names) chosen = ArrayList(toggle(it, hidden)) },
+        items, legend, { if (it in names) chosen = isolate(it, names, hidden).toList() }, { if (it in names) chosen = toggle(it, hidden).toList() },
         props.isExpanded, modifier,
     ) { m ->
         // Numbers and time run left to right in every language.
