@@ -153,6 +153,7 @@ class MatrixTest {
         assertTrue(one(ValueMapping.Range(0.0, null, MappingResult()), 5.0))
         assertFalse(one(ValueMapping.Range(0.0, null, MappingResult()), Double.NaN))
         assertTrue(one(ValueMapping.Regex("/^foo/", MappingResult()), "foobar"))
+        assertTrue(one(ValueMapping.Regex("/{a}/i", MappingResult()), "x{A}"))
         assertTrue(one(ValueMapping.Special("null+nan", MappingResult()), null))
         assertFalse(one(ValueMapping.Special("nan", MappingResult()), null))
     }
@@ -310,6 +311,11 @@ class MatrixTest {
         assertEquals(listOf("Mine", "b", "a", "x"), listOf(s.name, s.x.name, s.y.name, s.sizeBy!!.name))
         assertArrayEquals(floatArrayOf(5f, 70.8f, 100f), pointSizes(s, 1.0, 3.0, 1f)!!, 0.01f)
         assertEquals(0, xySeries(listOf(table), options("""{"mapping":"manual","series":[{}]}""")).size)
+        // As Prometheus names series. JavaScript takes the braces as they are.
+        val named = frame(numbers("up{job=\"a\"}", 1, 2), numbers("up{job=\"b\"}", 3, 4))
+        fun expression(text: String) = """{"matcher":{"id":"byRegexp","options":"$text"}}"""
+        val found = xySeries(listOf(named), options("""{"mapping":"manual","series":[{"x":${expression("/{job=.a/")},"y":${expression("/{JOB=.b.}/i")}}]}"""))
+        assertEquals(listOf(named.fields[0].name to named.fields[1].name), found.map { it.x.name to it.y.name })
     }
 
     @Test
