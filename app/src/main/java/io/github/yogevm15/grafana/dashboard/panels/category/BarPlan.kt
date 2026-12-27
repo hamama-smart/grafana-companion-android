@@ -430,16 +430,20 @@ private fun Density.labelBars(
     // Upright bars can have wide values: side by side as long as none hides another or a neighbor.
     val height = measured(sizes.first()).first().size.height + gap
     var inner = plot
+    val isScrolled = step * (bars.last().group + 1) > plot.width + 1
     repeat(2) {
         // Above the plot there's half a line that only the axis uses, below it a small gap.
         val top = if (up) bars.maxOf { if (it.to < it.from) 0f else room(it.to, height - (plot.top - captions), plot.height) } else 0f
         val bottom = if (down) bars.maxOf { if (it.to >= it.from) 0f else room(1 - it.to, height - 3.dp.toPx(), plot.height - top) } else 0f
         inner = Rect(plot.left, plot.top + max(0f, top), plot.right, plot.bottom - max(0f, bottom))
     }
+    // Too low for bars and values.
+    if (inner.height < height) return plot
     for (sp in sizes) {
         val labels = measured(sp)
         val boxes = bars.zip(labels).map { (bar, t) ->
-            val x = inner.left + bar.group * step + bar.offset + bar.size / 2
+            // A wide one on the first or last bar moves inside, or its end would be cut off and the number a different one.
+            val x = (inner.left + bar.group * step + bar.offset + bar.size / 2).let { if (isScrolled) it else inside(it, t.size.width / 2f, inner) }
             val y = inner.bottom - inner.height * bar.to
             if (bar.to >= bar.from) Rect(x - t.size.width / 2f, y - gap - t.size.height, x + t.size.width / 2f, y - gap)
             else Rect(x - t.size.width / 2f, y + gap, x + t.size.width / 2f, y + gap + t.size.height)
@@ -453,7 +457,7 @@ private fun Density.labelBars(
         val kept = BooleanArray(bars.size)
         for (i in bars.indices.sortedByDescending { abs(bars[it].to - zero) }) {
             val box = Rect(boxes[i].left + gap / 2, inks[i].top, boxes[i].right - gap / 2, inks[i].bottom)
-            kept[i] = (max(0, i - 8)..min(bars.lastIndex, i + 8)).none { j -> j != i && (kept[j] && inks[j].overlaps(inks[i]) || bodies[j].overlaps(box)) }
+            kept[i] = (isScrolled || box.width <= inner.width) && (max(0, i - 8)..min(bars.lastIndex, i + 8)).none { j -> j != i && (kept[j] && inks[j].overlaps(inks[i]) || bodies[j].overlaps(box)) }
         }
         val share = kept.count { it } / bars.size.toFloat()
         if (share == 1f || sp == sizes.last() && (isForced || share >= 0.75f)) {
@@ -463,6 +467,9 @@ private fun Density.labelBars(
     }
     return plot
 }
+
+/** The middle of something that reaches [half] to both sides, so that it's within the [plot]. */
+internal fun inside(middle: Float, half: Float, plot: Rect): Float = if (half * 2 > plot.width) middle else middle.coerceIn(plot.left + half, plot.right - half)
 
 /** How much shorter the plot has to get so that something of [size] fits behind the bar's end. */
 private fun room(end: Float, size: Float, length: Float): Float = if (end <= 0f || size <= 0f) 0f else max(0f, size - length * (1 - end)) / max(end, 0.2f)

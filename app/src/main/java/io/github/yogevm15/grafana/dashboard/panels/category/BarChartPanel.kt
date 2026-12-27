@@ -68,7 +68,8 @@ fun BarChartPanel(props: PanelProps, modifier: Modifier = Modifier) {
     // Null until someone uses the legend; until then the dashboard decides.
     var chosen by rememberSaveable(props.id) { mutableStateOf<List<String>?>(null) }
     val names = data.series.map { it.name }
-    val hidden = remember(data, chosen) { chosen?.toSet() ?: data.series.filter { it.isHidden("viz") }.mapTo(mutableSetOf()) { it.name } }
+    fun hiddenNow() = chosen?.toSet() ?: data.series.filter { it.isHidden("viz") }.mapTo(mutableSetOf()) { it.name }
+    val hidden = remember(data, chosen) { hiddenNow() }
     val shown = remember(data, hidden) { data.series.indices.filter { data.series[it].name !in hidden } }
     val legend = remember(props.panel) { LegendOptions.of(props.panel.options) }
     val fallback = MaterialTheme.colorScheme.primary
@@ -76,7 +77,7 @@ fun BarChartPanel(props: PanelProps, modifier: Modifier = Modifier) {
 
     val direction = LocalLayoutDirection.current
     ChartWithLegend(
-        items, legend, { if (it in names) chosen = isolate(it, names, hidden).toList() }, { if (it in names) chosen = toggle(it, hidden).toList() },
+        items, legend, { if (it in names) chosen = isolate(it, names, hiddenNow()).toList() }, { if (it in names) chosen = toggle(it, hiddenNow()).toList() },
         props.isExpanded, modifier,
     ) { m ->
         // Numbers and time run left to right in every language.
@@ -297,7 +298,7 @@ private fun DrawScope.drawValue(plan: BarPlan, bar: Bar, rect: Rect, alpha: Floa
     val h = text.size.height.toFloat()
     val at = when {
         plan.isInside -> Offset(rect.center.x - w / 2, rect.center.y - h / 2)
-        plan.isVertical -> Offset(rect.center.x - w / 2, if (bar.to >= bar.from) rect.top - gap - h else rect.bottom + gap)
+        plan.isVertical -> Offset((if (plan.scrollRange > 0) rect.center.x else inside(rect.center.x, w / 2, plan.plot)) - w / 2, if (bar.to >= bar.from) rect.top - gap - h else rect.bottom + gap)
         else -> Offset(if (bar.to >= bar.from) rect.right + gap * 1.5f else rect.left - gap * 1.5f - w, rect.center.y - h / 2)
     }
     val behind = fill.solid(bar.color).let { if (isDim) it.copy(alpha = it.alpha * DIM) else it }.compositeOver(card)

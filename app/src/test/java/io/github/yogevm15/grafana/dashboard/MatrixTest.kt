@@ -3,13 +3,16 @@ package io.github.yogevm15.grafana.dashboard
 import io.github.yogevm15.grafana.dashboard.field.DisplayField
 import io.github.yogevm15.grafana.dashboard.field.DisplayFrame
 import io.github.yogevm15.grafana.dashboard.field.DisplayValue
+import io.github.yogevm15.grafana.dashboard.field.FieldEnv
 import io.github.yogevm15.grafana.dashboard.field.classicColor
+import io.github.yogevm15.grafana.dashboard.field.processFields
 import io.github.yogevm15.grafana.dashboard.frame.Field
 import io.github.yogevm15.grafana.dashboard.frame.FieldType
 import io.github.yogevm15.grafana.dashboard.frame.Frame
 import io.github.yogevm15.grafana.dashboard.frame.FrameMeta
 import io.github.yogevm15.grafana.dashboard.model.FieldColor
 import io.github.yogevm15.grafana.dashboard.model.FieldConfig
+import io.github.yogevm15.grafana.dashboard.model.FieldConfigSource
 import io.github.yogevm15.grafana.dashboard.model.MappingResult
 import io.github.yogevm15.grafana.dashboard.model.ThresholdStep
 import io.github.yogevm15.grafana.dashboard.model.Thresholds
@@ -345,5 +348,11 @@ class MatrixTest {
         assertEquals(1.0 to 100.0, of(2.0, 60.0, """{"scaleDistribution":{"type":"log","log":10}}""").let { Math.round(it.first).toDouble() to Math.round(it.second).toDouble() })
         assertTrue(of(Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY).let { it.first < it.second })
         assertEquals(50.0 * 1.06, of(0.0, 10.0, """{"axisSoftMax":50}""").second, 1e-9)
+    }
+
+    @Test fun `a sample without others is wide enough to be seen`() {
+        val one = processFields(listOf(Frame(fields = listOf(times(1), numbers("up", 1)))), FieldConfigSource(), FieldEnv(false, UTC, panelType = "status-history"))
+        val row = samples(one, isDark = false, colWidth = 1.0, alone = HOUR).rows.single()
+        assertEquals(HOUR, row.ends[0] - row.starts[0])
     }
 }

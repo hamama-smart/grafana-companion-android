@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -24,11 +25,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.TouchInjectionScope
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -45,6 +49,7 @@ import io.github.yogevm15.grafana.dashboard.model.CursorSync
 import io.github.yogevm15.grafana.dashboard.model.Panel
 import io.github.yogevm15.grafana.dashboard.panels.PANEL_TYPES
 import io.github.yogevm15.grafana.dashboard.panels.PanelHost
+import io.github.yogevm15.grafana.dashboard.panels.PanelProps
 import io.github.yogevm15.grafana.dashboard.query.Annotation
 import io.github.yogevm15.grafana.dashboard.query.Exemplar
 import io.github.yogevm15.grafana.dashboard.query.TimeWindow
@@ -222,6 +227,17 @@ class ChartTouchTest {
         save("touch-legend")
     }
 
+    @Test fun `all hidden series come back at once`() {
+        show(Look.LIGHT, Triple(panel("timeseries"), lines(*Array(12) { "service-$it" to walk(it) }), 220.dp))
+        for (name in listOf("service-0", "service-1")) rule.onNodeWithText(name).performTouchInput { longClick() }
+        save("touch-hidden-two")
+        rule.onAllNodes(hasStateDescription("Hidden")).assertCountEquals(2)
+        rule.onNodeWithText("+", substring = true).performClick()
+        rule.onNodeWithText("Show all").performClick()
+        rule.waitForIdle()
+        rule.onAllNodes(hasStateDescription("Hidden")).assertCountEquals(0)
+    }
+
     @Test @Config(sdk = [35], qualifiers = "iw-rIL-ldrtl-w411dp-h891dp-xhdpi") fun `candles say their prices`() {
         val close = walk(77, 48, start = 120.0, step = 4.0)
         val frame = Frame(
@@ -254,6 +270,31 @@ class ChartTouchTest {
         save("touch-refreshed")
         assertEquals(before, cursor.time)
     }
+
+    @Test fun `no line stays on other charts when a refresh closes a tooltip`() {
+        fun at(end: Long) = mapOf(
+            "state-timeline" to listOf(Frame(fields = listOf(times(6, end - 6 * HOUR, end), texts("api", "up", "up", "down", "up", "up", "down")))),
+            "heatmap" to listOf(Frame(fields = listOf(times(20, end - 6 * HOUR, end)) + listOf(1, 2, 5).map { b -> Field("$b", FieldType.NUMBER, List(20) { 1.0 + it % 7 }) })),
+            "xychart" to listOf(Frame(fields = listOf(Field("t", FieldType.TIME, List(20) { end - it * HOUR / 4 }.reversed()), Field("a", FieldType.NUMBER, List(20) { 5.0 })))),
+        )
+        val options = mapOf("xychart" to """{"mapping":"manual","series":[{"x":{"matcher":{"id":"byName","options":"t"}},"y":{"matcher":{"id":"byName","options":"a"}}}]}""")
+        for (type in at(NOW).keys) {
+            val panel = panel(type, options[type] ?: "{}")
+            shown = props(panel, at(NOW).getValue(type), cursor = cursor)
+            if (type == "state-timeline") rule.setContent {
+                Themed(Look.LIGHT) { key(shown!!.panel.type) { Box(Modifier.height(240.dp).padding(12.dp).testTag("chart0")) { PANEL_TYPES.getValue(shown!!.panel.type).view(shown!!, Modifier.fillMaxSize()) } } }
+            }
+            save("touch-before-refresh")
+            rule.onNodeWithTag("chart0").performTouchInput { down(Offset(width * 0.6f, height * 0.47f)); up() }
+            rule.waitForIdle()
+            assertTrue(type, cursor.time != null)
+            shown = props(panel, at(NOW + 60_000).getValue(type), cursor = cursor, window = TimeWindow(NOW + 60_000 - 6 * HOUR, NOW + 60_000))
+            rule.waitForIdle()
+            assertNull(type, cursor.time)
+        }
+    }
+
+    private var shown by mutableStateOf<PanelProps?>(null)
 
     @Test fun `a refresh keeps the zoom of the big chart, another time range doesn't`() {
         fun at(end: Long, span: Long) = props(

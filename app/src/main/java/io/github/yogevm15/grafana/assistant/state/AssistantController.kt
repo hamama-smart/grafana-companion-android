@@ -85,6 +85,7 @@ import io.github.yogevm15.grafana.assistant.net.get
 import io.github.yogevm15.grafana.assistant.tools.AppTools
 import io.github.yogevm15.grafana.assistant.tools.CHART_TOOL
 import io.github.yogevm15.grafana.assistant.tools.ToolEnv
+import io.github.yogevm15.grafana.assistant.tools.findPanel
 import io.github.yogevm15.grafana.assistant.tools.runChart
 import io.github.yogevm15.grafana.data.GrafanaSession
 import io.github.yogevm15.grafana.data.UnauthorizedException
@@ -113,6 +114,7 @@ import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
@@ -134,6 +136,8 @@ class AssistantController(
     /** Scales the waits between attempts; tests set it to 0. */
     backoff: Double = 1.0,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** A question waits for the list of Grafana's tools, but not longer than this. */
+    private val toolsTimeoutMs: Long = 20_000,
 ) {
     @Volatile
     var session: GrafanaSession = session
@@ -162,6 +166,9 @@ class AssistantController(
 
     /** The time zone the user reads Grafana in. */
     val zone: ZoneId get() = info?.zone ?: ZoneId.systemDefault()
+
+    /** What the server calls itself in links. */
+    val ownUrl: String get() = info?.ownUrl.orEmpty()
     private var infoAt = 0L
     private var mcpTools: List<McpTool>? = null
     private var mcpToolsAt = 0L
@@ -476,23 +483,24 @@ class AssistantController(
     private suspend fun grafanaTools(): List<McpTool> {
         mcpTools?.takeIf { System.currentTimeMillis() - mcpToolsAt < TOOLS_TTL_MS }?.let { return it }
         val state = try {
-            when (mcp.availability()) {
-                McpAvailability.NotInstalled -> GrafanaTools.NotInstalled
-                McpAvailability.Off -> GrafanaTools.Off
-                McpAvailability.Ready -> {
-                    mcpTools = mcp.listTools()
-                    mcpToolsAt = System.currentTimeMillis()
-                    set { copy(tools = GrafanaTools.Ready) }
-                    return mcpTools!!
+            withTimeout(toolsTimeoutMs) {
+                when (mcp.availability()) {
+                    McpAvailability.NotInstalled -> GrafanaTools.NotInstalled
+                    McpAvailability.Off -> GrafanaTools.Off
+                    McpAvailability.Ready -> {
+                        mcpTools = mcp.listTools()
+                        mcpToolsAt = System.currentTimeMillis()
+                        GrafanaTools.Ready
+                    }
                 }
             }
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
             GrafanaTools.Failed(e.message.orEmpty())
         }
-        mcpTools = null
+        if (state != GrafanaTools.Ready) mcpTools = null
         set { copy(tools = state) }
-        return emptyList()
+        return mcpTools.orEmpty()
     }
 
     /** A chart's data: from when it was made, or by running its queries again. */
@@ -512,7 +520,14 @@ class AssistantController(
 
     private fun open(id: String) {
         if (id == now.current.id) return
-        val c = running?.takeIf { it.id == id } ?: store.load(id) ?: return
+        val c = running?.takeIf { it.id == id } ?: store.load(id)
+        if (c == null) {
+            // Deleted meanwhile, or its file is damaged and it's still in the list.
+            if (now.conversations.none { it.id == id }) return
+            set { copy(conversations = store.list()) }
+            _events.tryEmit(AssistantEvent.Damaged)
+            return
+        }
         endEdit()
         show(c)
     }
@@ -589,21 +604,19 @@ class AssistantController(
     fun dismissContext() = scope.launch { set { copy(context = null, panelTitle = null) } }
 
     private fun attach(context: AssistantPageContext) {
-        set { copy(context = context, panelTitle = null) }
-        val panel = context.panelId ?: return
+        // The name goes its own way, so that the same place is the same context, whoever says what it's called.
+        val place = context.copy(panelTitle = null)
+        set { copy(context = place, panelTitle = context.panelTitle) }
+        val panel = context.panelId?.takeIf { context.panelTitle == null } ?: return
         scope.launch {
             val title = runCatching { panelTitle(context.dashboardUid, panel) }.getOrNull() ?: return@launch
-            set { if (this.context == context) copy(panelTitle = title) else this }
+            set { if (this.context == place) copy(panelTitle = title) else this }
         }
     }
 
     private suspend fun panelTitle(uid: String, panelId: String): String? {
         val res = session.get("api/dashboards/uid/${URLEncoder.encode(uid, "UTF-8")}")
-        val id = panelId.removePrefix("panel-")
-        fun find(panels: List<JSONObject>): String? = panels.firstNotNullOfOrNull { p ->
-            p.str("title")?.takeIf { p.opt("id")?.toString() == id && it.isNotEmpty() } ?: p.arr("panels")?.objects()?.let(::find)
-        }
-        return parseObject(res.body)?.obj("dashboard")?.arr("panels")?.objects()?.let(::find)
+        return parseObject(res.body)?.obj("dashboard")?.let { findPanel(it, panelId) }?.str("title")?.ifEmpty { null }
     }
 
     /** Handles a request to open the assistant; each id once. */
@@ -635,7 +648,9 @@ class AssistantController(
                 return@launch
             }
         }
-        type(prompt)
+        // It joins what the user was writing.
+        val draft = input.text.trimEnd()
+        type(if (draft.isEmpty()) prompt else if (draft.endsWith(prompt)) draft else "$draft\n\n$prompt")
     }
 
     // --- answering -------------------------------------------------------------------

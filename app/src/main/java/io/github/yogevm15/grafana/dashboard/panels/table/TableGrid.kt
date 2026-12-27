@@ -90,7 +90,7 @@ internal fun naturalWidth(column: TableColumn, count: Int, type: TableType, foot
             value = if (look.hasValue) widest(type.textPx(120.dp)) { column.value(it).full } else 0
             type.px(112.dp) + value
         }
-        CellLook.Pills -> sample.map { row -> column.pills(row).map { it.text } }.distinct().sortedByDescending { p -> p.sumOf { it.length + 3 } }.take(CANDIDATES)
+        CellLook.Pills -> sample.map { row -> column.pills(row).take(MOST_PILLS).map { it.text } }.distinct().sortedByDescending { p -> p.sumOf { it.length + 3 } }.take(CANDIDATES)
             .maxOfOrNull { pills -> pills.sumOf { type.width(it, type.label) + type.px(PILL_PADDING * 2 + PILL_GAP) } }?.coerceAtMost(cap) ?: 0
         is CellLook.Picture -> type.px(28.dp) + widest(type.textPx(140.dp)) { pictureLabel(look, column.value(it).full) }
         CellLook.Links -> sample.map { row -> column.field.links(row) }.maxOfOrNull { links -> links.sumOf { type.width(it.title.ifEmpty { it.url }) + type.px(16.dp) } }?.coerceAtMost(cap) ?: 0
@@ -119,6 +119,9 @@ private val SIGNS = Regex("[_./:,=-]")
 
 private const val SAMPLE = 120
 private const val CANDIDATES = 4
+
+/** More never fit into a column. */
+private const val MOST_PILLS = 40
 
 /** The width of every column in px: as the dashboard says or as the content wants, sharing out the room that's left. */
 internal fun fitColumns(columns: List<TableColumn>, natural: List<NaturalWidth>, available: Int, density: Density): IntArray {

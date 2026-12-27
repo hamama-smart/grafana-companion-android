@@ -25,13 +25,15 @@ internal class QueryEnv(
     val scoped: Map<String, ScopedVar>,
     /** Already filled in. */
     val filters: List<AdHocFilter>,
+    /** How far the time zone of the dashboard is ahead of UTC, in seconds. */
+    val utcOffset: Int = 0,
 ) {
     fun fill(text: String, format: String? = null): String = interpolator.replace(text, scoped, format)
 
     fun fill(model: JSONObject, format: String? = null): JSONObject = interpolator.replaceAll(model, scoped, format) as JSONObject
 
     /** The same without some variables: the data source's server part fills those in on its own. */
-    fun leaving(vararg names: String) = QueryEnv(source, interpolator, scoped + names.associateWith { ScopedVar("\$$it") }, filters)
+    fun leaving(vararg names: String) = QueryEnv(source, interpolator, scoped + names.associateWith { ScopedVar("\$$it") }, filters, utcOffset)
 }
 
 /**
@@ -77,6 +79,9 @@ internal fun JSONObject.with(vararg changes: Pair<String, Any?>): JSONObject {
 }
 
 internal object SqlDialect : Dialect() {
+    /** Without a setting, Grafana's own SQL sources take a point a minute at most. Others have a [Dialect] of their own. */
+    override fun minInterval(source: DataSourceInfo) = super.minInterval(source) ?: "1m"
+
     override fun prepare(query: SourceQuery, all: List<SourceQuery>, env: QueryEnv): JSONObject? {
         val sql = query.model.text("rawSql")?.takeIf { it.isNotBlank() } ?: return null
         return query.model.with("rawSql" to env.fill(sql, "sql"))
@@ -88,6 +93,14 @@ internal object LuceneDialect : Dialect() {
         val model = env.leaving("__interval", "__interval_ms").fill(query.model.with("query" to null), "lucene")
         val text = env.fill(query.model.text("query").orEmpty(), "lucene")
         return model.put("query", withFilters(text, env.filters))
+    }
+
+    /** Grafana 9 only names the frames. Their labels are said in these names already. */
+    override fun finish(frames: List<Frame>, queries: List<SourceQuery>): List<Frame> = frames.map { frame ->
+        if (frame.name.isNullOrEmpty() || frame.fields.none { "metricId" in it.labels }) return@map frame
+        frame.copy(fields = frame.fields.map { f ->
+            if ("metricId" !in f.labels || f.config.displayNameFromDS != null) f else f.copy(config = f.config.copy(displayNameFromDS = frame.name))
+        })
     }
 
     private fun withFilters(query: String, filters: List<AdHocFilter>): String {

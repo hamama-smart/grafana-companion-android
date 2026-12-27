@@ -44,6 +44,7 @@ fun parseClassic(
         tags = dashboard.arr("tags")?.strings().orEmpty(),
         timezone = dashboard.text("timezone"),
         time = TimeRange(time?.text("from") ?: "now-6h", time?.text("to") ?: "now"),
+        weekStart = weekStart(dashboard.text("weekStart")),
         refresh = dashboard.str("refresh")?.ifBlank { null },
         refreshIntervals = picker?.arr("refresh_intervals")?.strings().orEmpty(),
         hideTimePicker = picker?.optBoolean("hidden") == true,

@@ -471,7 +471,8 @@ private fun LegendSheet(
 /** What a tap or a long press on [name] leaves hidden. */
 fun isolate(name: String, all: List<String>, hidden: Set<String>): Set<String> {
     val others = all.filter { it != name }.toSet()
-    return if (hidden == others) emptySet() else others
+    // It's the only one already, also when others have come or gone since.
+    return if (name !in hidden && hidden.containsAll(others)) emptySet() else others
 }
 
 fun toggle(name: String, hidden: Set<String>): Set<String> = if (name in hidden) hidden - name else hidden + name

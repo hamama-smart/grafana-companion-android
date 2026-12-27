@@ -2,6 +2,7 @@ package io.github.yogevm15.grafana.dashboard.panels.category
 
 import io.github.yogevm15.grafana.dashboard.field.DisplayField
 import io.github.yogevm15.grafana.dashboard.field.DisplayFrame
+import io.github.yogevm15.grafana.dashboard.field.classicColor
 import io.github.yogevm15.grafana.dashboard.field.formatNumber
 import io.github.yogevm15.grafana.dashboard.frame.Field
 import io.github.yogevm15.grafana.dashboard.frame.FieldType
@@ -80,11 +81,12 @@ private fun ready(frames: List<DisplayFrame>, countName: String): Histogram? {
     for (b in used) b.maxs.forEachIndexed { i, max -> order.putIfAbsent(max, b.mins[i]) }
     val index = HashMap<Any, Int>()
     order.keys.forEachIndexed { i, key -> index[key] = i }
+    var next = 0
     val counts = used.flatMap { b ->
         b.counts.map { c ->
             val values = DoubleArray(order.size)
             b.maxs.forEachIndexed { i, max -> c.values.getOrElse(i) { 0.0 }.let { if (it.isFinite()) values[index.getValue(max)] += it } }
-            Counts(c.name, c.field, values, c.text)
+            Counts(c.name, c.field.colored(next++), values, c.text)
         }
     }
     if (isNamed) {
@@ -98,6 +100,12 @@ private fun ready(frames: List<DisplayFrame>, countName: String): Histogram? {
     val scale = if (isEven) BucketScale.LINEAR else if (mins[0] > 0) BucketScale.LOG else BucketScale.ORDINAL
     val edges = used.firstNotNullOf { it.edges }
     return Histogram(mins, maxs, scale, counts, { edges.display(it).full }, size = if (isEven) widths[0] else Double.NaN)
+}
+
+/** Only counts take colors from the palette, the ends of the buckets don't use any up. */
+private fun DisplayField.colored(index: Int): DisplayField {
+    if ((config.color?.mode ?: "palette-classic") != "palette-classic") return this
+    return DisplayField(field, name, config, classicColor(index, isDark), display, links, origin)
 }
 
 private fun explicit(frame: DisplayFrame): Buckets? {

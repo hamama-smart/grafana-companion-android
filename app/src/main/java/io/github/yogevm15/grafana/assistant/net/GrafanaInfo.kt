@@ -24,6 +24,8 @@ data class GrafanaInfo(
     val apps: Set<String>,
     /** Panels can be rendered to images. */
     val rendererAvailable: Boolean,
+    /** Where the server thinks it is. Its admin may never have set that. */
+    val ownUrl: String = "",
 ) {
     fun typeOf(uid: String): String? = datasources.firstOrNull { it.uid == uid }?.type
 
@@ -51,11 +53,12 @@ data class GrafanaInfo(
                 datasources = list,
                 apps = s.obj("apps")?.keys()?.asSequence()?.toSet().orEmpty(),
                 rendererAvailable = s.optBoolean("rendererAvailable"),
+                ownUrl = s.str("appUrl").orEmpty(),
             )
         }
 
         /** The user's own choice, else the default of their team, organization or server. */
-        private suspend fun timezone(session: GrafanaSession): String? {
+        internal suspend fun timezone(session: GrafanaSession): String? {
             val own = session.get("api/user/preferences").takeIf { it.ok }?.let { parseObject(it.body)?.str("timezone") }
             if (!own.isNullOrEmpty()) return own
             // Only what the web app starts from has the defaults applied.

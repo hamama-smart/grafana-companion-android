@@ -65,6 +65,16 @@ class MarkdownTest {
     }
 
     @Test
+    fun `an address in brackets ends before them`() {
+        fun url(text: String) = parseInline(text).filterIsInstance<Inline.Link>().single().url
+        assertEquals("https://x.org/wiki/Foo_(bar)", url("See (https://x.org/wiki/Foo_(bar))."))
+        assertEquals("https://x.org/wiki/Foo_(bar)", url("https://x.org/wiki/Foo_(bar)"))
+        assertEquals("https://x.org/a", url("(see https://x.org/a.)"))
+        assertEquals("https://x.org/a", url("(https://x.org/a)"))
+        assertEquals("https://x.org/a_(b)", url("[a](https://x.org/a_(b))"))
+    }
+
+    @Test
     fun `marks that are still being written don't flash`() {
         assertEquals("bold", plainText(parseInline("**bold", true)))
         assertEquals("**bold", plainText(parseInline("**bold", false)))
@@ -123,5 +133,14 @@ class LinkTest {
         assertTrue(exploreQuery("promql", "up", listOf(prom), 1)!!.contains("%22expr%22%3A%22up%22"))
         assertNull(exploreQuery("sql", "select 1", listOf(prom), 1))
         assertNull(exploreQuery("python", "x", listOf(prom), 1))
+    }
+
+    @Test
+    fun `a link the server made by its own address opens in the app`() {
+        // Grafana calls itself http://localhost:3000 until an admin sets its address, and its tools make links with that.
+        val own = "http://localhost:3000/"
+        assertEquals(LinkTarget.Grafana("/d/abc?from=now-1h"), linkTarget("http://localhost:3000/d/abc?from=now-1h", base, own))
+        assertEquals(LinkTarget.External("http://localhost:30001/d/abc"), linkTarget("http://localhost:30001/d/abc", base, own))
+        assertEquals(LinkTarget.External("https://example.org/x"), linkTarget("https://example.org/x", base, ""))
     }
 }

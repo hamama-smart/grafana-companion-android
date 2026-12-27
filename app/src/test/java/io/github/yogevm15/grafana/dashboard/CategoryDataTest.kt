@@ -6,6 +6,7 @@ import androidx.compose.ui.unit.IntSize
 import io.github.yogevm15.grafana.dashboard.chart.ScaleKind
 import io.github.yogevm15.grafana.dashboard.chart.ScaleOptions
 import io.github.yogevm15.grafana.dashboard.field.FieldEnv
+import io.github.yogevm15.grafana.dashboard.field.classicColor
 import io.github.yogevm15.grafana.dashboard.field.processFields
 import io.github.yogevm15.grafana.dashboard.frame.Field
 import io.github.yogevm15.grafana.dashboard.frame.FieldType
@@ -136,6 +137,11 @@ class CategoryDataTest {
     }
 
     private fun hist(json: String, vararg frames: Frame) = histogram(shown(*frames), HistogramOptions(JSONObject(json)), "Count")
+
+    @Test fun `the ends of buckets use up no colors`() {
+        val ready = hist("{}", frame(numbers("xMin", 1, 2), numbers("xMax", 2, 3), numbers("a", 5, 6), numbers("b", 7, 8)))!!
+        assertEquals(listOf(classicColor(0, false), classicColor(1, false)), ready.series.map { it.field.color })
+    }
 
     @Test fun valuesAreCounted() {
         val h = hist("""{"bucketSize":2}""", frame(times(5), numbers("v", 1, 3, 3.5, null, 9)))!!

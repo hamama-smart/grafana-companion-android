@@ -1,13 +1,11 @@
 package io.github.yogevm15.grafana.dashboard.state
 
 import io.github.yogevm15.grafana.assistant.engine.explorePath
-import io.github.yogevm15.grafana.assistant.engine.parseTime
 import io.github.yogevm15.grafana.assistant.net.HttpStatusException
 import io.github.yogevm15.grafana.dashboard.frame.Frame
 import io.github.yogevm15.grafana.dashboard.frame.QueryNotice
 import io.github.yogevm15.grafana.dashboard.load.Placed
 import io.github.yogevm15.grafana.dashboard.load.PlacedPanel
-import io.github.yogevm15.grafana.dashboard.load.PlacedSection
 import io.github.yogevm15.grafana.dashboard.load.UnreadableDashboard
 import io.github.yogevm15.grafana.dashboard.load.allPanels
 import io.github.yogevm15.grafana.dashboard.load.findPanel
@@ -26,6 +24,7 @@ import io.github.yogevm15.grafana.dashboard.transform.TransformEnv
 import io.github.yogevm15.grafana.dashboard.transform.applyTransformationsSafely
 import io.github.yogevm15.grafana.dashboard.transform.gazetteersFor
 import io.github.yogevm15.grafana.dashboard.vars.Interpolator
+import io.github.yogevm15.grafana.dashboard.vars.Moment as MomentOfRange
 import io.github.yogevm15.grafana.dashboard.vars.ScopedVar
 import io.github.yogevm15.grafana.dashboard.vars.VariableState
 import io.github.yogevm15.grafana.dashboard.vars.intervalMs
@@ -37,6 +36,7 @@ import io.github.yogevm15.grafana.data.UnauthorizedException
 import io.github.yogevm15.grafana.util.TimeRange
 import java.io.IOException
 import java.time.DateTimeException
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.coroutines.ContinuationInterceptor
@@ -202,11 +202,12 @@ class LiveDashboard(
     init {
         val isShown = whileUsed(_state.subscriptionCount.map { it > 0 })
         scope.launch {
-            combine(isShown, refreshEvery, finishedAt) { shown, every, at -> if (shown && every != null && at != null) at + every else null }
+            combine(isShown, refreshEvery, finishedAt) { shown, every, at -> if (shown && every != null && at != null) at to every else null }
                 .distinctUntilChanged()
-                .collectLatest { due ->
-                    if (due == null) return@collectLatest
-                    delay(due - clock())
+                .collectLatest { next ->
+                    val (at, every) = next ?: return@collectLatest
+                    // Not longer, should the phone's clock have been set back since.
+                    delay((at + every - clock()).coerceAtMost(every))
                     refresh()
                 }
         }
@@ -306,7 +307,7 @@ class LiveDashboard(
     private val range: TimeRange get() = pickedRange ?: dashboard?.time ?: DEFAULT_RANGE
 
     private val zone: ZoneId
-        get() = when (val name = address.timezone ?: dashboard?.timezone) {
+        get() = when (val name = address.timezone ?: dashboard?.timezone ?: source.timezone) {
             null, "", "browser" -> ZoneId.systemDefault()
             "utc" -> ZoneId.of("UTC")
             else -> try {
@@ -319,9 +320,7 @@ class LiveDashboard(
     private val refreshInterval: String? get() = (pickedRefresh ?: dashboard?.refresh)?.takeIf { millisOf(it) != null }
 
     private fun window(): TimeWindow {
-        val now = moment.now
-        val to = parseTime(range.to, now, zone, roundUp = true) ?: now.toEpochMilli()
-        val from = parseTime(range.from, now, zone, roundUp = false) ?: (to - 6 * HOUR_MS)
+        val (from, to) = MomentOfRange(range, moment.now, zone, dashboard?.weekStart ?: DayOfWeek.SUNDAY).window
         return TimeWindow(minOf(from, to), maxOf(from, to))
     }
 
@@ -380,13 +379,10 @@ class LiveDashboard(
         if (panel != null) _state.update { it.copy(openPanel = it.layout?.findPanel(panel)?.id) }
         if (tab != null) {
             val tabs = (state.value.layout as? Placed.Tabs)?.tabs.orEmpty()
-            tabs.firstOrNull { it.slug(interpolator) == tab }?.let { found ->
-                _state.update { it.copy(selectedTabs = it.selectedTabs + (tabs.first().id to found.id)) }
-            }
+            val index = DashboardAddress.tabIndex(tabs.map { interpolator.replace(it.title, it.scoped) }, tab)
+            if (index >= 0) _state.update { it.copy(selectedTabs = it.selectedTabs + (tabs.first().id to tabs[index].id)) }
         }
     }
-
-    private fun PlacedSection.slug(interpolator: Interpolator) = DashboardAddress.slugOf(interpolator.replace(title, scoped))
 
     // The address
 
@@ -405,8 +401,8 @@ class LiveDashboard(
             variables = parameters(),
             panel = (panel ?: state.openPanel?.let(placed::get))?.path ?: wantedPanel,
             tab = wantedTab ?: tabs?.firstOrNull()?.let { first ->
-                val selected = state.selectedTabs[first.id]?.takeIf { it != first.id }
-                tabs.firstOrNull { it.id == selected }?.slug(state.interpolator)
+                val selected = tabs.indexOfFirst { it.id == state.selectedTabs[first.id] }
+                if (selected <= 0) null else DashboardAddress.tabName(tabs.map { state.interpolator.replace(it.title, it.scoped) }, selected)
             },
         ).toPath()
     }
@@ -429,6 +425,11 @@ class LiveDashboard(
     fun goBack() {
         val target = history.removeLastOrNull()?.let(DashboardAddress::of) ?: return
         _canGoBack.value = history.isNotEmpty()
+        // A link only says what it changes, but this is all there was.
+        address = address.copy(timezone = target.timezone)
+        pickedRefresh = target.refresh
+        val tabs = (state.value.layout as? Placed.Tabs)?.tabs.orEmpty()
+        if (tabs.isNotEmpty()) _state.update { it.copy(selectedTabs = it.selectedTabs - tabs.first().id) }
         apply(target)
     }
 
@@ -737,7 +738,7 @@ class LiveDashboard(
                 )
             }
             return try {
-                if (panel.queries.isEmpty()) return Loaded(ask.request, emptyList(), emptyList(), env.window, null, clock())
+                if (panel.queries.isEmpty() || panel.type in WITHOUT_DATA) return Loaded(ask.request, emptyList(), emptyList(), env.window, null, clock())
                 val result = withContext(background) { source.query(panel, context) }
                 val streaming = reused?.takeIf { it.second.updates != null }?.first
                 updates = when {
@@ -897,8 +898,10 @@ class LiveDashboard(
     private companion object {
         val DEFAULT_RANGE = TimeRange("now-6h", "now")
         const val ALL = "*"
+
+        /** These don't show data. Queries that were left in them aren't run. */
+        val WITHOUT_DATA = setOf("text", "dashlist", "alertlist", "annolist", "news")
         const val TIMED = "*time"
-        const val HOUR_MS = 3_600_000L
 
         /** How long a panel off the screen, or the app in the background, still counts as in use. */
         const val GRACE_MS = 5_000L

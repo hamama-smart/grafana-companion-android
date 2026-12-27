@@ -160,6 +160,9 @@ object AppTools {
 
     private fun encode(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
+    /** A text or a number: models write times and ids as either. */
+    private fun JSONObject.word(key: String): String? = opt(key)?.takeIf { it is String || it is Number }?.toString()?.trim()?.ifEmpty { null }
+
     private suspend fun dashboard(uid: String, env: ToolEnv): Pair<JSONObject?, ToolResult?> {
         val res = env.session.get("api/dashboards/uid/${encode(uid)}")
         val body = parseObject(res.body)
@@ -178,14 +181,16 @@ object AppTools {
             ?: return ToolResult("""{"kind":"none","note":"The user opened the assistant on its own; no dashboard is attached. Ask which one they mean, or find it with search_dashboards."}""")
         val (body, error) = dashboard(ctx.dashboardUid, env)
         if (error != null) return error
-        val out = JSONObject()
+        val dashboard = body?.obj("dashboard") ?: JSONObject()
+        val place = JSONObject()
             .put("kind", if (ctx.panelId == null) "dashboard" else "panel")
             .put("uid", ctx.dashboardUid)
             .put("path", ctx.path)
             .putOpt("panelId", ctx.panelId)
             .putOpt("folder", body?.obj("meta")?.str("folderTitle"))
-            .put("dashboard", body?.obj("dashboard"))
-        return ToolResult(truncate(out.toString()))
+            .putOpt("panel", ctx.panelId?.let { findPanel(dashboard, it) })
+        // The dashboard comes last: a long one is cut off, which must not take the panel in question.
+        return ToolResult(truncate("${place.toString().dropLast(1)},\"dashboard\":$dashboard}"))
     }
 
     private suspend fun openDashboard(args: JSONObject, env: ToolEnv): ToolResult {
@@ -195,9 +200,9 @@ object AppTools {
         if (error != null) return error
         val title = body?.obj("dashboard")?.str("title") ?: uid
         val query = listOfNotNull(
-            args.int("panel_id")?.let { "viewPanel=$it" },
-            args.str("from")?.ifEmpty { null }?.let { "from=${encode(it)}" },
-            args.str("to")?.ifEmpty { null }?.let { "to=${encode(it)}" },
+            args.word("panel_id")?.let { "viewPanel=${encode(it)}" },
+            args.word("from")?.let { "from=${encode(it)}" },
+            args.word("to")?.let { "to=${encode(it)}" },
         ).joinToString("&")
         val path = "/d/${encode(uid)}" + if (query.isEmpty()) "" else "?$query"
         val opened = env.open(path)
@@ -217,7 +222,7 @@ object AppTools {
         }
         val path = explorePath(
             env.session.user.orgId, uid, JSONArray(queries),
-            args.str("from")?.ifEmpty { null } ?: "now-1h", args.str("to")?.ifEmpty { null } ?: "now",
+            args.word("from") ?: "now-1h", args.word("to") ?: "now",
         )
         val opened = env.open(path)
         return ToolResult(
@@ -257,6 +262,15 @@ object AppTools {
         }
         return ToolResult(JSONArray(list).toString())
     }
+}
+
+/** A panel of classic dashboard JSON, also in a row, by what an address calls it: "3", "panel-3" or "value$panel-3" for a copy. */
+fun findPanel(dashboard: JSONObject, panelId: String): JSONObject? {
+    val id = panelId.substringAfterLast('$').substringBefore("-clone-").removePrefix("panel-")
+    fun find(panels: List<JSONObject>): JSONObject? = panels.firstNotNullOfOrNull { p ->
+        p.takeIf { it.opt("id")?.toString() == id } ?: p.arr("panels")?.objects()?.let(::find)
+    }
+    return dashboard.arr("panels")?.objects()?.let(::find)
 }
 
 private const val QUERY_TIMEOUT_MS = 60_000L

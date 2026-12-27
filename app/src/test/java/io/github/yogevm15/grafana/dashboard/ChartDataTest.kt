@@ -15,6 +15,7 @@ import io.github.yogevm15.grafana.dashboard.chart.toggle
 import io.github.yogevm15.grafana.dashboard.chart.valueScale
 import io.github.yogevm15.grafana.dashboard.field.FieldEnv
 import io.github.yogevm15.grafana.dashboard.field.processFields
+import io.github.yogevm15.grafana.dashboard.field.thresholdLines
 import io.github.yogevm15.grafana.dashboard.frame.Field
 import io.github.yogevm15.grafana.dashboard.frame.FieldType
 import io.github.yogevm15.grafana.dashboard.frame.Frame
@@ -342,10 +343,40 @@ class ChartDataTest {
         assertEquals(setOf("a", "c"), isolate("b", listOf("a", "b", "c"), emptySet()))
         assertEquals(emptySet<String>(), isolate("b", listOf("a", "b", "c"), setOf("a", "c")))
         assertEquals(setOf("a"), toggle("a", emptySet()))
+        // Since then one series has gone, or a new one has come.
+        assertEquals(emptySet<String>(), isolate("b", listOf("a", "b"), setOf("a", "c")))
+        assertEquals(setOf("a", "c"), isolate("b", listOf("a", "b", "c"), setOf("a", "b", "c")))
         val options = LegendOptions.of(JSONObject("""{"legend":{"displayMode":"table","placement":"right","calcs":["max"],"sortBy":"Max","width":300}}"""))
         assertTrue(options.isShown && options.isTable && options.isRight && options.width != null)
         assertFalse(LegendOptions.of(JSONObject("""{"legend":{"showLegend":false}}""")).isShown)
         assertTrue(LegendOptions.of(JSONObject()).isShown)
+    }
+
+    @Test fun `thresholds for less than a value have the color of what is below`() {
+        val clear = Color.Transparent
+        // "Red below 20, orange below 40, fine below 80, then red."
+        assertEquals(
+            listOf(20.0 to Color.Red, 40.0 to Color.Yellow, 80.0 to Color.Red),
+            thresholdLines(listOf(Double.NEGATIVE_INFINITY to Color.Red, 20.0 to Color.Yellow, 40.0 to clear, 80.0 to Color.Red)),
+        )
+        assertEquals(listOf(50.0 to Color.Red), thresholdLines(listOf(Double.NEGATIVE_INFINITY to clear, 50.0 to Color.Red)))
+        assertEquals(listOf(50.0 to Color.Red), thresholdLines(listOf(Double.NEGATIVE_INFINITY to Color.Green, 50.0 to Color.Red)))
+        assertEquals(emptyList<Pair<Double, Color>>(), thresholdLines(emptyList<Pair<Double, Color>>()))
+    }
+
+    @Test fun `an axis with soft and hard limits only grows as far as it has to`() {
+        val options = ScaleOptions(min = 1.5, max = 6.0, softMin = 2.5, softMax = 5.0)
+        fun ends(low: Double, high: Double, o: ScaleOptions = options) = valueScale(low, high, o).let { it.min to it.max }
+        assertEquals(2.5 to 5.0, ends(3.4, 3.5))
+        assertEquals(1.5 to 6.0, ends(0.0, 10.0))
+        assertEquals(1.5 to 5.0, ends(0.0, 4.0))
+        ends(2.0, 5.5).let { (low, high) -> assertTrue("$low $high", low in 1.5..2.0 && high in 5.5..6.0) }
+        assertEquals(1.5 to 6.0, ends(3.4, 3.5, ScaleOptions(min = 1.5, max = 6.0)))
+        val log = ScaleOptions(ScaleKind.LOG, min = 0.01, max = 1e6, softMin = 1.0, softMax = 100.0)
+        assertEquals(1.0, ends(3.0, 30.0, log).first, 1e-9)
+        assertEquals(100.0, ends(3.0, 30.0, log).second, 1e-6)
+        assertEquals(0.01, ends(0.0001, 1e9, log).first, 1e-9)
+        assertEquals(1e6, ends(0.0001, 1e9, log).second, 1e-3)
     }
 
     @Test fun `trends need one table with ascending numbers`() {

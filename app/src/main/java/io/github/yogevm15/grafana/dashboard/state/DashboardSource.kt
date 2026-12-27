@@ -1,5 +1,6 @@
 package io.github.yogevm15.grafana.dashboard.state
 
+import io.github.yogevm15.grafana.assistant.net.GrafanaInfo
 import io.github.yogevm15.grafana.dashboard.geo.Gazetteer
 import io.github.yogevm15.grafana.dashboard.geo.loadGazetteer
 import io.github.yogevm15.grafana.dashboard.load.DashboardLoader
@@ -29,18 +30,26 @@ import io.github.yogevm15.grafana.dashboard.vars.ScopedVar
 import io.github.yogevm15.grafana.dashboard.vars.VariableState
 import io.github.yogevm15.grafana.dashboard.vars.Variables
 import io.github.yogevm15.grafana.dashboard.vars.replaceAll
+import io.github.yogevm15.grafana.data.UnauthorizedException
 import io.github.yogevm15.grafana.util.TimeRange
+import java.io.IOException
 import java.time.Instant
 import java.time.ZoneId
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 /** Where dashboards and their data come from: a Grafana server, or a test. */
 interface DashboardSource {
     /** The server, for messages about it. */
     val host: String
+
+    /** What the user or their organization chose, for dashboards that don't say anything else. Known once a dashboard was loaded. */
+    val timezone: String? get() = null
 
     /** The dashboard as it was a while ago, to show something at once. */
     fun remembered(uid: String): Dashboard? = null
@@ -105,13 +114,30 @@ class GrafanaDashboards(private val rest: GrafanaRest) : DashboardSource {
     }
 
     override val host: String = rest.session.baseUrl.host
+    override var timezone: String? = null
+        private set
 
     override fun remembered(uid: String): Dashboard? = last[uid]
 
     override suspend fun load(uid: String): Dashboard {
         // Someone who loads a dashboard again may just have added its data source.
         if (uid in last) lock.withLock { sources = null }
-        return loader.load(uid).also { last[uid] = it }
+        return coroutineScope {
+            val preference = async { if (timezone == null) timezone = preferredTimezone() }
+            loader.load(uid).also { last[uid] = it; preference.await() }
+        }
+    }
+
+    /** Null when it couldn't be asked for in time. Dashboards don't wait for it for long. */
+    private suspend fun preferredTimezone(): String? = withTimeoutOrNull(3_000) {
+        try {
+            GrafanaInfo.timezone(rest.session) ?: "browser"
+        } catch (_: IOException) {
+            null
+        } catch (_: UnauthorizedException) {
+            // Whether the session has ended is for the dashboard to find out.
+            null
+        }
     }
 
     override suspend fun dataSources(): DataSources = lock.withLock {
