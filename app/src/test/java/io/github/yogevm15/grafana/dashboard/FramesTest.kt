@@ -55,7 +55,7 @@ class FramesTest {
         assertEquals(listOf<Any?>(7.0), nested.single().fields.single().values)
         assertEquals(FieldType.STRING, frame.fields[6].type)
         assertEquals(listOf("Down", "Up", "5"), frame.fields[6].values)
-        assertEquals(listOf(ValueMapping.Values(mapOf("Up" to MappingResult("Up", "green")))), frame.fields[6].config.mappings)
+        assertEquals(listOf(ValueMapping.Values(mapOf("Up" to MappingResult("Up", "green"), "Down" to MappingResult("Down", "semi-dark-yellow", index = 1)))), frame.fields[6].config.mappings)
         val meta = frame.meta
         assertEquals(listOf("table", "table", "annotations", "q"), listOf(meta.type, meta.preferredVisualization, meta.topic, meta.executedQuery))
         assertEquals(listOf("warning careful null", "info by the way /x"), meta.notices.map { "${it.severity} ${it.text} ${it.link}" })

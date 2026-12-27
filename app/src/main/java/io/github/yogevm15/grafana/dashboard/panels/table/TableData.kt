@@ -1,6 +1,5 @@
 package io.github.yogevm15.grafana.dashboard.panels.table
 
-import io.github.yogevm15.grafana.dashboard.field.calcName
 import io.github.yogevm15.grafana.dashboard.field.reduce
 import io.github.yogevm15.grafana.dashboard.frame.FieldType
 
@@ -55,7 +54,7 @@ private val NUMBER = Regex("-?\\d+(?:\\.\\d+)?")
 
 /** Rows without a value come last in both directions. Rows with the same value stay in their order. */
 internal fun sortRows(columns: List<TableColumn>, rows: IntArray, sort: List<SortBy>): IntArray {
-    val comparators = sort.mapNotNull { by -> columns.find { it.name == by.name || it.field.field.name == by.name }?.let { comparator(it, rows, by.isDescending) } }
+    val comparators = sort.mapNotNull { by -> columns.find { it.matches(by.name) }?.let { comparator(it, rows, by.isDescending) } }
     if (comparators.isEmpty() || rows.size < 2) return rows
     return rows.toTypedArray().apply { sortWith(comparators.reduce { a, b -> a.then(b) }) }.toIntArray()
 }
@@ -118,7 +117,7 @@ class FooterLine(val name: String, val value: String?)
 private val NOT_MATH = setOf("allValues", "changeCount", "count", "countAll", "distinctCount", "first", "firstNotNull", "last", "lastNotNull", "uniqueValues")
 
 /** The calculations below each column, over the [rows] shown. Null when no column has any. */
-internal fun footerOf(columns: List<TableColumn>, rows: IntArray, countName: String): List<List<FooterLine>>? {
+internal fun footerOf(columns: List<TableColumn>, rows: IntArray, calcText: (String) -> String): List<List<FooterLine>>? {
     if (columns.all { it.calcs.isEmpty() }) return null
     // In the order of the data, for the first and last value.
     val ordered = rows.sortedArray()
@@ -128,8 +127,8 @@ internal fun footerOf(columns: List<TableColumn>, rows: IntArray, countName: Str
         val field = column.field.field.let { f -> if (ordered.size == f.size) f else f.copy(values = ordered.map { f.values.getOrNull(it) }) }
         column.calcs.map { calc ->
             when {
-                calc == "countAll" -> FooterLine(countName, if (index == 0) ordered.size.toString() else null)
-                !isNumber && calc !in NOT_MATH -> FooterLine(calcName(calc), null)
+                calc == "countAll" -> FooterLine(calcText(calc), if (index == 0) ordered.size.toString() else null)
+                !isNumber && calc !in NOT_MATH -> FooterLine(calcText(calc), null)
                 else -> {
                     val result = reduce(field, calc)
                     val text = when {
@@ -137,7 +136,7 @@ internal fun footerOf(columns: List<TableColumn>, rows: IntArray, countName: Str
                         calc == "count" -> (result as? Number)?.toLong()?.toString() ?: result.toString()
                         else -> column.field.display(result).full
                     }
-                    FooterLine(calcName(calc), text)
+                    FooterLine(calcText(calc), text)
                 }
             }
         }

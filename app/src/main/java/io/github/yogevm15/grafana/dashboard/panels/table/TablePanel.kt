@@ -35,7 +35,9 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material.icons.outlined.FilterAltOff
 import androidx.compose.material.icons.rounded.FilterAlt
@@ -60,7 +62,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -85,10 +86,10 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -101,6 +102,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
@@ -113,10 +115,9 @@ import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.assistant.ui.ContentActions
 import io.github.yogevm15.grafana.assistant.ui.LocalContentActions
 import io.github.yogevm15.grafana.dashboard.field.DisplayFrame
-import io.github.yogevm15.grafana.dashboard.field.FieldEnv
-import io.github.yogevm15.grafana.dashboard.field.processFields
+import io.github.yogevm15.grafana.dashboard.field.calcLabel
+import io.github.yogevm15.grafana.dashboard.field.calcName
 import io.github.yogevm15.grafana.dashboard.frame.FieldType
-import io.github.yogevm15.grafana.dashboard.frame.Frame
 import io.github.yogevm15.grafana.dashboard.panels.PanelProps
 import java.text.NumberFormat
 import kotlinx.coroutines.Dispatchers
@@ -172,24 +173,25 @@ internal class SubTable(val columns: List<TableColumn>, val natural: List<Natura
 
 private data class ViewRequest(
     val source: TableSource, val options: TableOptions, val type: TableType, val sort: List<SortBy>, val filters: Map<String, Set<String>>, val open: Set<Int>,
-    val countName: String,
+    /** The names of calculations are in this language. */
+    val locale: LocaleList,
 ) {
     val rowCount: Int get() = source.frame.rows
     val isQuick: Boolean = rowCount <= QUICK_ROWS && rowCount * source.frame.fields.size <= QUICK_CELLS && (!source.isNested || open.size < 20)
 
     /** [last] is what was shown until now: what stays the same is taken from there. */
-    fun build(last: TableView?, children: (Int) -> List<DisplayFrame>): TableView {
+    fun build(last: TableView?, calcText: (String) -> String): TableView {
         val same = last?.takeIf { it.source === source }
         val columns = same?.columns ?: tableColumns(source.frame)
         val rows = arrange(columns, rowCount, sort, filters)
-        val footer = footerOf(columns, rows, countName)
+        val footer = footerOf(columns, rows, calcText)
         val natural = same?.natural ?: columns.mapIndexed { i, c -> naturalWidth(c, rowCount, type, footer?.get(i)) }.let { fresh ->
             // New data doesn't make columns narrower, so nothing jumps with every refresh.
             if (last == null || last.columns.map { it.name } != columns.map { it.name }) fresh
-            else fresh.zip(last.natural) { a, b -> NaturalWidth(maxOf(a.cell, b.cell), maxOf(a.value, b.value)) }
+            else fresh.zip(last.natural) { a, b -> NaturalWidth(maxOf(a.cell, b.cell), maxOf(a.value, b.value), a.titleLines) }
         }
         val opened = open.associateWith { row ->
-            same?.children?.get(row) ?: children(row).map { frame ->
+            same?.children?.get(row) ?: childFrames(source, row).map { frame ->
                 val own = tableColumns(frame)
                 SubTable(own, own.map { naturalWidth(it, frame.rows, type, null) }, IntArray(frame.rows) { it }, !frame.frame.meta.custom.optBoolean("noHeader"))
             }
@@ -202,12 +204,15 @@ private const val QUICK_CELLS = 3000
 
 /** Small tables are ready with the first frame, large ones are prepared in the background while the last one stays. */
 @Composable
-private fun rememberView(request: ViewRequest, children: (Int) -> List<DisplayFrame>): TableView? {
+private fun rememberView(request: ViewRequest): TableView? {
+    val resources = LocalResources.current
+    val calcText = { calc: String ->
+        if (calc == "countAll") resources.getString(R.string.dash_table_count) else calcLabel(calc)?.let(resources::getString) ?: calcName(calc)
+    }
     val last = remember { arrayOfNulls<TableView>(1) }
-    if (request.isQuick) return remember(request) { request.build(last[0], children).also { last[0] = it } }
+    if (request.isQuick) return remember(request) { request.build(last[0], calcText).also { last[0] = it } }
     var ready by remember { mutableStateOf(last[0]) }
-    val load by rememberUpdatedState(children)
-    LaunchedEffect(request) { ready = withContext(Dispatchers.Default) { request.build(last[0], load) }.also { last[0] = it } }
+    LaunchedEffect(request) { ready = withContext(Dispatchers.Default) { request.build(last[0], calcText) }.also { last[0] = it } }
     return ready
 }
 
@@ -255,18 +260,18 @@ private fun FrameTable(props: PanelProps, options: TableOptions, source: TableSo
     val type = rememberTableType()
     val colors = MaterialTheme.colorScheme
     val host = props.host
-    val style = remember(type, colors, props.isDark, props.window, host) { TableStyle(type, colors, props.isDark, props.window, host::openLinks) }
-    val request = ViewRequest(source, options, type, sort, filters, open, stringResource(R.string.dash_table_count))
-    val view = rememberView(request) { row -> childFrames(props, source, row) }
+    val style = remember(type, colors, props.isDark, props.window, host) { TableStyle(type, colors, props.isDark, props.window, host) }
+    val request = ViewRequest(source, options, type, sort, filters, open, LocaleList.current)
+    val view = rememberView(request)
     var opened by remember { mutableStateOf<OpenRow?>(null) }
     var filtering by remember { mutableStateOf<String?>(null) }
 
-    Column(modifier) {
-        // As high as its rows when it doesn't have to fill the space.
+    // It's as high as its rows when it may be, and else keeps the bar at the bottom.
+    Column(modifier, Arrangement.SpaceBetween) {
         Box(Modifier.weight(1f, fill = false).fillMaxWidth()) {
-            if (view != null) TableBody(
+            if (view == null) Spacer(Modifier.fillMaxSize()) else TableBody(
                 view, options, style, props.isExpanded, sort, filters,
-                onSort = { name -> sort = nextSort(sort, name) }, onFilter = { filtering = it }, onClearFilters = { filters = emptyMap() },
+                onSort = { sort = it }, onFilter = { filtering = it }, onClearFilters = { filters = emptyMap() },
                 onToggle = { toggled = if (it in toggled) toggled - it else toggled + it }, onOpen = { opened = it },
             )
         }
@@ -306,11 +311,7 @@ internal fun nextSort(sort: List<SortBy>, name: String): List<SortBy> {
     }
 }
 
-private fun childFrames(props: PanelProps, source: TableSource, row: Int): List<DisplayFrame> {
-    source.children[row]?.let { return it }
-    val frames = source.nested?.field?.values?.getOrNull(row).let { v -> (v as? List<*>)?.filterIsInstance<Frame>() ?: listOfNotNull(v as? Frame) }
-    return processFields(frames, props.panel.fieldConfig, FieldEnv(props.isDark, props.zone, props.interpolator, props.window.from, props.window.to, props.panel.type))
-}
+private fun childFrames(source: TableSource, row: Int): List<DisplayFrame> = source.children[row] ?: source.nested?.nested(row).orEmpty()
 
 @Composable
 private fun RowCount(shown: Int, all: Int, modifier: Modifier = Modifier) {
@@ -349,7 +350,7 @@ private val SUB_END = 12.dp
 @Composable
 private fun TableBody(
     view: TableView, options: TableOptions, style: TableStyle, isExpanded: Boolean, sort: List<SortBy>, filters: Map<String, Set<String>>,
-    onSort: (String) -> Unit, onFilter: (String) -> Unit, onClearFilters: () -> Unit, onToggle: (Int) -> Unit, onOpen: (OpenRow) -> Unit,
+    onSort: (List<SortBy>) -> Unit, onFilter: (String) -> Unit, onClearFilters: () -> Unit, onToggle: (Int) -> Unit, onOpen: (OpenRow) -> Unit,
 ) = BoxWithConstraints(Modifier.fillMaxWidth()) {
     val type = style.type
     val width = constraints.maxWidth
@@ -481,14 +482,14 @@ private fun DrawScope.hairline(color: Color, y: Float, start: Float = 0f, end: F
 /** [onSort] and [onFilter] are null when the header is only there to be read. */
 @Composable
 private fun HeaderRow(
-    grid: Grid, lead: Dp, style: TableStyle, sort: List<SortBy>, filters: Map<String, Set<String>>, onSort: ((String) -> Unit)?, onFilter: ((String) -> Unit)?,
+    grid: Grid, lead: Dp, style: TableStyle, sort: List<SortBy>, filters: Map<String, Set<String>>, onSort: ((List<SortBy>) -> Unit)?, onFilter: ((String) -> Unit)?,
 ) {
     val type = style.type
     val height = remember(grid, type) {
-        val wrapped = grid.columns.indices.filter { grid.columns[it].wrapsHeader && grid.columns[it].hasHeader }.maxOfOrNull { i ->
+        val wrapped = grid.columns.indices.filter { grid.natural[it].titleLines > 1 }.maxOfOrNull { i ->
             val column = grid.columns[i]
-            val icons = (if (column.isSortable && onSort != null) ARROW_ROOM else 0.dp) + if (column.isFilterable && onFilter != null) FILTER_ROOM else 0.dp
-            type.height(AnnotatedString(column.name), type.header, grid.widths[i] - type.px(CELL_PADDING * 2 + icons + EDGE_PADDING - CELL_PADDING), 3)
+            val icon = if (column.isSortable && onSort != null) ARROW_ROOM else 0.dp
+            type.height(AnnotatedString(grid.titleOf(i)), type.header, grid.widths[i] - type.px(CELL_PADDING + icon + EDGE_PADDING), grid.natural[i].titleLines)
         } ?: 0
         with(type.density) { maxOf(if (onSort == null) 36.dp else 44.dp, type.lineHeight(type.header) + 16.dp, wrapped.toDp() + 16.dp) }
     }
@@ -502,10 +503,12 @@ private fun HeaderRow(
 }
 
 @Composable
-private fun HeaderCell(grid: Grid, index: Int, style: TableStyle, sort: List<SortBy>, isFiltered: Boolean, onSort: ((String) -> Unit)?, onFilter: ((String) -> Unit)?) {
+private fun HeaderCell(
+    grid: Grid, index: Int, style: TableStyle, sort: List<SortBy>, isFiltered: Boolean, onSort: ((List<SortBy>) -> Unit)?, onFilter: ((String) -> Unit)?,
+) {
     val column = grid.columns[index]
     if (!column.hasHeader) return
-    val by = sort.find { it.name == column.name || it.name == column.field.field.name }
+    val by = sort.find { column.matches(it.name) }
     val sorted = stringResource(
         when (by?.isDescending) {
             null -> R.string.dash_table_not_sorted
@@ -515,54 +518,76 @@ private fun HeaderCell(grid: Grid, index: Int, style: TableStyle, sort: List<Sor
     )
     val colors = style.colors
     val canSort = onSort != null && column.isSortable
-    val tap = if (!canSort) Modifier.semantics { heading() }
-    else Modifier.clickable(onClickLabel = stringResource(R.string.dash_table_sort)) { onSort(column.name) }.semantics {
+    val canFilter = onFilter != null && column.isFilterable
+    var isOpen by remember { mutableStateOf(false) }
+    // Sorting takes one tap. With filters there's more to choose from, and no room for a button in each column.
+    val onTap: () -> Unit = { if (canFilter) isOpen = true else onSort?.invoke(nextSort(sort, column.name)) }
+    val tap = if (!canSort && !canFilter) Modifier.semantics { heading() }
+    else Modifier.clickable(onClickLabel = stringResource(if (canFilter) R.string.dash_table_sort_filter else R.string.dash_table_sort), onClick = onTap).semantics {
         heading()
         stateDescription = sorted
     }
-    val label: @Composable (Modifier) -> Unit = { modifier ->
-        BasicText(
-            column.name, modifier,
-            style = style.type.header.copy(color = if (by != null) colors.onSurface else colors.onSurfaceVariant, textAlign = textAlign(column.align)),
-            maxLines = if (column.wrapsHeader) 3 else 1, softWrap = column.wrapsHeader, overflow = TextOverflow.Ellipsis,
-        )
-    }
-    val arrow: @Composable () -> Unit = {
+    val marks: @Composable () -> Unit = {
         if (by != null) {
             val turn by animateFloatAsState(if (by.isDescending) 180f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "sort")
             Icon(Icons.Outlined.ArrowUpward, null, Modifier.padding(horizontal = 2.dp).size(14.dp).rotate(turn), tint = colors.primary)
         }
+        if (isFiltered) Icon(Icons.Rounded.FilterAlt, stringResource(R.string.dash_table_filtered), Modifier.padding(horizontal = 2.dp).size(14.dp), tint = colors.primary)
     }
-    val filter: @Composable () -> Unit = {
-        if (onFilter != null && column.isFilterable) Box(
-            Modifier.width(FILTER_ROOM).fillMaxHeight().clickable(role = Role.Button) { onFilter(column.name) },
-            contentAlignment = Alignment.Center,
+    Box(tap.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxSize().padding(
+                start = if (index == 0) EDGE_PADDING else CELL_PADDING, end = if (index == grid.columns.lastIndex) EDGE_PADDING else CELL_PADDING,
+            ),
+            when (column.align) {
+                CellAlign.START -> Arrangement.Start
+                CellAlign.CENTER -> Arrangement.Center
+                CellAlign.END -> Arrangement.End
+            },
+            Alignment.CenterVertically,
         ) {
-            Icon(
-                if (isFiltered) Icons.Rounded.FilterAlt else Icons.Outlined.FilterAlt, stringResource(R.string.dash_table_filter, column.name),
-                Modifier.size(16.dp), tint = if (isFiltered) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.7f),
+            // The name of a column of numbers ends where the numbers do.
+            if (column.align == CellAlign.END) marks()
+            BasicText(
+                grid.titleOf(index), Modifier.weight(1f, fill = false),
+                style = style.type.header.copy(color = if (by != null) colors.onSurface else colors.onSurfaceVariant, textAlign = textAlign(column.align)),
+                maxLines = grid.natural[index].titleLines, softWrap = grid.natural[index].titleLines > 1, overflow = TextOverflow.Ellipsis,
+            )
+            if (column.align != CellAlign.END) marks()
+        }
+        if (isOpen) HeaderMenu(column, by, { isOpen = false }, if (canSort) onSort else null) { onFilter?.invoke(column.name) }
+    }
+}
+
+/** What can be done with a column. Choosing the order it already has brings back that of the data. */
+@Composable
+private fun HeaderMenu(column: TableColumn, by: SortBy?, onDismiss: () -> Unit, onSort: ((List<SortBy>) -> Unit)?, onFilter: () -> Unit) {
+    val (up, down) = when (column.field.type) {
+        FieldType.TIME -> R.string.dash_table_oldest to R.string.dash_table_newest
+        FieldType.STRING, FieldType.OTHER -> R.string.dash_table_a_to_z to R.string.dash_table_z_to_a
+        else -> R.string.dash_table_lowest to R.string.dash_table_highest
+    }
+    DropdownMenu(true, onDismiss) {
+        if (onSort != null) listOf(false to up, true to down).forEach { (isDescending, label) ->
+            val isOn = by?.isDescending == isDescending
+            DropdownMenuItem(
+                { Text(stringResource(label)) },
+                onClick = {
+                    onDismiss()
+                    onSort(if (isOn) emptyList() else listOf(SortBy(column.name, isDescending)))
+                },
+                leadingIcon = { Icon(if (isDescending) Icons.Outlined.ArrowDownward else Icons.Outlined.ArrowUpward, null, Modifier.size(20.dp)) },
+                trailingIcon = if (isOn) { { Icon(Icons.Outlined.Check, null, Modifier.size(20.dp)) } } else null,
             )
         }
-    }
-    Row(
-        tap.fillMaxSize().padding(start = if (index == 0) EDGE_PADDING else CELL_PADDING, end = if (index == grid.columns.lastIndex) EDGE_PADDING else CELL_PADDING),
-        when (column.align) {
-            CellAlign.START -> Arrangement.Start
-            CellAlign.CENTER -> Arrangement.Center
-            CellAlign.END -> Arrangement.End
-        },
-        Alignment.CenterVertically,
-    ) {
-        // The name of a column of numbers ends where the numbers do.
-        if (column.align == CellAlign.END) {
-            filter()
-            arrow()
-            label(Modifier.weight(1f, fill = false))
-        } else {
-            label(Modifier.weight(1f, fill = false))
-            arrow()
-            filter()
-        }
+        DropdownMenuItem(
+            { Text(stringResource(R.string.dash_table_filter_action)) },
+            onClick = {
+                onDismiss()
+                onFilter()
+            },
+            leadingIcon = { Icon(Icons.Outlined.FilterAlt, null, Modifier.size(20.dp)) },
+        )
     }
 }
 
@@ -574,7 +599,7 @@ private fun DataRow(
     val density = LocalDensity.current
     val height = remember(grid, row, style, minHeight, maxHeight) {
         val wrapped = wrappedHeight(grid, row, style)
-        if (wrapped == 0) minHeight else with(density) { (wrapped.toDp() + 16.dp).coerceIn(minHeight, maxOf(minHeight, maxHeight?.dp ?: 240.dp)) }
+        if (wrapped == 0) minHeight else with(density) { (wrapped.toDp() + ROW_PADDING).coerceIn(minHeight, maxOf(minHeight, maxHeight?.dp ?: 240.dp)) }
     }
     val fill = remember(fillColumn, row) { fillColumn?.let { fillOf(it, row) } }
     val line = style.colors.outlineVariant.copy(alpha = 0.55f)
@@ -604,20 +629,20 @@ private fun DataRow(
                 contentDescription = describeRow(grid, row)
                 customActions = grid.columns.filter { it.look != CellLook.Links }.mapNotNull { column ->
                     column.field.links(row).takeIf { it.isNotEmpty() }?.let { links ->
-                        CustomAccessibilityAction("$describe: ${column.name}") {
-                            style.onLinks(column.text(row), links)
+                        CustomAccessibilityAction("$describe: ${column.title}") {
+                            style.host.openLinks(column.text(row), links)
                             true
                         }
                     }
                 }
             },
-        ) { i -> TableCell(grid, i, row, style, fill) }
+        ) { i -> TableCell(grid, i, row, style, fill, height) }
     }
 }
 
 /** The first columns, by name. The rest is in the sheet a tap opens. */
 private fun describeRow(grid: Grid, row: Int): String =
-    grid.columns.take(12).mapNotNull { column -> column.text(row).takeIf { it.isNotEmpty() }?.let { "${column.name}: $it" } }.joinToString(", ")
+    grid.columns.take(12).mapNotNull { column -> column.text(row).takeIf { it.isNotEmpty() }?.let { "${column.title}: $it" } }.joinToString(", ")
 
 private fun Grid.columnAt(x: Float): Int {
     val place = if (x < pinnedWidth) x else x + scroll.offset
@@ -667,25 +692,32 @@ private fun FooterRow(footer: List<List<FooterLine>>, grid: Grid, lead: Dp, styl
     // One label for the whole line when the first column has nothing to say itself.
     val names = footer.filter { it.isNotEmpty() }.map { lines -> lines.map { it.name } }.distinct().singleOrNull()?.takeIf { footer[0].isEmpty() }
     val line = style.colors.outlineVariant
-    Row(Modifier.fillMaxWidth().height(lineHeight * count + 12.dp).drawBehind { hairline(line, 0.5.dp.toPx()) }) {
+    val label = type.label.copy(color = style.colors.onSurfaceVariant)
+    Row(
+        Modifier.fillMaxWidth().height(lineHeight * count + 12.dp).background(style.colors.surfaceContainerHigh).drawBehind { hairline(line, 0.5.dp.toPx()) },
+    ) {
         if (lead > 0.dp) Spacer(Modifier.width(lead))
         CellStrip(grid, Modifier.weight(1f).fillMaxHeight()) { i ->
             val column = grid.columns[i]
+            val lines = if (i == 0 && names != null) names.map { FooterLine(it, null) } else footer[i]
             Column(
                 Modifier.fillMaxSize().padding(
                     start = if (i == 0) EDGE_PADDING else CELL_PADDING, end = if (i == grid.columns.lastIndex) EDGE_PADDING else CELL_PADDING, top = 6.dp, bottom = 6.dp,
-                ).semantics(mergeDescendants = true) { if (i > 0 || names == null) contentDescription = column.name },
+                ).semantics(mergeDescendants = true) { if (i > 0 || names == null) contentDescription = column.title },
             ) {
-                // Next to its name a value stands at the end, alone it stands where the values above do.
-                val align = if (names != null && column.look !is CellLook.Gauge && column.look !is CellLook.Spark) column.align else CellAlign.END
-                if (i == 0 && names != null) names.take(count).forEach { name -> FooterLabel(name, style, Modifier.height(lineHeight).fillMaxWidth()) }
-                else footer[i].take(count).forEach { part ->
-                    Row(Modifier.height(lineHeight).fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                        if (part.value == null) return@Row
-                        if (names == null) FooterLabel(part.name, style, Modifier.weight(1f))
-                        BasicText(
-                            part.value, if (names == null) Modifier else Modifier.weight(1f),
-                            style = type.body.copy(color = style.colors.onSurface, fontWeight = FontWeight.Medium, textAlign = textAlign(align)),
+                lines.take(count).forEach { part ->
+                    // A name keeps close to its value, so that it's clear which column it's about.
+                    val align = when (column.align) {
+                        CellAlign.START -> if (column.look is CellLook.Gauge || column.look is CellLook.Spark) Alignment.End else Alignment.Start
+                        CellAlign.CENTER -> Alignment.CenterHorizontally
+                        CellAlign.END -> Alignment.End
+                    }
+                    Row(Modifier.height(lineHeight).fillMaxWidth(), Arrangement.spacedBy(LABEL_GAP, align), Alignment.CenterVertically) {
+                        if (part.value != null && names == null || i == 0 && names != null) {
+                            BasicText(part.name, Modifier.weight(1f, fill = false), style = label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (part.value != null) BasicText(
+                            part.value, style = type.strong.copy(color = style.colors.onSurface),
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
@@ -693,11 +725,6 @@ private fun FooterRow(footer: List<List<FooterLine>>, grid: Grid, lead: Dp, styl
             }
         }
     }
-}
-
-@Composable
-private fun FooterLabel(name: String, style: TableStyle, modifier: Modifier) = Box(modifier, contentAlignment = Alignment.CenterStart) {
-    BasicText(name, style = style.type.label.copy(color = style.colors.onSurfaceVariant), maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable
@@ -776,7 +803,7 @@ private fun FramePicker(sources: List<TableSource>, index: Int, onPick: (Int) ->
     }
 }
 
-/** What tells a frame from the others: its own name, or that of its only series. */
+/** As Grafana calls it: its own name, or those of its columns. */
 internal fun frameName(frame: DisplayFrame): String? = frame.name?.takeIf { it.isNotBlank() }
-    ?: frame.fields.singleOrNull { it.type == FieldType.NUMBER }?.name?.takeIf { it != "Value" }
+    ?: frame.fields.filter { it.type != FieldType.TIME }.takeIf { it.isNotEmpty() }?.joinToString(", ") { it.title }
     ?: frame.frame.refId?.takeIf { it.isNotBlank() }

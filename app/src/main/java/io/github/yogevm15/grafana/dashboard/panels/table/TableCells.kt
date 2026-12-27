@@ -74,10 +74,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.assistant.ui.markdown.Inline
-import io.github.yogevm15.grafana.assistant.ui.markdown.parseInline
-import io.github.yogevm15.grafana.assistant.ui.markdown.parseMarkdown
-import io.github.yogevm15.grafana.assistant.ui.markdown.prose
 import io.github.yogevm15.grafana.dashboard.field.ResolvedLink
+import io.github.yogevm15.grafana.dashboard.panels.PanelHost
 import io.github.yogevm15.grafana.dashboard.query.TimeWindow
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -85,7 +83,7 @@ import kotlinx.coroutines.withContext
 
 /** What all cells of a table share. */
 @Immutable
-class TableStyle(val type: TableType, val colors: ColorScheme, val isDark: Boolean, val window: TimeWindow, val onLinks: (String, List<ResolvedLink>) -> Unit) {
+class TableStyle(val type: TableType, val colors: ColorScheme, val isDark: Boolean, val window: TimeWindow, val host: PanelHost) {
     val surface: Color get() = colors.surfaceContainerLow
 }
 
@@ -104,6 +102,10 @@ internal fun readable(color: Color, surface: Color, text: Color): Color {
     return result
 }
 
+/** Where the gradient of a tile begins. */
+private fun shadeOf(color: Color, isDark: Boolean): Color =
+    lerp(color, if (isDark) Color.Black else Color.White, if (isDark) 0.22f else 0.2f).copy(alpha = color.alpha)
+
 /** The background of a cell or a whole row in the color of a value. */
 internal fun DrawScope.drawTile(color: Color, isGradient: Boolean, isDark: Boolean, start: Dp = 2.dp, end: Dp = 2.dp) {
     val (left, right) = if (layoutDirection == LayoutDirection.Ltr) start.toPx() to end.toPx() else end.toPx() to start.toPx()
@@ -111,16 +113,15 @@ internal fun DrawScope.drawTile(color: Color, isGradient: Boolean, isDark: Boole
     val topLeft = Offset(left, 2.dp.toPx())
     val radius = CornerRadius(8.dp.toPx())
     if (!isGradient) return drawRoundRect(color, topLeft, size, radius)
-    val shade = lerp(color, if (isDark) Color.Black else Color.White, if (isDark) 0.22f else 0.2f).copy(alpha = color.alpha)
-    drawRoundRect(Brush.linearGradient(listOf(shade, color), topLeft, Offset(topLeft.x + size.width, topLeft.y + size.height)), topLeft, size, radius)
+    drawRoundRect(Brush.linearGradient(listOf(shadeOf(color, isDark), color), topLeft, Offset(topLeft.x + size.width, topLeft.y + size.height)), topLeft, size, radius)
 }
 
 internal fun fillOf(column: TableColumn, row: Int): Color? =
     if (column.look is CellLook.Filled) column.field.at(row).color.takeIf { it != Color.Unspecified && it.alpha > 0.01f } else null
 
-/** One cell. [rowFill] is the color behind the whole row, when there's one. */
+/** One cell of a row that is [height] high. [rowFill] is the color behind the whole row, when there's one. */
 @Composable
-internal fun TableCell(grid: Grid, index: Int, row: Int, style: TableStyle, rowFill: Color?) {
+internal fun TableCell(grid: Grid, index: Int, row: Int, style: TableStyle, rowFill: Color?, height: Dp) {
     val column = grid.columns[index]
     val look = column.look
     val isFirst = index == 0
@@ -128,24 +129,29 @@ internal fun TableCell(grid: Grid, index: Int, row: Int, style: TableStyle, rowF
     val fill = remember(column, row) { fillOf(column, row) }?.takeIf { !(look as CellLook.Filled).fillsRow }
     val links = remember(column, row) { if (look == CellLook.Links) emptyList() else column.field.links(row) }
     val behind = fill ?: rowFill
-    val plain = if (behind != null) textOn(behind.compositeOver(style.surface)) else style.colors.onSurface
+    fun lines(each: Dp) = if (column.wraps) ((height - ROW_PADDING) / each).roundToInt().coerceAtLeast(1) else 1
+    val lines = lines(style.type.lineHeight(style.type.style(look)))
+    val isGradient = grid.columns.any { it.look is CellLook.Filled && it.look.isGradient && (it === column || rowFill != null) }
+    val plain = if (behind == null) style.colors.onSurface
+    else textOn((if (isGradient) lerp(behind, shadeOf(behind, style.isDark), 0.5f) else behind).compositeOver(style.surface))
     val room = Modifier.padding(start = if (isFirst) EDGE_PADDING else CELL_PADDING, end = if (isLast) EDGE_PADDING else CELL_PADDING)
     val tile = if (fill == null) Modifier else Modifier.drawBehind {
         drawTile(fill, (look as CellLook.Filled).isGradient, style.isDark, if (isFirst) 8.dp else 2.dp, if (isLast) 8.dp else 2.dp)
     }
     val tap = if (links.isEmpty()) Modifier
-    else Modifier.clickable(role = Role.Button) { style.onLinks(column.text(row).ifEmpty { column.name }, links) }
+    else Modifier.clickable(role = Role.Button) { style.host.openLinks(column.text(row).ifEmpty { column.title }, links) }
     Box(tile.then(tap).then(room).fillMaxSize(), contentAlignment = column.align.box) {
+        // What has a color of its own is only underlined.
         val linked = if (links.isEmpty()) null else if (behind == null && look != CellLook.ColoredText) style.colors.primary else Color.Unspecified
         when (look) {
             is CellLook.Gauge -> GaugeCell(column, look, row, grid.natural[index].value, style)
             is CellLook.Spark -> SparkCell(column, look, row, grid.natural[index].value, style)
-            CellLook.Pills -> PillCell(column, row, style)
+            CellLook.Pills -> PillCell(column, row, style, lines(pillHeight(style.type)))
             is CellLook.Picture -> PictureCell(column, look, row, style, linked)
             CellLook.Links -> LinksCell(column, row, style)
             CellLook.Rich -> {
                 val text = remember(column, row, style) { richText(column.field.at(row).full, style.colors) }
-                CellText(text, column, plain, style)
+                CellText(text, column, plain, style, lines)
             }
             else -> {
                 val value = remember(column, row) { if (look == CellLook.Json) null else column.value(row) }
@@ -155,7 +161,7 @@ internal fun TableCell(grid: Grid, index: Int, row: Int, style: TableStyle, rowF
                     linked != null -> linked.takeOrElse { plain }
                     else -> plain
                 }
-                CellText(AnnotatedString(value?.full ?: column.text(row)), column, color, style, isLink = linked != null, isStrong = behind != null)
+                CellText(AnnotatedString(value?.full?.trim() ?: column.text(row)), column, color, style, lines, isUnderlined = linked == Color.Unspecified, isStrong = behind != null)
             }
         }
     }
@@ -180,25 +186,33 @@ internal fun textAlign(align: CellAlign): TextAlign {
 }
 
 @Composable
-private fun CellText(text: AnnotatedString, column: TableColumn, color: Color, style: TableStyle, isLink: Boolean = false, isStrong: Boolean = false) {
+private fun CellText(text: AnnotatedString, column: TableColumn, color: Color, style: TableStyle, lines: Int = 1, isUnderlined: Boolean = false, isStrong: Boolean = false) {
     if (text.isEmpty()) return
     BasicText(
         text,
         style = style.type.style(column.look).copy(
             color = color, textAlign = textAlign(column.align),
-            textDecoration = if (isLink) TextDecoration.Underline else null,
+            textDecoration = if (isUnderlined) TextDecoration.Underline else null,
             fontWeight = if (isStrong) FontWeight.Medium else null,
         ),
         overflow = TextOverflow.Ellipsis,
         softWrap = column.wraps,
-        maxLines = if (column.wraps) MAX_LINES else 1,
+        maxLines = lines,
     )
 }
 
 /** More than this is for the sheet with the whole row. */
-internal const val MAX_LINES = 8
+private const val MAX_LINES = 8
 
-/** The first paragraph of a Markdown text. */
+/** What can't be seen at first doesn't make rows much higher. */
+private const val MAX_LINES_ASIDE = 3
+
+/** Above and below wrapped text, together. */
+internal val ROW_PADDING = 16.dp
+
+private fun pillHeight(type: TableType): Dp = type.lineHeight(type.label) + 6.dp + PILL_GAP
+
+/** The words of a Markdown text. */
 internal fun richText(text: String, colors: ColorScheme): AnnotatedString = buildAnnotatedString {
     fun add(nodes: List<Inline>) {
         for (n in nodes) when (n) {
@@ -210,9 +224,9 @@ internal fun richText(text: String, colors: ColorScheme): AnnotatedString = buil
             is Inline.Link -> withStyle(SpanStyle(color = colors.primary, textDecoration = TextDecoration.Underline)) { add(n.children) }
         }
     }
-    parseMarkdown(text).forEachIndexed { i, block ->
+    paragraphs(text).forEachIndexed { i, line ->
         if (i > 0) append('\n')
-        add(parseInline(block.prose()))
+        add(line)
     }
 }
 
@@ -223,6 +237,7 @@ internal fun wrappedHeight(grid: Grid, row: Int, style: TableStyle): Int = grid.
     val last = grid.columns.lastIndex
     val sides = (if (i == 0) EDGE_PADDING else CELL_PADDING) + if (i == last) EDGE_PADDING else CELL_PADDING
     val width = grid.widths[i] - type.px(sides)
+    val most = if (grid.start(i) < grid.viewport) MAX_LINES else MAX_LINES_ASIDE
     when (column.look) {
         CellLook.Pills -> {
             var lines = 1
@@ -235,11 +250,11 @@ internal fun wrappedHeight(grid: Grid, row: Int, style: TableStyle): Int = grid.
                 }
                 used += pillWidth + type.px(PILL_GAP)
             }
-            lines * type.px(type.lineHeight(type.label) + 6.dp + PILL_GAP)
+            lines.coerceAtMost(most) * type.px(pillHeight(type))
         }
-        CellLook.Rich -> type.height(richText(column.field.at(row).full, style.colors), type.body, width, MAX_LINES)
+        CellLook.Rich -> type.height(richText(column.field.at(row).full, style.colors), type.body, width, most)
         is CellLook.Gauge, is CellLook.Spark, is CellLook.Picture, CellLook.Links -> 0
-        else -> type.height(AnnotatedString(column.text(row)), type.style(column.look), width, MAX_LINES)
+        else -> type.height(AnnotatedString(column.text(row)), type.style(column.look), width, most)
     }
 } ?: 0
 
@@ -420,10 +435,10 @@ internal fun sparkGeometry(trend: Trend, look: CellLook.Spark, size: Size, windo
 }
 
 @Composable
-private fun PillCell(column: TableColumn, row: Int, style: TableStyle) {
+private fun PillCell(column: TableColumn, row: Int, style: TableStyle, lines: Int) {
     val pills = remember(column, row) { column.pills(row) }
     if (column.wraps) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(PILL_GAP), verticalArrangement = Arrangement.spacedBy(PILL_GAP)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(PILL_GAP), verticalArrangement = Arrangement.spacedBy(PILL_GAP), maxLines = lines) {
             pills.forEach { PillView(it, style) }
         }
     } else {
@@ -484,7 +499,7 @@ internal fun pictureLabel(look: CellLook.Picture, url: String): String = when {
     url.isEmpty() -> ""
     look.alt != null -> look.alt
     url.startsWith("data:") -> ""
-    else -> url.substringBefore('?').trimEnd('/').substringAfterLast('/')
+    else -> fileName(url)
 }
 
 /** Pictures that are part of the data are shown. Others only by name: this app never calls on foreign servers by itself. */
@@ -495,13 +510,13 @@ private fun PictureCell(column: TableColumn, look: CellLook.Picture, row: Int, s
     val picture by produceState<ImageBitmap?>(null, url) { value = if (url.startsWith("data:image/")) withContext(Dispatchers.Default) { decode(url) } else null }
     val label = pictureLabel(look, url)
     val open = if (linked != null || !url.startsWith("http")) Modifier
-    else Modifier.clickable(role = Role.Button) { style.onLinks(label, listOf(ResolvedLink(label, url, opensOutside = true))) }
+    else Modifier.clickable(role = Role.Button) { style.host.openLinks(label, listOf(ResolvedLink(label, url, opensOutside = true))) }
     Row(open.fillMaxHeight(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         val shown = picture
         if (shown != null) Image(shown, look.alt, Modifier.fillMaxHeight().padding(vertical = 4.dp).clip(MaterialTheme.shapes.extraSmall))
         else {
             Icon(Icons.Outlined.Image, null, Modifier.size(20.dp), tint = style.colors.onSurfaceVariant)
-            BasicText(label, style = style.type.body.copy(color = style.colors.primary, textDecoration = TextDecoration.Underline), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            BasicText(label, style = style.type.body.copy(color = style.colors.primary), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -522,8 +537,8 @@ private fun LinksCell(column: TableColumn, row: Int, style: TableStyle) {
         links.forEach { link ->
             BasicText(
                 link.title.ifEmpty { link.url },
-                Modifier.weight(1f, fill = false).clickable(role = Role.Button) { style.onLinks(link.title, listOf(link)) }.fillMaxHeight().wrapContentHeight(),
-                style = style.type.body.copy(color = style.colors.primary, textDecoration = TextDecoration.Underline), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                Modifier.weight(1f, fill = false).clickable(role = Role.Button) { style.host.openLinks(link.title, listOf(link)) }.fillMaxHeight().wrapContentHeight(),
+                style = style.type.body.copy(color = style.colors.primary), maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
     }

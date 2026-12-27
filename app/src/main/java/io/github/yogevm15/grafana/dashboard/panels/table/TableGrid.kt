@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -34,7 +35,7 @@ internal val CELL_PADDING = 10.dp
 /** In front of the first column and behind the last, to line up with the title of the card. */
 internal val EDGE_PADDING = 16.dp
 internal val ARROW_ROOM = 18.dp
-internal val FILTER_ROOM = 28.dp
+internal val LABEL_GAP = 6.dp
 internal val PILL_PADDING = 8.dp
 internal val PILL_GAP = 4.dp
 
@@ -52,6 +53,9 @@ class TableType(val measurer: TextMeasurer, val density: Density, val body: Text
     /** Limits for texts grow with large fonts, but not without end. */
     fun textPx(dp: Dp): Int = px(dp * density.fontScale.coerceIn(1f, 1.5f))
 
+    /** The values of the footer. */
+    val strong: TextStyle = body.copy(fontWeight = FontWeight.SemiBold)
+
     fun style(look: CellLook): TextStyle = if (look == CellLook.Json) mono else body
 }
 
@@ -64,8 +68,11 @@ internal fun sampleRows(count: Int, limit: Int): IntArray {
     return IntArray(limit) { i -> if (i < first) i else ((i - first).toLong() * (count - 1) / (limit - first - 1)).toInt() }
 }
 
-/** How wide a column wants to be, and the room its values need next to a gauge or a small chart. In px. */
-class NaturalWidth(val cell: Int, val value: Int = 0)
+/**
+ * How wide a column wants to be, and the room its values need next to a gauge or a small chart. In px. A long title doesn't make
+ * the column wider, but takes several [titleLines].
+ */
+class NaturalWidth(val cell: Int, val value: Int = 0, val titleLines: Int = 1)
 
 internal fun naturalWidth(column: TableColumn, count: Int, type: TableType, footer: List<FooterLine>?): NaturalWidth {
     val sample = sampleRows(count, SAMPLE)
@@ -89,18 +96,26 @@ internal fun naturalWidth(column: TableColumn, count: Int, type: TableType, foot
         CellLook.Links -> sample.map { row -> column.field.links(row) }.maxOfOrNull { links -> links.sumOf { type.width(it.title.ifEmpty { it.url }) + type.px(16.dp) } }?.coerceAtMost(cap) ?: 0
         else -> widest(if (column.wraps) cap * 5 / 6 else cap) { column.text(it) }
     }
-    val room = (if (column.isSortable) type.px(ARROW_ROOM) else 0) + if (column.isFilterable) type.px(FILTER_ROOM) else 0
+    val room = if (column.isSortable) type.px(ARROW_ROOM) else 0
+    val wholeTitle = if (column.hasHeader) type.width(column.title, type.header) else 0
+    val wideTitle = type.textPx(120.dp)
     val title = when {
-        !column.hasHeader -> 0
-        // Two or three lines of words are as wide as the longest of them, or a part of all.
-        column.wrapsHeader -> maxOf(column.name.split(' ').maxOf { type.width(it, type.header) }, type.width(column.name, type.header) / 3)
-        else -> type.width(column.name, type.header)
-    }.coerceAtMost(type.textPx(150.dp))
+        // Lines of words are as wide as the longest of them, or a part of all.
+        column.wrapsHeader && wholeTitle > 0 -> maxOf(column.title.split(' ').maxOf { type.width(it, type.header) }, wholeTitle / 3)
+        else -> wholeTitle
+    }.coerceAtMost(wideTitle)
+    val titleLines = if (column.wrapsHeader) 3 else if (wholeTitle > wideTitle) 2 else 1
     val below = footer.orEmpty().maxOfOrNull { line ->
-        line.value?.let { type.width(it) + type.width(line.name, type.label).coerceAtMost(type.textPx(72.dp)) + type.px(8.dp) } ?: 0
-    }?.coerceAtMost(type.textPx(200.dp)) ?: 0
-    return NaturalWidth(maxOf(content, title + room, below, type.px(28.dp)) + type.px(CELL_PADDING * 2), value)
+        line.value?.let { type.width(it, type.strong) + type.width(line.name, type.label) + type.px(LABEL_GAP) } ?: 0
+    }?.coerceAtMost(cap) ?: 0
+    return NaturalWidth(maxOf(content, title + room, below, type.px(28.dp)) + type.px(CELL_PADDING * 2), value, titleLines)
 }
+
+/** Lets long names break after signs, and not inside of words. */
+internal fun Grid.titleOf(column: Int): String =
+    columns[column].title.let { if (natural[column].titleLines > 1) it.replace(SIGNS, "$0\u200B") else it }
+
+private val SIGNS = Regex("[_./:,=-]")
 
 private const val SAMPLE = 120
 private const val CANDIDATES = 4
@@ -117,6 +132,9 @@ internal fun fitColumns(columns: List<TableColumn>, natural: List<NaturalWidth>,
         val wanted = column.width?.let { px(it) } ?: maxOf(natural[i].cell, minOf(column.minWidth?.let { px(it) } ?: 0, px(200f)))
         wanted.coerceIn(minOf(px(40f), most), most) + (if (i == 0) edge else 0) + (if (i == columns.lastIndex) edge else 0)
     }
+    val shrinkable = widths.indices.filter { !fixed[it] && isText(columns[it]) }
+    // No text hides what is next to it when there's no room for all.
+    if (widths.sum() > available) shrinkable.forEach { if (!columns[it].wraps) widths[it] = minOf(widths[it], maxOf(px(120f), available / 2)) }
     val spare = available - widths.sum()
     if (spare > 0) {
         val stretchable = widths.indices.filter { !fixed[it] }.ifEmpty { widths.indices.toList() }
@@ -127,32 +145,33 @@ internal fun fitColumns(columns: List<TableColumn>, natural: List<NaturalWidth>,
             widths[i] += part
             left -= part
         }
-    } else if (spare < 0) {
-        // Rather shorten the longest texts than scroll sideways for a small rest.
-        val shrinkable = widths.indices.filter { !fixed[it] && isText(columns[it]) }
-        val least = shrinkable.associateWith { maxOf(px(120f), widths[it] * 3 / 5).coerceAtMost(widths[it]) }
-        fun cut(level: Int) = shrinkable.sumOf { (widths[it] - maxOf(level, least.getValue(it))).coerceAtLeast(0) }
-        if (cut(0) >= -spare) {
-            var level = 0
-            var above = most * 2
-            while (above - level > 1) {
-                val middle = (level + above) / 2
-                if (cut(middle) >= -spare) level = middle else above = middle
-            }
-            shrinkable.forEach { widths[it] = minOf(widths[it], maxOf(level, least.getValue(it))) }
-            // The last pixel or two.
-            widths[shrinkable.maxBy { widths[it] }] += (available - widths.sum()).coerceAtLeast(0)
-        } else {
-            // It scrolls anyway: no text hides what is next to it.
-            shrinkable.forEach { if (!columns[it].wraps) widths[it] = minOf(widths[it], maxOf(px(120f), available / 2)) }
-            // When a column happens to end at the edge nothing would show that there are more, so the next one peeks out.
-            val ends = widths.runningReduce(Int::plus)
-            val last = ends.indexOfLast { it <= available + px(8f) }
-            val lack = if (last in 0 until widths.lastIndex) ends[last] - available + px(48f) else 0
-            if (lack > 0) (0..last).filter { it in shrinkable && widths[it] - lack >= px(120f) }.maxByOrNull { widths[it] }?.let { widths[it] -= lack }
-        }
+    } else if (spare < 0 && !shorten(widths, shrinkable, -spare, px(120f))) {
+        // When a column happens to end at the edge nothing would show that there are more, so the next one peeks out,
+        // at the cost of a text that is shortened already.
+        val ends = widths.runningReduce(Int::plus)
+        val last = ends.indexOfLast { it <= available + px(8f) }
+        val lack = if (last in 0 until widths.lastIndex) ends[last] - available + px(48f) else 0
+        if (lack > 0) (0..last).filter { it in shrinkable && (columns[it].wraps || widths[it] < natural[it].cell) && widths[it] - lack >= px(90f) }.maxByOrNull { widths[it] }?.let { widths[it] -= lack }
     }
     return widths
+}
+
+/** Rather shortens the longest texts than to scroll sideways for a small rest. Says whether that was enough. */
+private fun shorten(widths: IntArray, shrinkable: List<Int>, by: Int, min: Int): Boolean {
+    val least = shrinkable.associateWith { maxOf(min, widths[it] * 3 / 5).coerceAtMost(widths[it]) }
+    fun cut(level: Int) = shrinkable.sumOf { (widths[it] - maxOf(level, least.getValue(it))).coerceAtLeast(0) }
+    if (cut(0) < by) return false
+    var level = 0
+    var above = shrinkable.maxOf { widths[it] }
+    while (above - level > 1) {
+        val middle = (level + above) / 2
+        if (cut(middle) >= by) level = middle else above = middle
+    }
+    // The last pixel or two aren't cut.
+    val rest = cut(level) - by
+    shrinkable.forEach { widths[it] = minOf(widths[it], maxOf(level, least.getValue(it))) }
+    widths[shrinkable.maxBy { widths[it] }] += rest
+    return true
 }
 
 private fun isText(column: TableColumn) = column.align != CellAlign.END && column.field.type != FieldType.TIME && when (column.look) {
