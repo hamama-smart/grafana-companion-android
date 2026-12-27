@@ -64,7 +64,7 @@ fun HistogramPanel(props: PanelProps, modifier: Modifier = Modifier) {
     // A single count is called after its frame rather than its field.
     val items = remember(data, hidden, legend, fallback) {
         data.series.filter { !it.field.isHidden("legend") }.zip(seriesItems(data.series.map { it.field }, emptySet(), legend.calcs, fallback)) { s, item ->
-            LegendItem(s.name, item.color, item.values, s.name in hidden)
+            LegendItem(s.name, item.color, item.values, s.name in hidden, item.numbers)
         }
     }
     ChartFrame(items, legend, { chosen = isolate(it, names, hidden) }, { chosen = toggle(it, hidden) }, modifier, props.isExpanded) { m ->

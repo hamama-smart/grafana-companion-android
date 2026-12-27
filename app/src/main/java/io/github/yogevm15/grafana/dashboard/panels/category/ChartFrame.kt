@@ -55,13 +55,13 @@ internal fun ChartFrame(
         if (isShown && options.isRight && width >= 480.dp) {
             Row {
                 chart(Modifier.weight(1f).fillMaxHeight())
-                ChartLegend(items, options, onIsolate, onToggle, Modifier.padding(start = 12.dp).widthIn(max = width * 0.35f), maxHeight = room)
+                ChartLegend(items, options, onIsolate, onToggle, Modifier.padding(start = 12.dp).widthIn(max = width * 0.35f), maxHeight = room, isExpanded = isExpanded)
             }
         } else Column {
             chart(Modifier.weight(1f).fillMaxWidth())
             if (isShown) {
                 val share: Dp = room * if (options.isTable || isExpanded) 0.4f else 0.32f
-                ChartLegend(items, options, onIsolate, onToggle, Modifier.padding(top = 6.dp), maxHeight = share.coerceAtMost(if (isExpanded) 260.dp else 104.dp))
+                ChartLegend(items, options, onIsolate, onToggle, Modifier.padding(top = 6.dp), maxHeight = share.coerceAtMost(if (isExpanded) 260.dp else 104.dp), isExpanded = isExpanded)
             }
         }
     }
@@ -79,7 +79,8 @@ internal fun labelStyles(): LabelStyles {
 
 internal fun seriesItems(series: List<DisplayField>, hidden: Set<String>, calcs: List<String>, fallback: Color): List<LegendItem> =
     series.filter { !it.isHidden("legend") }.map { f ->
-        LegendItem(f.name, f.color.orElse(fallback), calcs.map { calcName(it) to f.display(reduce(f.field, it)).full }, f.name in hidden)
+        val results = calcs.map { calcName(it) to f.display(reduce(f.field, it)) }
+        LegendItem(f.name, f.color.orElse(fallback), results.map { (calc, value) -> calc to value.full }, f.name in hidden, results.map { it.second.numeric }, f.title)
     }
 
 /** Series with what they add up to; and when colors come from the values, what these mean. */

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="dash_timeseries_more">
+        <item quantity="one">+%d more</item>
+        <item quantity="other">+%d more</item>
+    </plurals>
+    <plurals name="dash_timeseries_series">
+        <item quantity="one">%d series</item>
+        <item quantity="other">%d series</item>
+    </plurals>
+    <string name="dash_timeseries_name">Name</string>
+    <string name="dash_timeseries_sort">Sort</string>
+    <string name="dash_timeseries_isolate">Show only this one</string>
+    <string name="dash_timeseries_show">Show</string>
+    <string name="dash_timeseries_hide">Hide</string>
+    <string name="dash_timeseries_hidden">Hidden</string>
+    <string name="dash_timeseries_show_all">Show all</string>
+    <string name="dash_timeseries_legend_hint">Tap to show only one. Hold to hide it.</string>
+    <string name="dash_timeseries_no_time">There’s no time in this data, so it can’t be drawn over time.</string>
+    <string name="dash_timeseries_no_numbers">There are no numbers in this data to draw.</string>
+    <string name="dash_timeseries_one_table">This chart needs all its data in one table.</string>
+    <string name="dash_timeseries_unsorted">The values of %s have to go up for a trend.</string>
+    <string name="dash_timeseries_no_values">There are no values in this time range</string>
+    <string name="dash_timeseries_outside">All data is outside of this time range</string>
+    <string name="dash_timeseries_zoom_to_data">Go to the data</string>
+    <string name="dash_timeseries_apply">Use this time range</string>
+    <string name="dash_timeseries_reset">Back to the whole chart</string>
+    <string name="dash_timeseries_links">Open a link</string>
+    <string name="dash_timeseries_summary">Chart with %1$s. %2$s</string>
+    <string name="dash_timeseries_summary_item">%1$s: last %2$s, lowest %3$s, highest %4$s.</string>
+    <string name="dash_timeseries_open">Open</string>
+    <string name="dash_timeseries_high">High</string>
+    <string name="dash_timeseries_low">Low</string>
+    <string name="dash_timeseries_close">Close</string>
+    <string name="dash_timeseries_volume">Volume</string>
+    <string name="dash_timeseries_change">Change</string>
+</resources>
