@@ -102,8 +102,8 @@ class LiveDashboard(
         val interpolator: Interpolator,
         val adHocFilters: Map<String, List<AdHocFilter>>,
         val panels: Map<String, PlacedPanel>,
-        /** False while only what is remembered shows. */
-        val isFresh: Boolean,
+        /** False while only what is remembered shows, or it isn't known yet which panels there are. */
+        val isReady: Boolean,
         /** Variables that are still loading. */
         val busy: Set<String>,
     )
@@ -349,7 +349,8 @@ class LiveDashboard(
             )
         }
         env.value = Env(
-            version, dashboard, references, range, moment, window, zone, values, interpolator, variables.adHocFilters(), placed, isFresh, busy,
+            version, dashboard, references, range, moment, window, zone, values, interpolator, variables.adHocFilters(), placed,
+            isReady = isFresh && arrangedFor?.first() == version, busy = busy,
         )
         announce()
     }
@@ -649,7 +650,7 @@ class LiveDashboard(
             // Some queries only run for certain values.
             val queries = placed.panel.queries.map { it.refId }
             val request = Request(env.version, env.moment, env.range, env.zone, placed.scoped, queries, values, queryWidth(placed), attempt.value)
-            return Ask(placed, env, request, !env.isFresh || used.any { it in env.busy })
+            return Ask(placed, env, request, !env.isReady || used.any { it in env.busy })
         }
 
         /** Stays as it was asked for until the number of points would be a very different one. */
@@ -776,7 +777,7 @@ class LiveDashboard(
         var lastMoment: Moment? = null
         var last: List<Any?>? = null
         combine(isShown, env, switches) { shown, env, switches ->
-            if (!shown || env == null || !env.isFresh || env.busy.isNotEmpty()) return@combine null
+            if (!shown || env == null || !env.isReady || env.busy.isNotEmpty()) return@combine null
             Triple(listOf(env.version, env.moment, env.range, env.zone, env.variables.map { it.choice }, switches), env, switches)
         }.distinctUntilChangedBy { it?.first }.collectLatest { now ->
             val (key, env, switches) = now ?: return@collectLatest
