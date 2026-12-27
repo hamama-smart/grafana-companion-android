@@ -1,0 +1,80 @@
+package io.github.yogevm15.grafana.dashboard
+
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.createFontFamilyResolver
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.sp
+import androidx.test.core.app.ApplicationProvider
+import io.github.yogevm15.grafana.dashboard.field.FieldEnv
+import io.github.yogevm15.grafana.dashboard.field.processFields
+import io.github.yogevm15.grafana.dashboard.frame.Field
+import io.github.yogevm15.grafana.dashboard.frame.FieldType
+import io.github.yogevm15.grafana.dashboard.frame.Frame
+import io.github.yogevm15.grafana.dashboard.model.parseFieldConfigSource
+import io.github.yogevm15.grafana.dashboard.panels.timeseries.ChartLayout
+import io.github.yogevm15.grafana.dashboard.panels.timeseries.ChartText
+import io.github.yogevm15.grafana.dashboard.panels.timeseries.Horizontal
+import io.github.yogevm15.grafana.dashboard.panels.timeseries.layOut
+import io.github.yogevm15.grafana.dashboard.panels.timeseries.place
+import io.github.yogevm15.grafana.dashboard.panels.timeseries.timeLabels
+import io.github.yogevm15.grafana.dashboard.panels.timeseries.timeSource
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** Where things go in charts of odd sizes, with texts as wide as they really are. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35])
+class ChartLayoutTest {
+    private val density = Density(2f)
+    private val style = TextStyle(fontSize = 11.sp, lineHeight = 16.sp)
+
+    private fun measurer(density: Density) = TextMeasurer(createFontFamilyResolver(ApplicationProvider.getApplicationContext<android.content.Context>()), density, LayoutDirection.Ltr)
+    private fun show(frames: List<Frame>, config: String, type: String) =
+        processFields(frames, parseFieldConfigSource(JSONObject(config)), FieldEnv(false, UTC, panelType = type))
+
+    private fun layout(frames: List<Frame>, width: Int, height: Int = 160, config: String = "{}", from: Long = NOW - 6 * HOUR, to: Long = NOW, density: Density = this.density): ChartLayout {
+        val chart = place(timeSource(show(frames, config, "timeseries")), emptySet())
+        val size = Size(width * density.density, height * density.density)
+        return layOut(chart, null, Horizontal(from.toDouble(), to.toDouble(), UTC), from.toDouble(), to.toDouble(), size, ChartText(measurer(density), style, Color.Black, Color.Black), density)
+    }
+
+    private fun ChartLayout.values() = axes.single().labels.map { it.layoutInput.text.text }.filter { it.isNotEmpty() }
+
+    @Test fun `half of a number is never on an axis`() {
+        val counter = series("requests" to List(30) { it * 1_000_000.0 })
+        assertEquals("30000000", layout(counter, 400).values().last())
+        assertEquals("30 Mil", layout(counter, 150).values().last())
+        for (width in 60..400 step 20) for (unit in listOf("none", "bytes", "reqps", "s")) {
+            val layout = layout(counter, width, config = """{"defaults":{"unit":"$unit"}}""")
+            assertTrue("$width $unit ${layout.values()}", layout.axes.single().labels.none { it.hasVisualOverflow })
+        }
+    }
+
+    @Test fun `large text leaves an axis more than its zero`() {
+        val layout = layout(series("a" to List(30) { it.toDouble() }), 366, 146, density = Density(2f, 2f))
+        assertTrue("${layout.values()}", layout.values().size > 1)
+    }
+
+    @Test fun `times are evenly spaced`() {
+        for (hours in listOf(1, 3, 5, 6, 12, 24, 50, 96, 200)) for (width in 120..400 step 20) for (scale in listOf(1f, 1.5f, 2f)) {
+            val from = NOW - hours * HOUR
+            val layout = layout(listOf(Frame(fields = listOf(times(30, from), Field("a", FieldType.NUMBER, List(30) { it.toDouble() })))), width, from = from, density = Density(2f, scale))
+            val shown = layout.timeLabels(0, 24f).map { it.first }
+            val at = layout.rows[0].ticks.filter { (_, text) -> shown.any { it === text } }.map { it.first }
+            val gaps = at.zipWithNext { a, b -> b - a }.distinct()
+            assertTrue("$hours h, $width dp, $scale: ${shown.map { it.layoutInput.text }}", gaps.size <= 1)
+        }
+    }
+
+}
