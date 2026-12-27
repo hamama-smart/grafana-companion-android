@@ -217,7 +217,8 @@ internal class TileLayer(
     var isOffline by mutableStateOf(false)
         private set
     private val jobs = HashMap<Tile, Job>()
-    private val failedAt = HashMap<Tile, Long>()
+    /** When each failed last, or null when it may be tried again at once. */
+    private val failedAt = HashMap<Tile, Long?>()
     private val fades = Fades<Tile>()
     private var hasLoaded = false
 
@@ -245,6 +246,7 @@ internal class TileLayer(
         val wanted = tiles.toSet()
         val gone = jobs.keys - wanted
         gone.forEach { jobs.remove(it)?.cancel() }
+        failedAt.entries.removeAll { it.value == null && it.key !in wanted }
         val now = SystemClock.elapsedRealtime()
         for (tile in tiles) {
             if (tile in jobs || picture(tile) != null || failedAt[tile]?.let { now - it < RETRY_MS } == true) continue
@@ -254,7 +256,9 @@ internal class TileLayer(
                     store.load(source, tile, size, density)
                     fades.start(tile)
                     hasLoaded = true
-                    failedAt.clear()
+                    // The way there is open again, so the others needn't wait. They aren't forgotten, or their places would stay empty.
+                    failedAt.remove(tile)
+                    failedAt.keys.forEach { failedAt[it] = null }
                     isOffline = false
                 } catch (e: CancellationException) {
                     throw e
