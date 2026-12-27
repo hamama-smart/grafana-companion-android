@@ -77,6 +77,9 @@ internal fun JSONObject.with(vararg changes: Pair<String, Any?>): JSONObject {
 }
 
 internal object SqlDialect : Dialect() {
+    /** Without a setting, Grafana's own SQL sources take a point a minute at most. Others have a [Dialect] of their own. */
+    override fun minInterval(source: DataSourceInfo) = super.minInterval(source) ?: "1m"
+
     override fun prepare(query: SourceQuery, all: List<SourceQuery>, env: QueryEnv): JSONObject? {
         val sql = query.model.text("rawSql")?.takeIf { it.isNotBlank() } ?: return null
         return query.model.with("rawSql" to env.fill(sql, "sql"))

@@ -207,7 +207,7 @@ class QueryRunnerTest {
             assertEquals("range", it.getString("queryType"))
             assertEquals(1000, it.getInt("maxLines"))
         }
-        assertEquals("select * where h in ('a','b''c') and i = 5s", first("sql", """{"rawSql":"select * where h in (${'$'}h) and i = ${'$'}__interval"}""").getString("rawSql"))
+        assertEquals("select * where h in ('a','b''c') and i = 1m", first("sql", """{"rawSql":"select * where h in (${'$'}h) and i = ${'$'}__interval"}""").getString("rawSql"))
         assertEquals("""(h:("a" OR "b'c")) AND k:"x"""", first("es", """{"query":"h:${'$'}h","metrics":[]}""", filter).getString("query"))
         first("influx", """{"query":"select /${'$'}h/ group by time(${'$'}__interval)","rawQuery":true,"alias":"${'$'}one"}""", filter).let {
             assertEquals("select /(a|b'c)/ group by time(\$__interval)", it.getString("query"))
