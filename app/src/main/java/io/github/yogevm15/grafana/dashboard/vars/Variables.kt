@@ -309,9 +309,11 @@ class Variables(
             is Variable.DataSource -> {
                 val regex = variable.regex?.takeIf { it.isNotEmpty() }?.let { JsRegex.parse(vars.replace(it, format = "regex")) }
                 val type = RENAMED_PLUGINS[variable.pluginId] ?: variable.pluginId
+                // Whichever is the default, for dashboards that were saved with it.
+                val takesDefault = variable.current.values.singleOrNull() == DEFAULT.value && regex?.matches(DEFAULT.value) != false
                 Loaded(
                     sources().all.filter { it.uid.isNotEmpty() && (RENAMED_PLUGINS[it.type] ?: it.type) == type && regex?.matches(it.name) != false }
-                        .sortedBy { it.name.lowercase() }.map { Option(it.name, it.uid) },
+                        .sortedBy { it.name.lowercase() }.flatMap { listOfNotNull(Option(it.name, it.uid), DEFAULT.takeIf { _ -> takesDefault && it.isDefault }) },
                 )
             }
             is Variable.GroupBy -> {
@@ -397,6 +399,7 @@ class Variables(
     private fun baseFilters(name: String) = (variables[name] as? Variable.AdHoc)?.baseFilters.orEmpty().filter { it.isComplete }
 
     private companion object {
+        val DEFAULT = Option("default", "default")
         val RENAMED_PLUGINS = mapOf(
             "postgres" to "grafana-postgresql-datasource", "testdata" to "grafana-testdata-datasource",
             "pyroscope" to "grafana-pyroscope-datasource", "phlare" to "grafana-pyroscope-datasource",
