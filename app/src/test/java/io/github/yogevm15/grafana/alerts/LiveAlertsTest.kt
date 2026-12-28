@@ -220,6 +220,17 @@ class LiveAlertsTest {
         assertEquals(501, live.state.value.rules!!.size)
     }
 
+    @Test fun `asks Grafana 8 for the rules of a data source by its number`() = runTest {
+        server["api/frontend/settings"] = """{"datasources":{"P":{"id":7,"uid":"prom","name":"P","type":"prometheus","meta":{"backend":true}}}}"""
+        server["api/prometheus/7/api/v1/rules"] = groups(down("Disk"))
+        server.fail("api/prometheus/prom/api/v1/rules", 400, "invalid recipient (datasource) identifier format. Only integer is expected")
+        val live = alerts()
+        watch(live)
+        loaded(live)
+        until("the rule") { live.state.value.rules.orEmpty().any { it.name == "Disk" } }
+        assertEquals(emptyList<Any>(), live.state.value.brokenSources)
+    }
+
     @Test fun `older servers say more in their listing`() = runTest {
         server["api/prometheus/grafana/api/v1/rules"] = """{"data":{"groups":[{"name":"g","file":"Shop","rules":[{"name":"One","state":"firing","health":"ok","type":"alerting","alerts":[{"state":"Alerting","labels":{}}]},
             {"name":"Two","state":"inactive","health":"ok","type":"alerting","alerts":[]}]}]}}"""

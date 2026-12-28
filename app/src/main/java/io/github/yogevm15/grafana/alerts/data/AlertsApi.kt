@@ -46,7 +46,13 @@ internal class AlertsApi(private val rest: GrafanaRest, private val clock: () ->
         var token: String? = null
         do {
             val page = if (!source.isGrafana) "" else "?group_limit=$PAGE" + token?.let { "&group_next_token=" + percentEncode(it) }.orEmpty()
-            val answer = rest.getObject("api/prometheus/${percentEncode(source.uid)}/api/v1/rules$page")
+            val answer = try {
+                rest.getObject("api/prometheus/${percentEncode(source.uid)}/api/v1/rules$page")
+            } catch (e: HttpStatusException) {
+                // "Only integer is expected", says Grafana 8.
+                if (e.code != 400 || source.number == null || "integer" !in e.message.orEmpty()) throw e
+                rest.getObject("api/prometheus/${source.number}/api/v1/rules")
+            }
             val more = withContext(work) { parseRuleGroups(answer, source) }
             rules += more
             token = answer.obj("data")?.text("groupNextToken")?.takeIf { it != token && more.isNotEmpty() }

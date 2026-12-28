@@ -6,7 +6,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /** Who evaluates rules: Grafana itself, or a data source such as Prometheus, Mimir or Loki. */
-data class RuleSource(/** "grafana", or the data source's UID. */ val uid: String, val name: String, val type: String) {
+data class RuleSource(
+    /** "grafana", or the data source's UID. */
+    val uid: String, val name: String, val type: String,
+    /** The only name Grafana 8 knows it by when it's asked for its rules. */
+    val number: Long? = null,
+) {
     val isGrafana: Boolean get() = uid == GRAFANA
 
     companion object { const val GRAFANA = "grafana" }

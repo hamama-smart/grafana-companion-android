@@ -245,7 +245,7 @@ class LiveAlerts internal constructor(
     }
 
     private suspend fun loadSource(source: DataSourceInfo) {
-        val from = RuleSource(source.uid, source.name, source.type)
+        val from = RuleSource(source.uid, source.name, source.type, source.number)
         val started = ++step
         try {
             val answer = withTimeoutOrNull(SOURCE_TIMEOUT_MS) { api.rules(from) }
@@ -441,7 +441,7 @@ class LiveAlerts internal constructor(
                 try {
                     if (source != RuleSource.GRAFANA) {
                         val info = sources.firstOrNull { it.uid == source } ?: return@coroutineScope null
-                        hold(source, api.rules(RuleSource(info.uid, info.name, info.type)), started)
+                        hold(source, api.rules(RuleSource(info.uid, info.name, info.type, info.number)), started)
                     } else if (id.uid == null) {
                         hold(source, api.rules(AlertsApi.GRAFANA), started)
                     } else {

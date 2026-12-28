@@ -92,6 +92,22 @@ class GrafanaApiClientTest {
     }
 
     @Test
+    fun `stars by number on Grafana 8`() = runBlocking {
+        val asked = mutableListOf<String>()
+        answer { request ->
+            asked += "${request.method} ${request.path}"
+            when {
+                "stars/dashboard/uid" in request.path!! -> MockResponse().setResponseCode(404).setBody("""{"message":"Not found"}""")
+                request.path == "/api/dashboards/uid/abc" -> MockResponse().setBody("""{"meta":{},"dashboard":{"id":17,"uid":"abc"}}""")
+                else -> MockResponse().setBody("""{"message":"Dashboard starred!"}""")
+            }
+        }
+        api.setStarred(base, "abc", true)
+        api.setStarred(base, "abc", false)
+        assertEquals(listOf("POST /api/user/stars/dashboard/17", "DELETE /api/user/stars/dashboard/17"), asked.filter { "17" in it })
+    }
+
+    @Test
     fun `alerts the user may not see are not an error`() = runBlocking {
         answer { MockResponse().setResponseCode(403).setBody("""{"message":"Forbidden"}""") }
         assertNull(api.firingAlerts(base))

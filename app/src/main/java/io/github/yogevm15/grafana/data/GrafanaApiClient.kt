@@ -59,8 +59,16 @@ class GrafanaApiClient(val http: SessionHttp) {
     }
 
     suspend fun setStarred(baseUrl: HttpUrl, dashboardUid: String, starred: Boolean) {
-        val url = baseUrl.newBuilder().addPathSegments("api/user/stars/dashboard/uid").addPathSegment(dashboardUid).build()
-        call(baseUrl, if (starred) "POST" else "DELETE", url)
+        val method = if (starred) "POST" else "DELETE"
+        try {
+            call(baseUrl, method, baseUrl.newBuilder().addPathSegments("api/user/stars/dashboard/uid").addPathSegment(dashboardUid).build())
+        } catch (e: GrafanaApiException) {
+            if (e.statusCode != 404) throw e
+            // Grafana 8 only knows them by number.
+            val (_, body) = call(baseUrl, "GET", baseUrl.newBuilder().addPathSegments("api/dashboards/uid").addPathSegment(dashboardUid).build())
+            val id = parsing { JSONObject(body).getJSONObject("dashboard").getLong("id") }
+            call(baseUrl, method, "api/user/stars/dashboard/$id")
+        }
     }
 
     /** The alerts firing now, or null when the user may not see them. */
