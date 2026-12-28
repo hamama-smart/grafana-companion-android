@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.util.AndroidRuntimeException
 import android.webkit.CookieManager
+import android.webkit.ValueCallback
 import android.webkit.WebView
 import androidx.test.core.app.ApplicationProvider
 import io.github.yogevm15.grafana.data.GrafanaApiClient
@@ -36,6 +37,7 @@ import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowLooper
 import org.robolectric.shadows.ShadowWebView
+import org.robolectric.util.ReflectionHelpers
 
 /** What Android and the state of the phone decide. */
 @RunWith(RobolectricTestRunner::class)
@@ -80,6 +82,49 @@ class PhoneTest {
         companion object {
             @JvmStatic @Implementation fun getInstance(): CookieManager = throw AndroidRuntimeException("Failed to load WebView provider: No WebView installed")
         }
+    }
+
+    /** As before version 75: whoever asks for them isn't told of cookies with SameSite. */
+    @Implements(CookieManager::class)
+    class OldCookies {
+        companion object {
+            private val all = mutableMapOf<String, String>()
+            private val manager by lazy { ReflectionHelpers.callConstructor(TheCookies::class.java) }
+            @JvmStatic @Implementation fun getInstance(): CookieManager = manager
+        }
+
+        class TheCookies : CookieManager() {
+            override fun setCookie(url: String, value: String) {
+                val name = value.substringBefore('=')
+                if ("Max-Age=0" in value) all.remove(name) else all[name] = value
+            }
+            override fun getCookie(url: String): String? = all.values.filter { "SameSite" !in it }.joinToString("; ") { it.substringBefore(';') }.ifEmpty { null }
+            override fun setAcceptCookie(accept: Boolean) = Unit
+            override fun acceptCookie() = true
+            override fun setAcceptThirdPartyCookies(webview: WebView, accept: Boolean) = Unit
+            override fun acceptThirdPartyCookies(webview: WebView) = true
+            override fun setCookie(url: String, value: String, callback: ValueCallback<Boolean>?) = setCookie(url, value)
+            @Deprecated("") override fun removeSessionCookie() = Unit
+            override fun removeSessionCookies(callback: ValueCallback<Boolean>?) = Unit
+            @Deprecated("") override fun removeAllCookie() = Unit
+            override fun removeAllCookies(callback: ValueCallback<Boolean>?) = Unit
+            override fun hasCookies() = all.isNotEmpty()
+            @Deprecated("") override fun removeExpiredCookie() = Unit
+            override fun flush() = Unit
+        }
+    }
+
+    @Test
+    @Config(shadows = [OldCookies::class])
+    fun `an old WebView keeps the session too`() {
+        val cookies = WebViewCookieStore()
+        cookies.setCookie("http://a.local/login", "grafana_session=abc; Path=/; Max-Age=2592000; HttpOnly; SameSite=Lax")
+        cookies.setCookie("http://a.local/login", "grafana_session_expiry=1; Path=/; Max-Age=2592000; SameSite=Lax")
+        assertEquals("grafana_session=abc; grafana_session_expiry=1", cookies.getCookieHeader("http://a.local/"))
+        cookies.setCookie("http://a.local/login", "grafana_session=def; Path=/; Max-Age=2592000; HttpOnly; SameSite=Lax")
+        assertEquals("a new one", "grafana_session=def; grafana_session_expiry=1", cookies.getCookieHeader("http://a.local/"))
+        cookies.setCookie("http://a.local/", "grafana_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax")
+        assertEquals("signed out", "grafana_session_expiry=1", cookies.getCookieHeader("http://a.local/"))
     }
 
     @Implements(WebView::class)

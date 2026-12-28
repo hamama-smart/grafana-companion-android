@@ -16,6 +16,8 @@
 - A dashboard loads again when you come back to it after more than five minutes, so that old numbers never look like new ones.
 - One slow data source no longer holds up the rest of the app, and very large answers get a message instead of ending it.
 - The server address and names of dashboards no longer move to a new phone with Android's backup.
+- Signing in works on phones with an outdated WebView, such as a fresh Android 8.
+- Stars, and rules of data sources, work on Grafana 8 too.
 - Fixed a crash when a text in the assistant's message field was tapped twice, and when a server lists a model twice.
 
 ## 1.0.0

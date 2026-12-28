@@ -42,7 +42,12 @@ class WebViewCookieStore : SessionCookieStore {
     override fun getCookieHeader(url: String): String? = cookieManager.let { if (it == null) memoryOf(url).getCookieHeader(url) else it.getCookie(url) }
 
     override fun setCookie(url: String, setCookieHeader: String) {
-        cookieManager?.setCookie(url, setCookieHeader) ?: memoryOf(url).setCookie(url, setCookieHeader)
+        val manager = cookieManager ?: return memoryOf(url).setCookie(url, setCookieHeader)
+        manager.setCookie(url, setCookieHeader)
+        // WebViews before version 75 keep cookies with SameSite, but don't give them to the app. Grafana's session is one.
+        val name = setCookieHeader.substringBefore('=').trim()
+        val kept = manager.getCookie(url).orEmpty().split(';').any { it.substringBefore('=').trim() == name }
+        if (!kept && SAME_SITE.containsMatchIn(setCookieHeader)) manager.setCookie(url, setCookieHeader.replace(SAME_SITE, ""))
     }
 
     override fun flush() {
@@ -57,6 +62,8 @@ class WebViewCookieStore : SessionCookieStore {
         manager.flush()
     }
 }
+
+private val SAME_SITE = Regex(";\\s*SameSite\\s*=[^;]*", RegexOption.IGNORE_CASE)
 
 /** Holds the cookies of a session that is being signed out, apart from the shared store. */
 internal class MemoryCookieStore(cookieHeader: String? = null) : SessionCookieStore {
