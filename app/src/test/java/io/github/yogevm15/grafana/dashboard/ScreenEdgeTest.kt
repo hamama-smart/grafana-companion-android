@@ -5,15 +5,21 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.isPopup
@@ -26,12 +32,15 @@ import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import io.github.yogevm15.grafana.LeaveNothingBehind
+import io.github.yogevm15.grafana.assistant.engine.Series
+import io.github.yogevm15.grafana.assistant.ui.chart.TimeSeriesChart
 import io.github.yogevm15.grafana.dashboard.frame.Field
 import io.github.yogevm15.grafana.dashboard.frame.FieldType
 import io.github.yogevm15.grafana.dashboard.frame.Frame
 import io.github.yogevm15.grafana.dashboard.model.Panel
 import io.github.yogevm15.grafana.dashboard.panels.PANEL_TYPES
 import io.github.yogevm15.grafana.dashboard.panels.geomap.TileStore
+import java.time.ZoneId
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -80,14 +89,16 @@ class ScreenEdgeTest {
         rule.waitForIdle()
     }
 
-    private fun check(panel: Panel, frames: List<Frame>, isExpanded: Boolean = false, y: Float = 150f, before: () -> Unit = {}) {
+    private fun check(panel: Panel, frames: List<Frame>, isExpanded: Boolean = false, y: Float = 150f, before: () -> Unit = {}) = check(y, before) {
+        PANEL_TYPES.getValue(panel.type).view(props(panel, frames, isExpanded = isExpanded), Modifier.fillMaxSize())
+    }
+
+    private fun check(y: Float = 150f, before: () -> Unit = {}, content: @Composable () -> Unit) {
         rule.setContent {
             Themed(Look.LIGHT) {
                 CompositionLocalProvider(LocalHapticFeedback provides haptics) {
                     Box {
-                        Box(Modifier.height(320.dp).testTag("panel")) {
-                            PANEL_TYPES.getValue(panel.type).view(props(panel, frames, isExpanded = isExpanded), Modifier.fillMaxSize())
-                        }
+                        Box(Modifier.height(320.dp).testTag("panel")) { content() }
                     }
                 }
             }
@@ -128,6 +139,23 @@ class ScreenEdgeTest {
     @Test fun heatmap() = check(panel("heatmap"), listOf(Frame(fields = listOf(times(20)) + listOf(1, 2, 5).map { b -> Field("$b", FieldType.NUMBER, List(20) { (it * b % 7).toDouble() }) })))
     @Test fun `state timeline`() = check(panel("state-timeline"), listOf(Frame(fields = listOf(times(6), texts("api", "up", "up", "down", "up", "up", "down")))))
     @Test fun treemap() = check(panel("marcusolsson-treemap-panel"), listOf(Frame(fields = listOf(texts("n", "one", "two", "three"), numbers("v", 5, 4, 3)))))
+
+    @Test fun `the assistant's chart`() {
+        val start = 1_798_000_000_000
+        val times = LongArray(60) { start + it * 60_000L }
+        var picked by mutableStateOf<Long?>(null)
+        check {
+            TimeSeriesChart(
+                listOf(Series("a", times, DoubleArray(60) { it.toDouble() })), listOf(Color.Blue), emptySet(), times.first(), times.last(), null, null,
+                stacked = false, bars = false, ZoneId.of("UTC"), { picked }, { picked = it }, Modifier.fillMaxSize(),
+            )
+        }
+        // A tap there is still one.
+        picked = null
+        rule.onNodeWithTag("panel").performTouchInput { click(Offset(390f, 150f)) }
+        settle()
+        assertTrue("$picked", picked in times.takeLast(6))
+    }
 
     private val places = listOf(Frame(fields = listOf(numbers("lat", 41.9, 59.9, 50.7), numbers("lon", 12.5, 10.7, 7.1), numbers("value", 1, 2, 3))))
     private val map = panel("geomap", """{"view":{"id":"fit"},"basemap":{"type":"default"},"layers":[{"type":"markers","name":"Places","location":{"mode":"auto"},"config":{}}]}""")

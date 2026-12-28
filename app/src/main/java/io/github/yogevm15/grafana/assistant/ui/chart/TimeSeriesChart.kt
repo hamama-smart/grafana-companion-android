@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -35,6 +36,7 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.assistant.engine.Series
+import io.github.yogevm15.grafana.dashboard.chart.rememberScreenEdges
 import java.time.ZoneId
 import kotlin.math.abs
 
@@ -64,6 +66,7 @@ fun TimeSeriesChart(
     val measurer = rememberTextMeasurer()
     val label = MaterialTheme.typography.labelMedium.copy(color = scheme.onSurfaceVariant, textDirection = TextDirection.Ltr)
     val haptics = LocalHapticFeedback.current
+    val edges = rememberScreenEdges()
     // A data source may answer with more than was asked for. The next point on each side is kept for the line that leads to it.
     val series = remember(all, from, to, bars) { all.map { it.within(from, to, if (bars) 0 else 1) } }
     val shown = remember(series, hidden) { series.indices.filter { it !in hidden } }
@@ -90,7 +93,8 @@ fun TimeSeriesChart(
         val tickLabels = remember(axis, unit, decimals, label) { axisLabels(axis.ticks, unit, decimals).map { measurer.measure(it, label, maxLines = 1) } }
         Spacer(
             modifier
-                .pointerInput(start, span, tickLabels) {
+                .then(edges.place)
+                .pointerInput(start, span, tickLabels, edges) {
                     fun pick(x: Float) {
                         val left = (tickLabels.maxOfOrNull { it.size.width } ?: 0) + 8.dp.toPx()
                         val t = start + ((x - left) / (size.width - left - 8.dp.toPx())).coerceIn(0f, 1f).toDouble() * span
@@ -102,6 +106,14 @@ fun TimeSeriesChart(
                     }
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        // A tap picks a point, or puts the crosshair away.
+                        fun tap() = if (currentPicked() == null) pick(down.position.x) else currentPick(null)
+                        if (down.position in edges) {
+                            // What goes sideways from there is the way back.
+                            val up = waitForUpOrCancellation()
+                            if (up != null && (up.position - down.position).getDistance() < viewConfiguration.touchSlop) tap()
+                            return@awaitEachGesture
+                        }
                         var moved = false
                         // Up and down still scrolls the chat.
                         val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume(); moved = true }
@@ -109,8 +121,7 @@ fun TimeSeriesChart(
                             pick(drag.position.x)
                             horizontalDrag(drag.id) { it.consume(); pick(it.position.x) }
                         } else if (!moved && currentEvent.changes.all { !it.pressed && !it.isConsumed && abs(it.position.y - down.position.y) < viewConfiguration.touchSlop }) {
-                            // A tap picks a point, or puts the crosshair away.
-                            if (currentPicked() == null) pick(down.position.x) else currentPick(null)
+                            tap()
                         }
                     }
                 }
