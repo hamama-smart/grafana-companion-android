@@ -8,11 +8,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.LinearGradientShader
 import androidx.compose.ui.graphics.Matrix
+import androidx.compose.ui.graphics.Paint as SheetPaint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.PathFillType
@@ -55,7 +58,7 @@ class SvgPicture internal constructor(
     private val box: Rect,
     private val marks: List<SvgMark>,
 ) {
-    internal val weight: Int get() = 1 + marks.size
+    internal val weight: Int get() = 1 + marks.sumOf { it.weight }
 
     internal fun draw(scope: DrawScope, size: Size, tint: Color?, alpha: Float) {
         val scale = minOf(size.width / box.width, size.height / box.height)
@@ -118,7 +121,43 @@ private fun Ink.color(tint: Color?): Color = when (this) {
 private fun Ink.brush(tint: Color?): Brush = if (this is Ink.Shaded) brush else SolidColor(color(tint))
 
 internal sealed interface SvgMark {
+    val weight: Int get() = 1
     fun draw(scope: DrawScope, tint: Color?, alpha: Float)
+}
+
+/** Draws [content] on a sheet of its own, which is then put on the rest. */
+private inline fun DrawScope.onSheet(box: Rect, mode: BlendMode = BlendMode.SrcOver, filter: ColorFilter? = null, content: () -> Unit) {
+    drawContext.canvas.saveLayer(box, SheetPaint().apply { blendMode = mode; colorFilter = filter })
+    content()
+    drawContext.canvas.restore()
+}
+
+/** Shows of [marks] as much as [mask] is bright, or as it is opaque. */
+private class MaskedMark(val marks: List<SvgMark>, val mask: List<SvgMark>, val box: Rect, val isByAlpha: Boolean) : SvgMark {
+    override val weight: Int get() = 1 + marks.sumOf { it.weight } + mask.sumOf { it.weight }
+
+    override fun draw(scope: DrawScope, tint: Color?, alpha: Float) = with(scope) {
+        onSheet(box) {
+            for (mark in marks) mark.draw(this, tint, alpha)
+            onSheet(box, BlendMode.DstIn, if (isByAlpha) null else BRIGHTNESS) {
+                // On black, what is half transparent is half as bright.
+                if (!isByAlpha) drawRect(Color.Black, box.topLeft, box.size)
+                for (mark in mask) mark.draw(this, null, 1f)
+            }
+        }
+    }
+
+    private companion object {
+        val BRIGHTNESS = ColorFilter.colorMatrix(ColorMatrix(FloatArray(20).also { it[15] = 0.2126f; it[16] = 0.7152f; it[17] = 0.0722f }))
+    }
+}
+
+private class FilteredMark(val marks: List<SvgMark>, val filter: ColorFilter, val box: Rect) : SvgMark {
+    override val weight: Int get() = 1 + marks.sumOf { it.weight }
+
+    override fun draw(scope: DrawScope, tint: Color?, alpha: Float) = with(scope) {
+        onSheet(box, filter = filter) { for (mark in marks) mark.draw(this, tint, alpha) }
+    }
 }
 
 private class ShapeMark(
@@ -214,7 +253,7 @@ private fun readTree(text: String): Node? {
 }
 
 /** What an element has from those around it. */
-private class Inherited(
+private data class Inherited(
     val values: Map<String, String>, val place: Affine, val alpha: Float, val clip: Path?, val uses: Int = 0,
 )
 
@@ -232,7 +271,9 @@ private const val NO_COLOR = "\u0000"
 private class SvgReader(private val root: Node) {
     private val ids = HashMap<String, Node>().also { ids -> root.all().forEach { n -> n.attributes["id"]?.let { ids.putIfAbsent(it, n) } } }
     private val rules = root.all().filter { it.name == "style" }.flatMap { cssRules(it.text.toString()) }.toList()
-    private val marks = ArrayList<SvgMark>()
+    private var marks = ArrayList<SvgMark>()
+    /** What a mask or filter covers. */
+    private var whole = Rect.Zero
     /** Counts what is visited, for `use` can multiply it without end. */
     private var steps = 0
 
@@ -242,6 +283,7 @@ private class SvgReader(private val root: Node) {
         val height = length(root.attributes["height"], 0f).takeIf { it > 0 }
         val box = view?.let { Rect(Offset(it[0], it[1]), Size(it[2], it[3])) } ?: Rect(0f, 0f, width ?: 300f, height ?: 150f)
         val ratio = box.width / box.height
+        whole = box
         val style = styleOf(root)
         // On a web page, the style of an icon wins over the color its file has as a whole.
         val fill = style["fill"]
@@ -279,17 +321,59 @@ private class SvgReader(private val root: Node) {
         val alpha = around.alpha * opacity(style["opacity"])
         val clip = clipOf(style["clip-path"], place)?.let { own -> around.clip?.let { Path().apply { op(own, it, PathOperation.Intersect) } } ?: own } ?: around.clip
         val here = Inherited(values, place, alpha, clip, around.uses)
+        val filter = filterOf(style["filter"])
+        val mask = maskOf(style["mask"], here)
+        if (filter == null && mask == null) return draw(node, here, style, box)
+        var drawn = collected { draw(node, here, style, box) }
+        if (drawn.isEmpty()) return
+        if (filter != null) drawn = listOf(FilteredMark(drawn, filter, whole))
+        marks += if (mask != null) MaskedMark(drawn, mask.first, whole, mask.second) else drawn.single()
+    }
+
+    /** What [draw] would add to the picture. */
+    private inline fun collected(draw: () -> Unit): List<SvgMark> {
+        val before = marks
+        val inside = ArrayList<SvgMark>()
+        marks = inside
+        try {
+            draw()
+        } finally {
+            marks = before
+        }
+        return inside
+    }
+
+    /** What is in a mask, and whether it counts by how opaque it is. Null when there is none, or one that can't be drawn: better too much of the picture than none of it. */
+    private fun maskOf(value: String?, here: Inherited): Pair<List<SvgMark>, Boolean>? {
+        val node = reference(value)?.takeIf { it.name == "mask" } ?: return null
+        if (here.uses >= 8 || node.attributes["maskContentUnits"] == "objectBoundingBox" || node.all().any { it.name == "image" || it.name == "foreignObject" }) return null
+        val style = styleOf(node)
+        val inside = Inherited(mapOf("fill" to "black") + style.filterKeys { it in HANDED_DOWN }, here.place, 1f, null, here.uses + 1)
+        return collected { node.children.forEach { visit(it, inside, whole) } } to (style["mask-type"] == "alpha")
+    }
+
+    /** Only those that change nothing but colors. */
+    private fun filterOf(value: String?): ColorFilter? {
+        val step = reference(value)?.takeIf { it.name == "filter" }?.children?.singleOrNull()?.takeIf { it.name == "feColorMatrix" } ?: return null
+        if (step.attributes["type"].let { it != null && it != "matrix" }) return null
+        val values = step.attributes["values"]?.let(::numbers)?.takeIf { it.size == 20 } ?: return null
+        // The last of each row is added, and Android counts it up to 255.
+        return ColorFilter.colorMatrix(ColorMatrix(FloatArray(20) { if (it % 5 == 4) values[it] * 255 else values[it] }))
+    }
+
+    private fun draw(node: Node, here: Inherited, style: Map<String, String>, box: Rect) {
+        val (values, place, alpha, clip) = here
         when (node.name) {
             "g", "a", "switch" -> node.children.forEach { visit(it, here, box) }
             "svg" -> inner(node, here, length(style["x"], box.width), length(style["y"], box.height), style, box)
             "use" -> {
                 val target = ids[style["href"].orEmpty().removePrefix("#")] ?: return
-                if (around.uses >= 8) return
+                if (here.uses >= 8) return
                 val x = length(style["x"], box.width)
                 val y = length(style["y"], box.height)
-                val inside = Inherited(values, place, alpha, clip, around.uses + 1)
+                val inside = Inherited(values, place, alpha, clip, here.uses + 1)
                 if (target.name == "symbol" || target.name == "svg") inner(target, inside, x, y, style, box)
-                else visit(target, Inherited(values, place * Affine.move(x, y), alpha, clip, around.uses + 1), box)
+                else visit(target, Inherited(values, place * Affine.move(x, y), alpha, clip, here.uses + 1), box)
             }
             "text" -> text(node, here, style, box)
             else -> shapeOf(node, style, box)?.let { shape(it, here) }

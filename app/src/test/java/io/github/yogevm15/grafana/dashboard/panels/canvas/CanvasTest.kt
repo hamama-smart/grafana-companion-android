@@ -69,6 +69,25 @@ class CanvasTest {
         assertEquals(red, pixel(svg("<path fill='red' d='M0 0h10v10H0z L oops'/>"), 20, 20))
     }
 
+    @Test fun svgMasks() {
+        fun alphaOf(inside: String, x: Int = 20) = pixel(svg(inside), x, 20) ushr 24
+        val rect = "<rect width='10' height='10' fill='#00f'"
+        // As Canva writes that something is faint.
+        val faint = "<filter id='w'><feColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1 0' color-interpolation-filters='sRGB'/></filter>" +
+            "<mask id='m'><g filter='url(#w)'><rect x='-5' y='-5' width='30' height='30' fill='#000' fill-opacity='0.2'/></g></mask>"
+        assertEquals(51f, alphaOf("<defs>$faint</defs><g mask='url(#m)'>$rect/></g>").toFloat(), 2f)
+        assertEquals("nothing else gets faint", 255, alphaOf("<defs>$faint</defs>$rect mask='url(#m)'/>$rect/>"))
+        val half = "<mask id='m'><rect width='5' height='10' fill='white'/><rect x='5' width='5' height='10' fill='black'/></mask>$rect mask='url(#m)'/>"
+        assertEquals(blue, pixel(svg(half), 10, 20))
+        assertEquals("black hides", 0, alphaOf(half, 30))
+        assertEquals("so does what a mask leaves out", 0, alphaOf("<mask id='m'><rect width='2' height='10' fill='white'/></mask>$rect mask='url(#m)'/>"))
+        assertEquals(128f, alphaOf("<mask id='m' style='mask-type:alpha'><rect width='10' height='10' fill='black' opacity='.5'/></mask>$rect mask='url(#m)'/>").toFloat(), 2f)
+        assertEquals("inside of what moves", blue, pixel(svg("<mask id='m'><rect width='2' height='2' fill='white'/></mask><g transform='translate(6 4)'>$rect mask='url(#m)'/></g>"), 28, 20))
+        // Pictures aren't drawn, so such a mask would hide all.
+        assertEquals(255, alphaOf("<mask id='m'><image width='10' height='10' href='data:image/png;base64,AA=='/></mask>$rect mask='url(#m)'/>"))
+        assertEquals("one that uses itself ends", true, parseSvg(svg("<mask id='m'><rect width='9' height='9' fill='white' mask='url(#m)'/></mask>$rect mask='url(#m)'/>")) != null)
+    }
+
     @Test fun svgIsSafe() {
         assertNull(parseSvg("not a picture"))
         assertNull(parseSvg("<svg><rect"))
