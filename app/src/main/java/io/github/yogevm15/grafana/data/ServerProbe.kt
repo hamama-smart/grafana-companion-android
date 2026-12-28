@@ -96,6 +96,8 @@ class ServerProbe(private val http: SessionHttp) {
             http.send(Request.Builder().url(url).header("Accept", "application/json").build(), TIMEOUT_MS).useOnIo { response -> judge(base, response) }
         } catch (e: IOException) {
             Answer.Bad(problemOf(e, host), unreachable = true)
+        } catch (_: TooMuchDataException) {
+            Answer.Bad(ConnectProblem.NotGrafana(host))
         }
     }
 
@@ -116,7 +118,7 @@ class ServerProbe(private val http: SessionHttp) {
                 else -> Answer.Bad(ConnectProblem.GuardedBy(target.host, base))
             }
         }
-        val health = GrafanaApiClient.parseHealth(response.body.string())
+        val health = GrafanaApiClient.parseHealth(response.body.text())
         return when {
             health != null && response.isSuccessful && health.database.equals("ok", ignoreCase = true) -> Answer.Ok(health)
             health != null -> Answer.Bad(ConnectProblem.DatabaseDown(host))

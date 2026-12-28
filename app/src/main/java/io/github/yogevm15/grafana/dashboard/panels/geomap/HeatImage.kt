@@ -23,7 +23,8 @@ internal fun heatImage(
     val left = x - columns * cell / 2 / world
     val top = y - rows * cell / 2 / world
     val reach = ((layer.radius + layer.blur) * density / cell).toFloat()
-    val slope = (layer.radius + layer.blur) / layer.blur
+    // As on the web. When it's more blur than radius, not even the middle of a spot is as hot as its weight says.
+    val slope = layer.radius / layer.blur
     // What is still see-through: several faint spots add up, but never to more than all.
     val open = FloatArray(columns * rows) { 1f }
     val points = layer.points

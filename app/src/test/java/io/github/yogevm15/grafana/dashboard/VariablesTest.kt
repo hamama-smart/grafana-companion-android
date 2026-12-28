@@ -119,6 +119,28 @@ class VariablesTest {
     private fun values(vararg values: String) = JSONObject().put("status", "success").put("data", JSONArray(values.toList())).toString()
 
     @Test
+    fun `keeps to the default data source when the dashboard says so`() = runBlocking {
+        fun ds(current: Choice, regex: String? = null) = Variable.DataSource("ds", null, null, Variable.Hide.NO, current, false, false, null, true, emptyList(), "prometheus", regex)
+        val others = DataSources(listOf(source("alpha", "prometheus")) + sources.all)
+        suspend fun loaded(variable: Variable) = Variables(Dashboard("uid", "Board", variables = listOf(variable)), GrafanaRest(session), { others }).also { it.load() }["ds"]
+        val state = loaded(ds(picked("default")))
+        assertEquals(picked("default"), state.choice)
+        assertEquals(listOf("alpha", "prom", "default", "prom2"), state.values)
+        assertEquals(listOf("alpha", "prom", "prom2"), loaded(ds(picked("prom"))).values)
+        assertEquals(picked("alpha").values, loaded(ds(picked("default"), "/alpha/")).choice.values)
+    }
+
+    @Test
+    fun `takes everything when the values can't be loaded and none is picked`() = runBlocking {
+        answer = { 500 to """{"message":"broken"}""" }
+        val vars = variables(query("new", "label_values(a)", all = true), query("old", "label_values(a)", all = true, current = picked("x")), query("one", "label_values(a)"))
+        vars.load()
+        assertEquals(listOf(true, false, false), listOf("new", "old", "one").map { vars[it].choice.isAll })
+        assertEquals(listOf("x"), vars["old"].choice.values)
+        assertEquals("broken", vars["new"].problem)
+    }
+
+    @Test
     fun `asks Prometheus in all its ways`() {
         fun check(text: Any, path: String) {
             val (paths, options) = ask(query("v", text), values("x", "y"))

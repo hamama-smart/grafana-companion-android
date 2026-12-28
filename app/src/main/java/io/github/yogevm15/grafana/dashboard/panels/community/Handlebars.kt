@@ -210,6 +210,7 @@ private class TemplateParser(private val source: String) {
 /** Reads what stands between the braces: `helper path "text" (inner call) name=value as |a b|`. */
 private class ExpressionParser(private val text: String) {
     private var at = 0
+    private var depth = 0
 
     private fun skip() { while (at < text.length && text[at].isWhitespace()) at++ }
     private fun fail(): Nothing = throw TemplateException("Can't read “${text.trim()}”")
@@ -244,7 +245,9 @@ private class ExpressionParser(private val text: String) {
         val c = text.getOrNull(at) ?: fail()
         if (c == '(') {
             at++
+            if (++depth > MAX_DEPTH) fail()
             val call = inner()
+            depth--
             if (text.getOrNull(at) != ')') fail()
             at++
             return call
@@ -276,12 +279,14 @@ private class ExpressionParser(private val text: String) {
     }
 
     private companion object {
+        /** Calls inside of calls. */
+        const val MAX_DEPTH = 100
         val SPACE = Regex("\\s+")
         val AS = Regex("\\s*as\\s+\\|([^|]*)\\|\\s*$")
         val NAME = Regex("([^\\s=()\"'|\\[\\]{}]+|\\[[^]]*])\\s*=\\s*")
-        val PATH = Regex("(?:\\[[^]]*]|[^\\s()\"'=|\\[\\]{}])*")
+        val PATH = Regex("(?:\\[[^]]*]|[^\\s()\"'=|\\[\\]{}]++)*+")
         val PART = Regex("\\[[^]]*]|[^./\\[\\]]+")
-        val NUMBER = Regex("-?\\d+(\\.\\d+)?")
+        val NUMBER = Regex("-?[0-9]+(\\.[0-9]+)?")
     }
 }
 

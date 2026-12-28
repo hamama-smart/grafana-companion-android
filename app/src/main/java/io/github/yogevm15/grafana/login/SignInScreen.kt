@@ -112,6 +112,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import io.github.yogevm15.grafana.R
+import io.github.yogevm15.grafana.dashboard.ui.isolated
 import io.github.yogevm15.grafana.ui.LoginState
 import io.github.yogevm15.grafana.ui.components.Loading
 import io.github.yogevm15.grafana.ui.components.StateAction
@@ -441,7 +442,7 @@ private fun Services(options: SignInOptions, isBusy: Boolean, actions: SignInAct
         ServiceButton(Icons.Rounded.Mail, stringResource(R.string.login_email_code), isOnly, options.hasForm, !isBusy, actions.onWebPage)
     }
     options.providers.forEach { provider ->
-        ServiceButton(iconOf(provider), stringResource(R.string.login_with, provider.name), isOnly, options.hasForm, !isBusy) {
+        ServiceButton(iconOf(provider), stringResource(R.string.login_with, provider.name.isolated()), isOnly, options.hasForm, !isBusy) {
             actions.onProvider(provider)
         }
     }
@@ -453,7 +454,7 @@ private fun ServiceButton(icon: ImageVector, label: String, isOnly: Boolean, isS
     val content: @Composable (RowScope.() -> Unit) = {
         Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
         Text(
-            label, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            label, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, maxLines = 4, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
         )
         // Keeps the text in the middle of the button.

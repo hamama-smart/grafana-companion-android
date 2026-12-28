@@ -12,6 +12,7 @@ import io.github.yogevm15.grafana.dashboard.model.Repeat
 import io.github.yogevm15.grafana.dashboard.model.Section
 import io.github.yogevm15.grafana.dashboard.model.ShowIf
 import io.github.yogevm15.grafana.dashboard.model.Variable
+import io.github.yogevm15.grafana.dashboard.vars.JsRegex
 import io.github.yogevm15.grafana.dashboard.vars.ScopedVar
 import io.github.yogevm15.grafana.dashboard.vars.VariableState
 import io.github.yogevm15.grafana.dashboard.vars.parseCustom
@@ -241,8 +242,8 @@ private class Arrangement(private val dashboard: Dashboard, variables: List<Vari
         }.ifEmpty { listOf("") }
         val isNot = condition.operator in listOf("notEquals", "!=", "notMatches", "!~")
         val holds = if (condition.operator in listOf("matches", "=~", "notMatches", "!~")) {
-            val regex = runCatching { Regex(condition.value) }.getOrNull() ?: return null
-            values.any(regex::containsMatchIn)
+            val regex = JsRegex.parseOrNull("/${condition.value}/") ?: return null
+            values.any(regex::matches)
         } else {
             condition.value in values
         }
@@ -283,5 +284,5 @@ private val UNITS = mapOf(
 )
 
 /** "7d" in ms. */
-private fun duration(text: String): Long? = Regex("(\\d+(?:\\.\\d+)?)\\s*(ms|[smhdwMy])").matchEntire(text.trim())
+private fun duration(text: String): Long? = Regex("([0-9]+(?:\\.[0-9]+)?)\\s*(ms|[smhdwMy])").matchEntire(text.trim())
     ?.let { (it.groupValues[1].toDouble() * UNITS.getValue(it.groupValues[2])).toLong() }

@@ -10,6 +10,7 @@ import io.github.yogevm15.grafana.dashboard.query.TimeWindow
 import io.github.yogevm15.grafana.dashboard.query.roundInterval
 import io.github.yogevm15.grafana.data.GrafanaUser
 import io.github.yogevm15.grafana.util.TimeRange
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.math.floor
@@ -19,10 +20,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** The time range as of one moment. */
-internal class Moment(val range: TimeRange, val now: Instant, val zone: ZoneId) {
+internal class Moment(val range: TimeRange, val now: Instant, val zone: ZoneId, private val weekStart: DayOfWeek = DayOfWeek.SUNDAY) {
     val window: TimeWindow by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        val to = parseTime(range.to, now, zone, roundUp = true) ?: now.toEpochMilli()
-        TimeWindow(parseTime(range.from, now, zone, roundUp = false) ?: (to - SIX_HOURS), to)
+        val to = parseTime(range.to, now, zone, roundUp = true, weekStart) ?: now.toEpochMilli()
+        TimeWindow(parseTime(range.from, now, zone, roundUp = false, weekStart) ?: (to - SIX_HOURS), to)
     }
 
     private companion object {
@@ -203,7 +204,7 @@ internal fun labelFilters(filters: List<AdHocFilter>): String = filters.joinToSt
 private val LABEL_REGEX = Regex("""[*+?()|\\.\[\]{}^$]""")
 private fun escapeLabelRegex(value: String) = LABEL_REGEX.replace(value) { "\\" + it.value }
 
-private val INTERVAL = Regex("(\\d+(?:\\.\\d+)?)(ms|[Mwdhmsy])?")
+private val INTERVAL = Regex("([0-9]+(?:\\.[0-9]+)?)(ms|[Mwdhmsy])?")
 private val UNIT_MS = mapOf("ms" to 1L, "s" to 1_000L, "m" to 60_000L, "h" to 3_600_000L, "d" to 86_400_000L, "w" to 604_800_000L, "M" to 2_592_000_000L, "y" to 31_536_000_000L)
 
 /** "10s", also ">10s" and plain seconds, in ms. */

@@ -1,6 +1,5 @@
 package io.github.yogevm15.grafana.alerts.ui.list
 
-import android.text.BidiFormatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,6 +49,7 @@ import io.github.yogevm15.grafana.alerts.RuleState
 import io.github.yogevm15.grafana.alerts.ui.SeverityTag
 import io.github.yogevm15.grafana.alerts.ui.Tag
 import io.github.yogevm15.grafana.alerts.ui.stateSentence
+import io.github.yogevm15.grafana.dashboard.ui.isolated
 import io.github.yogevm15.grafana.ui.components.RowIcon
 import io.github.yogevm15.grafana.ui.components.joinDetails
 import io.github.yogevm15.grafana.ui.components.rowColors
@@ -99,7 +99,7 @@ internal fun RuleRow(
                 null
             },
         ) {
-            Text(ownDirection(rule.name), maxLines = if (hasLargeText) 3 else 2, overflow = TextOverflow.Ellipsis)
+            Text(rule.name.isolated(), maxLines = if (hasLargeText) 3 else 2, overflow = TextOverflow.Ellipsis)
         }
         RuleMenu(item, isMenuOpen, offersSilence, actions, onSilence) { isMenuOpen = false }
     }
@@ -124,13 +124,10 @@ private fun Details(item: RuleItem, now: State<Long>, showsFolder: Boolean, hasL
             maxLines = if (hasLargeText) 3 else 2, overflow = TextOverflow.Ellipsis,
         )
         val text = rule.error?.takeIf { status == RuleStatus.ERROR } ?: item.summary.takeIf { status.isProblem || status == RuleStatus.SILENCED }
-        if (text != null) Text(ownDirection(text), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (text != null) Text(text.isolated(), maxLines = 2, overflow = TextOverflow.Ellipsis)
         Tags(item)
     }
 }
-
-/** Someone else's text keeps its own writing direction, so that a full stop stays at its end. */
-private fun ownDirection(text: String): String = BidiFormatter.getInstance().unicodeWrap(text)
 
 private fun String.colored(part: String, color: Color): AnnotatedString = buildAnnotatedString {
     append(this@colored)

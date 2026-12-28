@@ -37,7 +37,7 @@ class GrafanaApiClient(val http: SessionHttp) {
         } catch (_: GrafanaApiException) {
             null
         }
-        parseUser(json, org?.optString("role").orEmpty(), org?.optString("name").orEmpty())
+        parseUser(json, org?.word("role").orEmpty(), org?.word("name").orEmpty())
     }
 
     /** Everything there is, page by page. */
@@ -59,8 +59,16 @@ class GrafanaApiClient(val http: SessionHttp) {
     }
 
     suspend fun setStarred(baseUrl: HttpUrl, dashboardUid: String, starred: Boolean) {
-        val url = baseUrl.newBuilder().addPathSegments("api/user/stars/dashboard/uid").addPathSegment(dashboardUid).build()
-        call(baseUrl, if (starred) "POST" else "DELETE", url)
+        val method = if (starred) "POST" else "DELETE"
+        try {
+            call(baseUrl, method, baseUrl.newBuilder().addPathSegments("api/user/stars/dashboard/uid").addPathSegment(dashboardUid).build())
+        } catch (e: GrafanaApiException) {
+            if (e.statusCode != 404) throw e
+            // Grafana 8 only knows them by number.
+            val (_, body) = call(baseUrl, "GET", baseUrl.newBuilder().addPathSegments("api/dashboards/uid").addPathSegment(dashboardUid).build())
+            val id = parsing { JSONObject(body).getJSONObject("dashboard").getLong("id") }
+            call(baseUrl, method, "api/user/stars/dashboard/$id")
+        }
     }
 
     /** The alerts firing now, or null when the user may not see them. */
@@ -124,9 +132,9 @@ class GrafanaApiClient(val http: SessionHttp) {
         return http.open(baseUrl, request).useOnIo { response ->
             // Grafana's API never redirects: a sign-in page in front of it does, once its own session is over.
             if (response.code in 300..399) throw UnauthorizedException()
-            val body = response.body.string()
+            val body = response.body.text()
             if (!response.isSuccessful) {
-                val message = runCatching { JSONObject(body).optString("message") }.getOrNull()
+                val message = runCatching { JSONObject(body).word("message") }.getOrNull()
                 throw GrafanaApiException(message?.takeIf { it.isNotBlank() } ?: "HTTP ${response.code}", response.code)
             }
             if (body.trimStart().startsWith("<")) throw GrafanaApiException("Unexpected answer from Grafana")
@@ -147,37 +155,37 @@ class GrafanaApiClient(val http: SessionHttp) {
                 return null
             }
             if (!json.has("database")) return null
-            return GrafanaHealth(json.optString("database"), json.optString("version"))
+            return GrafanaHealth(json.word("database"), json.word("version"))
         }
 
         internal fun parseUser(json: JSONObject, role: String, orgName: String = ""): GrafanaUser = GrafanaUser(
             id = json.optLong("id", 0L),
             orgId = json.optLong("orgId", 0L),
-            login = json.optString("login", ""),
-            name = json.optString("name", ""),
-            email = json.optString("email", ""),
+            login = json.word("login"),
+            name = json.word("name"),
+            email = json.word("email"),
             role = role,
             isGrafanaAdmin = json.optBoolean("isGrafanaAdmin", false),
             orgName = orgName,
         )
 
         internal fun parseFolder(json: JSONObject): GrafanaFolder? {
-            val uid = json.optString("uid")
-            val title = json.optString("title")
+            val uid = json.word("uid")
+            val title = json.word("title")
             if (uid.isBlank() || title.isBlank()) return null
-            return GrafanaFolder(uid, title, json.optString("folderUid").ifBlank { null })
+            return GrafanaFolder(uid, title, json.word("folderUid").ifBlank { null })
         }
 
         internal fun parseDashboard(json: JSONObject): DashboardSummary? {
-            val uid = json.optString("uid")
-            val title = json.optString("title")
+            val uid = json.word("uid")
+            val title = json.word("title")
             if (uid.isBlank() || title.isBlank()) return null
             return DashboardSummary(
                 uid = uid,
                 title = title,
-                url = json.optString("url", "/d/$uid"),
-                folderUid = json.optString("folderUid").ifBlank { null },
-                folderTitle = json.optString("folderTitle").ifBlank { null },
+                url = json.word("url").ifEmpty { "/d/$uid" },
+                folderUid = json.word("folderUid").ifBlank { null },
+                folderTitle = json.word("folderTitle").ifBlank { null },
                 tags = json.optJSONArray("tags").strings(),
                 isStarred = json.optBoolean("isStarred", false),
             )
@@ -188,31 +196,31 @@ class GrafanaApiClient(val http: SessionHttp) {
                 .filter { it.optJSONObject("status")?.optString("state", "active") != "suppressed" }
                 .groupBy { alert ->
                     val labels = alert.optJSONObject("labels") ?: JSONObject()
-                    labels.optString("__alert_rule_uid__").ifBlank { labels.optString("alertname") + labels.optString("grafana_folder") }
+                    labels.word("__alert_rule_uid__").ifBlank { labels.word("alertname") + labels.word("grafana_folder") }
                 }
                 .values
                 .map { group -> parseAlertGroup(group, urls) }
-                .sortedWith(compareBy<FiringAlert> { severityRank(it.severity) }.thenByDescending { it.since ?: 0L })
+                .sortedWith(FiringAlert.WORST_FIRST)
 
         private fun parseAlertGroup(group: List<JSONObject>, urls: GrafanaUrls): FiringAlert {
             val first = group.first()
             val labels = first.optJSONObject("labels") ?: JSONObject()
             val annotations = first.optJSONObject("annotations") ?: JSONObject()
-            val dashboard = annotations.optString("__dashboardUid__").ifBlank { null }
-            val panel = annotations.optString("__panelId__").ifBlank { null }
-            val rule = labels.optString("__alert_rule_uid__").ifBlank { null }
+            val dashboard = annotations.word("__dashboardUid__").ifBlank { null }
+            val panel = annotations.word("__panelId__").ifBlank { null }
+            val rule = labels.word("__alert_rule_uid__").ifBlank { null }
             val path = when {
                 rule != null -> "alerting/grafana/$rule/view"
                 dashboard != null -> GrafanaUrls.dashboardPath(dashboard) + (panel?.let { "?viewPanel=$it" }.orEmpty())
-                else -> first.optString("generatorURL").toHttpUrlOrNull()?.let { urls.pathOf(it.toString()) }
+                else -> first.word("generatorURL").toHttpUrlOrNull()?.let { urls.pathOf(it.toString()) }
             }
             return FiringAlert(
-                name = labels.optString("rulename").ifBlank { labels.optString("alertname") },
-                summary = annotations.optString("summary").ifBlank { annotations.optString("description") }.ifBlank { null },
-                severity = labels.optString("severity").ifBlank { null },
-                folder = labels.optString("grafana_folder").ifBlank { null },
+                name = labels.word("rulename").ifBlank { labels.word("alertname") },
+                summary = annotations.word("summary").ifBlank { annotations.word("description") }.ifBlank { null },
+                severity = labels.word("severity").ifBlank { null },
+                folder = labels.word("grafana_folder").ifBlank { null },
                 count = group.size,
-                since = group.mapNotNull { parseTime(it.optString("startsAt")) }.minOrNull(),
+                since = group.mapNotNull { parseTime(it.word("startsAt")) }.minOrNull(),
                 path = path,
             )
         }
@@ -233,7 +241,7 @@ class GrafanaApiClient(val http: SessionHttp) {
             val json = JSONObject(body)
             return AssistantStatus.Available(
                 configured = json.optBoolean("configured", false),
-                defaultModel = json.optString("defaultModel", ""),
+                defaultModel = json.word("defaultModel"),
                 modelCount = json.optJSONArray("models")?.length() ?: 0,
             )
         }
@@ -243,4 +251,7 @@ class GrafanaApiClient(val http: SessionHttp) {
 internal fun JSONArray.objects(): List<JSONObject> = (0 until length()).mapNotNull(::optJSONObject)
 
 internal fun JSONArray?.strings(): List<String> =
-    if (this == null) emptyList() else (0 until length()).map { optString(it) }.filter { it.isNotBlank() }
+    if (this == null) emptyList() else (0 until length()).filterNot(::isNull).map { optString(it) }.filter { it.isNotBlank() }
+
+/** Empty when there is nothing. Android's `optString` makes the word "null" of a null. */
+internal fun JSONObject.word(key: String): String = if (isNull(key)) "" else optString(key)

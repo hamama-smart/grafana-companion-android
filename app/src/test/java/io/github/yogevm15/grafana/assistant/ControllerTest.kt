@@ -492,7 +492,8 @@ class ControllerTest {
         grafana.storage["preferences"] = """{"model":"example/gone"}"""
         c = controller()
         val event = async(start = CoroutineStart.UNDISPATCHED) { c.events.first { it is AssistantEvent.ModelReplaced } }
-        until { health == Health.Ready && model != null }
+        // The old one may show until the list is there.
+        until { health == Health.Ready && model == "example/large" }
         assertEquals("example/large", c.state.value.model)
         assertEquals(AssistantEvent.ModelReplaced("Example Large"), withTimeout(5000) { event.await() })
     }
@@ -718,5 +719,89 @@ class ControllerTest {
         val limit = ask("Two").lastExchange!!.failure!!
         assertEquals(FailureKind.UsageLimit to "You've reached your monthly limit", limit.kind to limit.message)
         assertEquals(2, grafana.completions.size)
+    }
+
+    @Test
+    fun `tools that never answer don't hold up a question`() = runBlocking {
+        ready()
+        c.close()
+        grafana.tools = "hang"
+        c = AssistantController(session, ConversationStore(tmp.root), backoff = 0.0, toolsTimeoutMs = 500)
+        until { health == Health.Ready }
+        val s = withTimeout(10_000) { ask("Hello") }
+        assertEquals("Hello", s.lastExchange!!.answer)
+        assertTrue(until { tools is GrafanaTools.Failed }.tools is GrafanaTools.Failed)
+    }
+
+    @Test
+    fun `a panel is asked about by the name the user sees`() = runBlocking {
+        ready()
+        grafana.dashboard = """{"dashboard":{"uid":"abc","title":"Server health","panels":[{"id":2,"title":"Memory of ${'$'}host"}]}}"""
+        val copy = AssistantPageContext("abc", "Server health", "/d/abc?viewPanel=api-1${'$'}panel-2", "panel-2", "Memory of api-1")
+        c.handle(AssistantLaunch(1, copy, "Why?", autoSend = true)).join()
+        until { live == null && current.exchanges.size == 1 && !current.exchanges[0].pending }
+        assertEquals("Memory of api-1", c.state.value.panelTitle)
+        val sent = grafana.completions.last().getJSONArray("messages").objects().last().getString("content")
+        assertTrue(sent, "\"Memory of api-1\"" in sent)
+        // A link of Grafana's own page to a copy, which has no name of its own.
+        grafana.dashboard = FakeGrafana.DASHBOARD
+        c.handle(AssistantLaunch(2, AssistantPageContext("abc", "Server health", "/d/abc", "api-1${'$'}panel-2"))).join()
+        assertEquals("Memory", until { panelTitle != null }.panelTitle)
+    }
+
+    @Test
+    fun `the panel asked about is read whole, however long the dashboard is`() = runBlocking {
+        ready()
+        val panels = (1..60).joinToString(",") { """{"id":$it,"title":"Panel $it","description":"${"x".repeat(1000)}","targets":[{"expr":"metric_$it"}]}""" }
+        grafana.dashboard = """{"meta":{"folderTitle":"Servers"},"dashboard":{"uid":"abc","title":"Server health","panels":[$panels]}}"""
+        grafana.replies += Reply.calls("get_current" to "{}")
+        grafana.replies += Reply.text("There")
+        c.handle(AssistantLaunch(1, AssistantPageContext("abc", "Server health", "/d/abc", "panel-55"), "Why?", autoSend = true)).join()
+        val s = until { live == null && current.exchanges.size == 1 && !current.exchanges[0].pending }
+        val result = s.lastExchange!!.steps.filterIsInstance<Step.Tool>().single().result!!
+        assertTrue(result.take(3000), "metric_55" in result)
+        assertTrue(result.length.toString(), result.length < 21_000)
+    }
+
+    @Test
+    fun `a panel and times are understood as models write them`() = runBlocking {
+        ready()
+        suspend fun path(args: String): String {
+            grafana.replies.clear()
+            grafana.replies += Reply.calls("open_dashboard" to args)
+            grafana.replies += Reply.text("There")
+            return ask("Open it").lastExchange!!.steps.filterIsInstance<Step.Tool>().single().link!!.path
+        }
+        assertEquals("/d/abc?viewPanel=2", path("""{"uid":"abc","panel_id":2}"""))
+        assertEquals("/d/abc?viewPanel=panel-2", path("""{"uid":"abc","panel_id":"panel-2"}"""))
+        assertEquals("/d/abc?from=1700000000000&to=1700003600000", path("""{"uid":"abc","from":1700000000000,"to":1700003600000}"""))
+    }
+
+    @Test
+    fun `a damaged chat says so and leaves the list`() = runBlocking {
+        ready()
+        val broken = ask("First").current.id
+        c.newChat().join()
+        val good = ask("Second").current.id
+        java.io.File(tmp.root, "c-$broken.json").writeText("")
+        val event = async(start = CoroutineStart.UNDISPATCHED) { c.events.first { it is AssistantEvent.Damaged } }
+        c.select(broken).join()
+        withTimeout(5000) { event.await() }
+        assertEquals(listOf(good), c.state.value.conversations.map { it.id })
+        assertEquals(good, c.state.value.current.id)
+    }
+
+    @Test
+    fun `a question that can't be sent joins what was being written`() = runBlocking {
+        ready()
+        grafana.replies += Reply.hanging("Working on it")
+        c.send("First")
+        until { liveSteps.orEmpty().isNotEmpty() }
+        c.input = TextFieldValue("My long draft")
+        c.handle(AssistantLaunch(1, prompt = "Why is it firing?", autoSend = true)).join()
+        assertTrue(c.input.text, "My long draft" in c.input.text && "Why is it firing?" in c.input.text)
+        c.stop()
+        until { live == null }
+        Unit
     }
 }

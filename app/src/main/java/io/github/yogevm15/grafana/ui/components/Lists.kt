@@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.R
+import io.github.yogevm15.grafana.dashboard.ui.isolated
 
 /** The shape of a row by its place in the group, or a shape of its own when rows stand side by side. */
 @Composable
@@ -118,7 +119,7 @@ fun DashboardRow(
         },
         trailingContent = isStarred?.let { starred -> { StarButton(title, starred, onToggleStar) } },
     ) {
-        Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(title.isolated(), maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 

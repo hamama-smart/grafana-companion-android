@@ -48,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.WideNavigationRail
 import androidx.compose.material3.WideNavigationRailItem
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -58,24 +59,30 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.runtime.NavEntryDecorator
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.Scene
 import androidx.navigation3.ui.NavDisplay
 import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.Shortcuts
 import io.github.yogevm15.grafana.data.DashboardSummary
+import io.github.yogevm15.grafana.dashboard.ui.isolated
 import io.github.yogevm15.grafana.ui.components.Loading
 import io.github.yogevm15.grafana.ui.components.problemText
 import io.github.yogevm15.grafana.ui.nav.Destination
@@ -99,6 +106,7 @@ import io.github.yogevm15.grafana.ui.screens.SettingsScreen
 import io.github.yogevm15.grafana.ui.screens.UnreachableScreen
 import io.github.yogevm15.grafana.ui.screens.WEB_ASSISTANT_PANE
 import io.github.yogevm15.grafana.ui.screens.WebAssistantScreen
+import io.github.yogevm15.grafana.ui.screens.isRuleList
 import io.github.yogevm15.grafana.ui.theme.GrafanaCompanionTheme
 import io.github.yogevm15.grafana.util.GrafanaUrls
 import io.github.yogevm15.grafana.web.LocalWebPanes
@@ -203,7 +211,7 @@ private fun MainScreen(vm: AppViewModel, state: AppState, dark: Boolean, snackba
         }
     }
 
-    TabFrame(stack.currentTab, state.alerts?.size ?: 0, onSelectTab, showBar, showRail, snackbars) { barPadding ->
+    TabFrame(stack.currentTab, state.firing?.size ?: 0, onSelectTab, showBar, showRail, snackbars) { barPadding ->
         Screens(vm, state, dark, homeGrid, barPadding)
     }
 }
@@ -265,12 +273,22 @@ private fun Screens(
     val window = LocalWindowInfo.current.containerDpSize
     val hasPanes = window.width >= 840.dp && window.height >= 480.dp
     val panes = remember(hasPanes) { if (hasPanes) listOf(AlertPanes()) else emptyList() }
+    val isListBesideRule by rememberUpdatedState(hasPanes)
+    val touch = remember(vm) {
+        NavEntryDecorator<Destination> { entry ->
+            val isOpen = {
+                val current = vm.backStack.value.current
+                current.key == entry.contentKey || isListBesideRule && current is Destination.AlertRule && entry.isRuleList()
+            }
+            Box(Modifier.touchableWhile(isOpen), propagateMinConstraints = true) { entry.Content() }
+        }
+    }
     fun Scene<Destination>.isTab() = entries.lastOrNull()?.contentKey.toString().startsWith("tab-")
 
     NavDisplay(
         backStack = stack.entries,
         onBack = vm::back,
-        entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator()),
+        entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), touch),
         sceneStrategies = panes,
         transitionSpec = { if (targetState.isTab() && initialState.isTab()) Motion.fadeThrough() else Motion.forward(direction) },
         popTransitionSpec = { if (targetState.isTab() && initialState.isTab()) Motion.fadeThrough() else Motion.backward(direction) },
@@ -334,6 +352,16 @@ private fun Screens(
             }
         },
     )
+}
+
+/**
+ * A screen on its way out still lies under the finger for a moment. A second tap there would go back once more, or open
+ * another screen on top of the one that was just asked for.
+ */
+private fun Modifier.touchableWhile(isOpen: () -> Boolean) = pointerInput(isOpen) {
+    awaitPointerEventScope {
+        while (true) awaitPointerEvent(PointerEventPass.Initial).let { event -> if (!isOpen()) event.changes.forEach { it.consume() } }
+    }
 }
 
 @Composable
@@ -451,13 +479,20 @@ private val TABS = listOf(
 
 @Composable
 private fun TabBar(selected: Tab, alertCount: Int, onSelect: (Tab) -> Unit) {
+    val density = LocalDensity.current
+    // The longest name needs 60 dp. Larger letters than fit would lose the ends of the names.
+    val most = (LocalWindowInfo.current.containerDpSize.width / TABS.size / 60.dp).coerceAtLeast(1f)
     ShortNavigationBar {
         TABS.forEach { item ->
             ShortNavigationBarItem(
                 selected = item.tab == selected,
                 onClick = { onSelect(item.tab) },
                 icon = { TabIcon(item, item.tab == selected, alertCount) },
-                label = { Text(stringResource(item.label), maxLines = 1) },
+                label = {
+                    CompositionLocalProvider(LocalDensity provides if (density.fontScale > most) Density(density.density, most) else density) {
+                        Text(stringResource(item.label), maxLines = 1)
+                    }
+                },
             )
         }
     }
@@ -531,7 +566,7 @@ private fun ShowNotices(vm: AppViewModel, snackbars: SnackbarHostState) {
             snackbars.currentSnackbarData?.dismiss()
             launch {
                 val result = snackbars.showSnackbar(
-                    resources.getString(notice.text, *notice.args.toTypedArray()),
+                    resources.getString(notice.text, *notice.args.map { if (it is String) it.isolated() else it }.toTypedArray()),
                     notice.action?.let { resources.getString(it.label) },
                     duration = if (notice.action == null) SnackbarDuration.Short else SnackbarDuration.Long,
                 )

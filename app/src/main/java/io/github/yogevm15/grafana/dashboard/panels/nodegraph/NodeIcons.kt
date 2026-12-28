@@ -3,7 +3,7 @@ package io.github.yogevm15.grafana.dashboard.panels.nodegraph
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.automirrored.rounded.CallSplit
-import androidx.compose.material.icons.automirrored.rounded.Help
+import androidx.compose.material.icons.rounded.Help
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.ui.graphics.vector.ImageVector
 
@@ -55,7 +55,7 @@ private val ICONS: Map<String, ImageVector> by lazy(LazyThreadSafetyMode.PUBLICA
         Icons.Rounded.CheckCircle to "check check-circle check-square",
         Icons.Rounded.Cancel to "times times-circle",
         Icons.Rounded.Info to "info-circle info",
-        Icons.AutoMirrored.Rounded.Help to "question-circle question",
+        Icons.Rounded.Help to "question-circle question",
         Icons.Rounded.Code to "brackets-curly code java-script",
         Icons.Rounded.Rocket to "rocket",
         Icons.Rounded.Power to "plug power",

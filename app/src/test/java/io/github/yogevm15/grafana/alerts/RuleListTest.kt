@@ -143,6 +143,22 @@ class RuleListTest {
     }
 
     @Test
+    fun `folders and groups with a colon in their names stay apart`() {
+        fun place(folder: String, group: String) = rules.last().copy(folder = folder, group = group, id = RuleId("mimir", null, folder, group, "r"))
+        val list = RuleList.of(listOf(place("a", "b:c"), place("a", "x"), place("a:b", "c"), place("a:b", "x")), RuleFilter(), RuleSearch(""))
+        val keys = list.sections.flatMap { s -> s.groups.map { it.key } }
+        assertEquals(keys, keys.distinct())
+    }
+
+    @Test
+    fun `finds words without their accents`() {
+        val cafe = rules.first().copy(name = "Café résumé")
+        assertTrue(RuleSearch("cafe resume").matches(cafe))
+        assertTrue(RuleSearch("CAFÉ").matches(cafe))
+        assertTrue(RuleSearch("café").matches(cafe.copy(name = "Cafe")))
+    }
+
+    @Test
     fun `thousands of rules are arranged quickly`() {
         val many = List(5000) { i -> rules[i % rules.size].let { it.copy(id = it.id.copy(uid = "r$i"), folder = "Folder ${i % 200}", group = "g${i % 7}") } }
         RuleList.of(many, RuleFilter(), RuleSearch(""))

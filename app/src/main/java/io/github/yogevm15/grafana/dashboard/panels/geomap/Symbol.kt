@@ -3,10 +3,10 @@ package io.github.yogevm15.grafana.dashboard.panels.geomap
 import android.graphics.Matrix
 import android.graphics.Path
 import android.graphics.RectF
-import android.util.Xml
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.vector.PathParser
+import io.github.yogevm15.grafana.dashboard.chart.foreignXml
 import io.github.yogevm15.grafana.dashboard.net.GrafanaRest
 import io.github.yogevm15.grafana.dashboard.panels.content.fetchOutside
 import io.github.yogevm15.grafana.dashboard.panels.content.fullAddress
@@ -83,7 +83,8 @@ internal fun readSvg(text: String): Path? {
     val path = Path()
     var box: RectF? = null
     try {
-        val xml = Xml.newPullParser()
+        val xml = foreignXml()
+        runCatching { xml.setFeature("http://xmlpull.org/v1/doc/features.html#relaxed", true) }
         xml.setInput(text.reader())
         fun number(name: String) = xml.getAttributeValue(null, name)?.trim()?.removeSuffix("px")?.toFloatOrNull()
         while (xml.next() != XmlPullParser.END_DOCUMENT) {

@@ -3,13 +3,16 @@ package io.github.yogevm15.grafana.dashboard
 import io.github.yogevm15.grafana.dashboard.field.DisplayField
 import io.github.yogevm15.grafana.dashboard.field.DisplayFrame
 import io.github.yogevm15.grafana.dashboard.field.DisplayValue
+import io.github.yogevm15.grafana.dashboard.field.FieldEnv
 import io.github.yogevm15.grafana.dashboard.field.classicColor
+import io.github.yogevm15.grafana.dashboard.field.processFields
 import io.github.yogevm15.grafana.dashboard.frame.Field
 import io.github.yogevm15.grafana.dashboard.frame.FieldType
 import io.github.yogevm15.grafana.dashboard.frame.Frame
 import io.github.yogevm15.grafana.dashboard.frame.FrameMeta
 import io.github.yogevm15.grafana.dashboard.model.FieldColor
 import io.github.yogevm15.grafana.dashboard.model.FieldConfig
+import io.github.yogevm15.grafana.dashboard.model.FieldConfigSource
 import io.github.yogevm15.grafana.dashboard.model.MappingResult
 import io.github.yogevm15.grafana.dashboard.model.ThresholdStep
 import io.github.yogevm15.grafana.dashboard.model.Thresholds
@@ -153,6 +156,7 @@ class MatrixTest {
         assertTrue(one(ValueMapping.Range(0.0, null, MappingResult()), 5.0))
         assertFalse(one(ValueMapping.Range(0.0, null, MappingResult()), Double.NaN))
         assertTrue(one(ValueMapping.Regex("/^foo/", MappingResult()), "foobar"))
+        assertTrue(one(ValueMapping.Regex("/{a}/i", MappingResult()), "x{A}"))
         assertTrue(one(ValueMapping.Special("null+nan", MappingResult()), null))
         assertFalse(one(ValueMapping.Special("nan", MappingResult()), null))
     }
@@ -310,6 +314,11 @@ class MatrixTest {
         assertEquals(listOf("Mine", "b", "a", "x"), listOf(s.name, s.x.name, s.y.name, s.sizeBy!!.name))
         assertArrayEquals(floatArrayOf(5f, 70.8f, 100f), pointSizes(s, 1.0, 3.0, 1f)!!, 0.01f)
         assertEquals(0, xySeries(listOf(table), options("""{"mapping":"manual","series":[{}]}""")).size)
+        // As Prometheus names series. JavaScript takes the braces as they are.
+        val named = frame(numbers("up{job=\"a\"}", 1, 2), numbers("up{job=\"b\"}", 3, 4))
+        fun expression(text: String) = """{"matcher":{"id":"byRegexp","options":"$text"}}"""
+        val found = xySeries(listOf(named), options("""{"mapping":"manual","series":[{"x":${expression("/{job=.a/")},"y":${expression("/{JOB=.b.}/i")}}]}"""))
+        assertEquals(listOf(named.fields[0].name to named.fields[1].name), found.map { it.x.name to it.y.name })
     }
 
     @Test
@@ -345,5 +354,11 @@ class MatrixTest {
         assertEquals(1.0 to 100.0, of(2.0, 60.0, """{"scaleDistribution":{"type":"log","log":10}}""").let { Math.round(it.first).toDouble() to Math.round(it.second).toDouble() })
         assertTrue(of(Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY).let { it.first < it.second })
         assertEquals(50.0 * 1.06, of(0.0, 10.0, """{"axisSoftMax":50}""").second, 1e-9)
+    }
+
+    @Test fun `a sample without others is wide enough to be seen`() {
+        val one = processFields(listOf(Frame(fields = listOf(times(1), numbers("up", 1)))), FieldConfigSource(), FieldEnv(false, UTC, panelType = "status-history"))
+        val row = samples(one, isDark = false, colWidth = 1.0, alone = HOUR).rows.single()
+        assertEquals(HOUR, row.ends[0] - row.starts[0])
     }
 }

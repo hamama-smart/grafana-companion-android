@@ -65,6 +65,21 @@ data class FiringAlert(
     val since: Long?,
     /** The page to open for it, below the server's base URL. */
     val path: String?,
+    /** The data source that found it, or null for Grafana itself. */
+    val source: String? = null,
+) {
+    companion object {
+        val WORST_FIRST = compareBy<FiringAlert> { GrafanaApiClient.severityRank(it.severity) }.thenByDescending { it.since ?: 0L }
+    }
+}
+
+/** What fires by the rules of data sources, such as Prometheus. */
+data class OutsideFiring(
+    val alerts: List<FiringAlert> = emptyList(),
+    /** Whether all of them have answered or failed. */
+    val isComplete: Boolean = true,
+    /** Some could not be read. */
+    val isMissing: Boolean = false,
 )
 
 sealed interface AssistantStatus {
@@ -81,6 +96,14 @@ sealed interface AssistantStatus {
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 open class GrafanaApiException(message: String, val statusCode: Int = 0) : Exception(message)
+
+/** An answer that would take up more of the phone's memory than one may. The app would end otherwise. */
+class TooMuchDataException : GrafanaApiException(TOO_MUCH_DATA)
+
+internal const val TOO_MUCH_DATA = "Too much data for this phone"
+
+/** How many bytes one answer may take up. Several come in at once, next to those on the screen. */
+internal val MOST_MEMORY: Long = Runtime.getRuntime().maxMemory() / 6
 
 class UnauthorizedException(message: String = "Session expired. Please sign in again.") :
     GrafanaApiException(message, 401)

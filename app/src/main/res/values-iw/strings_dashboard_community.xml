@@ -5,7 +5,7 @@
     <string name="dash_community_bubbles_description">תרשים בועות: %1$s</string>
     <string name="dash_community_words_description">ענן מילים: %1$s</string>
     <string name="dash_community_gantt_description">ציר זמן של משימות: %1$s</string>
-    <string name="dash_community_hourly_description">שעות היום בכל יום, מ-%1$s עד %2$s</string>
+    <string name="dash_community_hourly_description">שעות היום בכל יום, מ־%1$s עד %2$s</string>
     <string name="dash_community_pareto_description">תרשים פארטו: %1$s</string>
     <string name="dash_community_diagram_description">תרשים זרימה: %1$s</string>
     <string name="dash_community_diagram_unknown">האפליקציה לא יכולה לקרוא את התרשים הזה. הוא מוצג בדף של Grafana.</string>

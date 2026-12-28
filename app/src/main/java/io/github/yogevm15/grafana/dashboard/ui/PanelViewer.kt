@@ -79,8 +79,11 @@ internal fun PanelViewer(panel: PlacedPanel, state: DashboardState, env: PanelEn
     LaunchedEffect(index) { if (pager.currentPage != index && !pager.isScrollInProgress) pager.scrollToPage(index) }
     LaunchedEffect(pager) {
         snapshotFlow { pager.settledPage }.drop(1).collect { page ->
+            // A panel also gets another number when others appear or go.
+            val id = currentPages.getOrNull(page)?.id
+            if (!isOpen || id == null || id == env.controller.state.value.openPanel) return@collect
             haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-            if (isOpen) currentPages.getOrNull(page)?.let { env.controller.openPanel(it.id) }
+            env.controller.openPanel(id)
         }
     }
 
@@ -97,10 +100,10 @@ internal fun PanelViewer(panel: PlacedPanel, state: DashboardState, env: PanelEn
     )
     Surface(
         (if (morph == null) Modifier else with(morph) { Modifier.growing(
-            panel.id, MaterialTheme.shapes.extraLarge,
+            panel.id, MaterialTheme.shapes.extraLarge, isScreen = true,
         ) }).fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
-        Column((if (morph == null) Modifier else with(morph) { Modifier.content() }).windowInsetsPadding(WindowInsets.safeDrawing)) {
+        Column((if (morph == null) Modifier else with(morph) { Modifier.content(isScreen = true) }).windowInsetsPadding(WindowInsets.safeDrawing)) {
             Column(swipe) {
                 val controls: @Composable RowScope.() -> Unit = {
                     TimeControls(

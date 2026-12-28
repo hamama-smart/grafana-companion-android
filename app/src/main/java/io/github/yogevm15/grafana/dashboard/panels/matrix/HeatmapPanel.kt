@@ -73,7 +73,7 @@ fun HeatmapPanel(props: PanelProps, modifier: Modifier = Modifier) {
     val heat = rememberPrepared(props.frames.sumOf { it.rows * it.fields.size }, props.frames, options, props.window, props.isDark) {
         heatGrid(props.frames, options, props.window)?.let { Heat(it, options, props.isDark) }
     } ?: return
-    val picked = remember(heat) { Picked<TouchedCell>() }
+    val picked = rememberPicked<TouchedCell>(props, heat)
     val isMine by remember(props.cursor, props.id) { derivedStateOf { props.cursor.source == props.id || !heat.grid.isTime } }
     val openMarks = remember { OpenMarks() }
     val description = stringResource(R.string.dash_matrix_heatmap_description, heat.format(heat.range.min), heat.format(heat.range.max))

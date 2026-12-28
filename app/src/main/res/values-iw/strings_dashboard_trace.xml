@@ -11,12 +11,12 @@
     <string name="dash_trace_diff_blind">מכחול לכתום</string>
     <plurals name="dash_trace_functions">
         <item quantity="one">פונקציה אחת</item>
-        <item quantity="two">%1$d פונקציות</item>
+        <item quantity="two">שתי פונקציות</item>
         <item quantity="other">%1$d פונקציות</item>
     </plurals>
     <plurals name="dash_trace_more_calls">
         <item quantity="one">עוד אחת</item>
-        <item quantity="two">עוד %1$d</item>
+        <item quantity="two">עוד שתיים</item>
         <item quantity="other">עוד %1$d</item>
     </plurals>
     <string name="dash_trace_found">נמצאו %1$s</string>
@@ -39,23 +39,23 @@
     <string name="dash_trace_search_spans">חיפוש מקטעים</string>
     <plurals name="dash_trace_spans">
         <item quantity="one">מקטע אחד</item>
-        <item quantity="two">%1$d מקטעים</item>
+        <item quantity="two">שני מקטעים</item>
         <item quantity="other">%1$d מקטעים</item>
     </plurals>
     <plurals name="dash_trace_services">
         <item quantity="one">שירות אחד</item>
-        <item quantity="two">%1$d שירותים</item>
+        <item quantity="two">שני שירותים</item>
         <item quantity="other">%1$d שירותים</item>
     </plurals>
     <plurals name="dash_trace_errors">
         <item quantity="one">שגיאה אחת, מעבר אליה</item>
-        <item quantity="two">%1$d שגיאות, מעבר לבאה</item>
+        <item quantity="two">שתי שגיאות, מעבר לבאה</item>
         <item quantity="other">%1$d שגיאות, מעבר לבאה</item>
     </plurals>
     <string name="dash_trace_error">שגיאה</string>
     <string name="dash_trace_only_errors">שגיאות</string>
     <string name="dash_trace_path">נתיב קריטי</string>
-    <string name="dash_trace_preset">הסינון של לוח הבקרה</string>
+    <string name="dash_trace_preset">הסינון של הדשבורד</string>
     <string name="dash_trace_open">הרחבה</string>
     <string name="dash_trace_close">כיווץ</string>
     <string name="dash_trace_open_all">הרחבת הכול</string>

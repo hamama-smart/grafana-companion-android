@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -73,11 +74,13 @@ import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.assistant.ui.chart.timeLabel
 import io.github.yogevm15.grafana.assistant.ui.chart.timeTicks
 import io.github.yogevm15.grafana.dashboard.chart.ChartTooltip
+import io.github.yogevm15.grafana.dashboard.chart.LocalAllowsPopups
 import io.github.yogevm15.grafana.dashboard.chart.ChartTouch
 import io.github.yogevm15.grafana.dashboard.chart.Mark
 import io.github.yogevm15.grafana.dashboard.chart.TooltipRow
 import io.github.yogevm15.grafana.dashboard.chart.chartTouch
 import io.github.yogevm15.grafana.dashboard.field.ResolvedLink
+import io.github.yogevm15.grafana.dashboard.panels.PanelProps
 import io.github.yogevm15.grafana.dashboard.state.ChartCursor
 import java.time.ZoneId
 import kotlin.math.roundToInt
@@ -133,6 +136,14 @@ internal class Picked<T : Any> {
     fun recent(): T? = now ?: last?.takeIf { SystemClock.uptimeMillis() - closedAt < 600 }
 }
 
+/** Nothing is picked anymore when there is other [data], and then the other charts have nothing to mark either. */
+@Composable
+internal fun <T : Any> rememberPicked(props: PanelProps, data: Any): Picked<T> {
+    val picked = remember(data) { Picked<T>() }
+    DisposableEffect(picked, props.cursor) { onDispose { props.cursor.leave(props.id) } }
+    return picked
+}
+
 /** Takes back the moment [panel] pointed at, unless another one does now. */
 internal fun ChartCursor.leave(panel: String) { if (source == panel) point(panel, null) }
 
@@ -178,6 +189,7 @@ internal fun Tip(
     title: String?, rows: List<TooltipRow>, at: Offset, onClose: () -> Unit, links: List<ResolvedLink> = emptyList(), onOpen: () -> Unit = {}, more: Int = 0,
     extra: (@Composable () -> Unit)? = null,
 ) {
+    if (!LocalAllowsPopups.current) return
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
     val appear = remember { Animatable(0f) }

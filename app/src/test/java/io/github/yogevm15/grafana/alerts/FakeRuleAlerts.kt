@@ -40,7 +40,7 @@ class FakeRuleAlerts(
 
     override fun refresh() { calls += "refresh" }
 
-    override suspend fun silence(matchers: List<LabelMatcher>, durationMs: Long, comment: String, rule: RuleId?, replaces: String?): AlertsProblem? {
+    override suspend fun silence(matchers: List<LabelMatcher>, durationMs: Long, comment: String, rule: RuleId?, replaces: String?, startsAt: Long?): AlertsProblem? {
         calls += "silence $matchers ${durationMs / MIN} min \"$comment\"" + (replaces?.let { " replaces $it" } ?: "")
         gate?.await()
         failure?.let { return it }

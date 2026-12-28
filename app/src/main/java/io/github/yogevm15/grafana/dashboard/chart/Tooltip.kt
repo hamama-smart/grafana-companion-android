@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,7 +80,7 @@ fun ChartTooltip(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     if (row.color != Color.Unspecified) Swatch(row.color, Modifier.padding(end = 8.dp), isDashed = row.isDashed)
                     Text(
-                        row.name, Modifier.weight(1f).padding(end = 16.dp), style = text.copy(textDirection = TextDirection.Content),
+                        row.name, Modifier.weight(1f).padding(end = 16.dp), style = text.copy(textDirection = TextDirection.ContentOrLtr),
                         maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
                         color = if (row.isEmphasized) scheme.onSurface else scheme.onSurfaceVariant,
                         fontWeight = if (row.isEmphasized) FontWeight.SemiBold else FontWeight.Normal,
@@ -114,6 +115,9 @@ internal fun Swatch(color: Color, modifier: Modifier = Modifier, isHollow: Boole
     Box(if (isHollow || isFaint) shape.border(if (isHollow) 1.dp else 0.5.dp, if (isFaint) scheme.outline else color, CircleShape) else shape)
 }
 
+/** Whether windows may stand above a chart. They can't go with it while it grows into the whole screen, or shrinks back. */
+internal val LocalAllowsPopups = compositionLocalOf { true }
+
 /**
  * Shows [content] in a window of its own, so it may be larger than the chart it belongs to. It stands beside [x], in pixels from the left
  * of the chart around it, on the side with more room, and rather high, away from the hand. [top] and [bottom] are the part of the chart
@@ -121,6 +125,7 @@ internal fun Swatch(color: Color, modifier: Modifier = Modifier, isHollow: Boole
  */
 @Composable
 fun ChartPopup(x: Float, top: Float, bottom: Float, onDismiss: () -> Unit, direction: LayoutDirection, content: @Composable () -> Unit) {
+    if (!LocalAllowsPopups.current) return
     val density = LocalDensity.current
     val appear = remember { Animatable(0f) }
     LaunchedEffect(Unit) { appear.animateTo(1f, tween(120)) }

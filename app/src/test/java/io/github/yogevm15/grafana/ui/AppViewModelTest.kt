@@ -7,6 +7,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
 import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.alerts.FakeAlerts
+import io.github.yogevm15.grafana.alerts.OutsideAlerts
+import io.github.yogevm15.grafana.alerts.SampleAlerts
 import io.github.yogevm15.grafana.alerts.RuleId
 import io.github.yogevm15.grafana.assistant.AssistantPageContext
 import io.github.yogevm15.grafana.assistant.AssistantSessions
@@ -564,6 +566,77 @@ class AppViewModelTest {
     }
 
     @Test
+    fun `doesn't go on saying that nothing fires when Grafana can't tell`() {
+        grafana.isFiring = false
+        val vm = signedIn()
+        assertEquals(0, vm.state.value.alerts?.size)
+        grafana.alertsAnswer = 500
+        vm.refresh()
+        waitFor("no word about alerts") { vm.state.value.run { !isRefreshing && alerts == null } }
+        grafana.alertsAnswer = 200
+        vm.refresh()
+        waitFor("all fine again") { vm.state.value.alerts?.size == 0 }
+    }
+
+    @Test
+    fun `a link that comes while changing the server opens when that is given up`() {
+        val vm = signedIn()
+        vm.openConnect()
+        vm.openLink("d/b")
+        vm.cancelConnect()
+        assertEquals(Phase.READY, vm.state.value.phase)
+        assertEquals("d/b", vm.currentPath)
+    }
+
+    @Test
+    fun `connecting to the same server in the middle of a refresh doesn't check forever`() {
+        val vm = signedIn()
+        grafana.searchDelayMs = 700
+        vm.refresh()
+        vm.openConnect()
+        vm.connect(server.url("/").toString())
+        waitFor("ready") { vm.state.value.phase == Phase.READY }
+        waitFor("done") { vm.state.value.run { !isRefreshing && !isCheckingAssistant } }
+    }
+
+    @SuppressLint("RestrictedApi")
+    @Test
+    fun `the filters of the list survive the end of the process`() {
+        val saved = SavedStateHandle()
+        AppPreferences(application).serverUrl = server.url("/").toString().trimEnd('/')
+        val first = create(saved)
+        waitFor("ready") { first.state.value.library != null }
+        first.setTags(setOf("linux"))
+        first.setStarredOnly(true)
+        val vm = create(SavedStateHandle.createHandle(saved.savedStateProvider().saveState(), null))
+        waitFor("list") { vm.browse.value.result != null }
+        assertEquals(setOf("linux"), vm.browse.value.filter.tags)
+        assertTrue(vm.browse.value.filter.starredOnly)
+    }
+
+    @Test
+    fun `an edited dashboard loads again, wherever Grafana's page has gone since`() {
+        val vm = signedIn()
+        vm.openPage("d/a")
+        val live = vm.dashboard(vm.currentPage)!!
+        waitFor("dashboard") { live.state.value.dashboard != null }
+        val loads = dashboards.loads
+        vm.openPage(live.path(), asWebPage = true)
+        vm.onPageMoved(vm.currentPage, server.url("/explore").toString(), "Explore")
+        vm.back()
+        waitFor("what may have been edited") { dashboards.loads == loads + 1 }
+
+        // Grafana's own assistant can edit them too.
+        vm.askAssistant()
+        vm.openWebAssistant()
+        vm.back()
+        settle()
+        assertEquals("not before it shows", loads + 1, dashboards.loads)
+        vm.back()
+        waitFor("what the assistant may have edited") { dashboards.loads == loads + 2 }
+    }
+
+    @Test
     fun `alerts stay when one request for them fails, and are asked for again`() {
         val vm = signedIn()
         assertEquals(listOf("Disk full"), vm.state.value.alerts?.map { it.name })
@@ -822,5 +895,49 @@ class AppViewModelTest {
     fun `an answer nested without end doesn't end the app`() {
         val vm = atSignIn("{\"a\":".repeat(100_000) + "1" + "}".repeat(100_000))
         assertEquals(Offer.Unknown, vm.signIn.state.value.offer)
+    }
+
+    @Test
+    fun `what fires in a data source counts, and is only known for the user it belongs to`() {
+        grafana.isFiring = false
+        alerts.outside.value = OutsideAlerts()
+        val vm = signedIn()
+        assertFalse("not before all have answered", vm.state.value.isQuiet)
+        val rule = SampleAlerts.rules.single { it.name == "KubePodCrashLooping" }
+        alerts.outside.value = OutsideAlerts(listOf(rule))
+        waitFor("the rule") { vm.state.value.firing?.size == 1 }
+        val row = vm.state.value.firing!!.single()
+        assertEquals(listOf("KubePodCrashLooping", "warning", "Mimir EU"), listOf(row.name, row.severity, row.source))
+        assertEquals(1, row.count)
+        vm.openPage(row.path!!)
+        assertEquals("KubePodCrashLooping", (vm.backStack.value.current as Destination.AlertRule).id.name)
+        vm.back()
+
+        alerts.outside.value = OutsideAlerts(isComplete = true, isMissing = true)
+        waitFor("one that failed") { vm.state.value.areAlertsMissing }
+        assertFalse(vm.state.value.isQuiet)
+        alerts.outside.value = OutsideAlerts(isComplete = true)
+        waitFor("quiet") { vm.state.value.isQuiet }
+
+        alerts.outside.value = OutsideAlerts(listOf(rule), isComplete = true)
+        waitFor("the rule") { vm.state.value.firing?.size == 1 }
+        vm.signOut {}
+        waitFor("signed out") { vm.state.value.phase == Phase.LOGIN }
+        assertNull(vm.state.value.firing)
+        alerts.outside.value = OutsideAlerts(listOf(rule, rule))
+        settle()
+        assertNull("too late", vm.state.value.firing)
+    }
+
+    @Test
+    fun `alerts of data sources are asked for while a tab shows them`() {
+        val vm = signedIn()
+        assertEquals(1, alerts.outside.subscriptionCount.value)
+        vm.refresh()
+        waitFor("asked") { "refresh outside" in alerts.calls }
+        vm.openPage("d/a")
+        waitFor("nobody looks") { alerts.outside.subscriptionCount.value == 0 }
+        vm.back()
+        waitFor("back") { alerts.outside.subscriptionCount.value == 1 }
     }
 }

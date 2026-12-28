@@ -53,6 +53,7 @@
     <string name="problem_leads_elsewhere">הוא מוביל לאתר אחר, %1$s</string>
     <string name="problem_crashed_title">הדף הפסיק לפעול</string>
     <string name="problem_crashed">ייתכן שהוא צריך יותר זיכרון ממה שפנוי בטלפון.</string>
+    <string name="problem_no_webview">הדפים של Grafana צריכים את Android System WebView. יש להפעיל או לעדכן אותו בהגדרות הטלפון ולנסות שוב.</string>
     <string name="offline_title">אין גישה אל Grafana</string>
     <string name="offline_banner">אין גישה אל Grafana. מוצג המידע השמור.</string>
     <string name="problem_banner">העדכון נכשל. מוצג המידע השמור.</string>
@@ -85,6 +86,7 @@
     <string name="home_ask_send">שליחה</string>
     <string name="home_alerts">התראות</string>
     <string name="home_no_alerts">אין התראות פעילות</string>
+    <string name="home_alerts_missing">חלק מכללי ההתראה לא נקראו</string>
     <string name="home_ask_why_named">לשאול למה %1$s פעילה</string>
     <string name="home_ask_why_prompt">למה ההתראה ”%1$s“ פעילה?</string>
     <string name="home_starred">מסומנים בכוכב</string>
@@ -190,7 +192,11 @@
     <string name="unit_seconds">%1$d שנ׳</string>
     <string name="unit_minutes">%1$d דק׳</string>
     <string name="unit_hours">%1$d שע׳</string>
-    <string name="unit_days">%1$d ימים</string>
+    <plurals name="unit_days">
+        <item quantity="one">יום אחד</item>
+        <item quantity="two">יומיים</item>
+        <item quantity="other">%1$d ימים</item>
+    </plurals>
 
     <!-- Assistant -->
     <string name="web_assistant_title">העוזר בגרסת הדפדפן</string>
@@ -206,7 +212,7 @@
     <!-- Settings -->
     <string name="settings_appearance">מראה</string>
     <string name="settings_theme">ערכת נושא</string>
-    <string name="settings_theme_system">לפי המערכת</string>
+    <string name="settings_theme_system">מערכת</string>
     <string name="settings_theme_light">בהירה</string>
     <string name="settings_theme_dark">כהה</string>
     <string name="settings_wallpaper">צבעים לפי הטפט</string>

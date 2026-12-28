@@ -14,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -21,10 +22,13 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -78,6 +82,7 @@ private class FakeHost(private vararg val answers: Pair<String, String?>) : Pane
     val asked = mutableListOf<String>()
     val opened = mutableListOf<String>()
     var code = 200
+    var isOffline = false
     var zoomed: Pair<Long, Long>? = null
 
     override val rest = GrafanaRest(object : GrafanaSession {
@@ -86,7 +91,7 @@ private class FakeHost(private vararg val answers: Pair<String, String?>) : Pane
         override suspend fun open(request: Request): Response {
             val path = request.url.encodedPath.removePrefix("/sub/") + request.url.encodedQuery?.let { "?$it" }.orEmpty()
             synchronized(asked) { asked += path }
-            val body = answers.firstOrNull { path.startsWith(it.first) }?.second ?: throw IOException("offline")
+            val body = answers.firstOrNull { path.startsWith(it.first) && !isOffline }?.second ?: throw IOException("offline")
             return Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(code).message("").body(body.toResponseBody()).build()
         }
     })
@@ -303,6 +308,35 @@ class ContentScreensTest {
         rule.waitForIdle()
     }
 
+    /** Lines "line 1" to "line [last]", newest first. */
+    private fun numbered(last: Int, level: String = "info") = Frame(
+        null, "A", listOf(
+            Field("timestamp", FieldType.TIME, List(last) { NOW + (last - it) * 1000L }), Field("body", FieldType.STRING, List(last) { "level=$level line ${last - it};" }),
+        ),
+    )
+
+    @Test fun theNextLineIsNextToTheOneThatIsOpenAlsoAfterARefresh() {
+        var frames by mutableStateOf(listOf(numbered(9)))
+        rule.setContent { Themed(Look.LIGHT) { LogsPanel(props(panel("logs"), frames), Modifier.fillMaxSize()) } }
+        rule.onNodeWithText("line 6;", substring = true).performClick()
+        frames = listOf(numbered(12))
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Next line").performClick()
+        rule.waitForIdle()
+        rule.onNode(hasText("line 5;", substring = true) and hasAnyAncestor(isDialog())).assertExists()
+    }
+
+    @Test fun aLevelThatIsGoneAfterARefreshCanStillBeTurnedOff() {
+        var frames by mutableStateOf(listOf(numbered(3), numbered(1, "error")))
+        rule.setContent { Themed(Look.LIGHT) { LogsPanel(props(panel("logs"), frames, isExpanded = true), Modifier.fillMaxSize()) } }
+        rule.onNodeWithText("Error 1").performClick()
+        rule.onNodeWithText("line 3;", substring = true).assertDoesNotExist()
+        frames = listOf(numbered(3))
+        rule.waitForIdle()
+        rule.onNodeWithText("Error 0").performClick()
+        rule.onNodeWithText("line 3;", substring = true).assertExists()
+    }
+
     @Test @Config(qualifiers = TABLET) fun logsOnATablet() {
         show(Look.DARK, FakeHost(), Card("logs", """{"showTime":true,"showLabels":true}""", null, listOf(logs())), isExpanded = true)
         rule.save("logs-tablet")
@@ -383,6 +417,30 @@ class ContentScreensTest {
         // The time of a dashboard may stay the same when it's refreshed.
         props = refreshed()
         rule.waitUntil(10_000) { rule.waitForIdle(); host.asked.size == 2 }
+    }
+
+    @Test fun aListThatCouldNotBeUpdatedSaysSo() {
+        val host = FakeHost("api/prometheus/grafana/api/v1/rules" to RULES)
+        val bases = listOf("{}", """{"alertName":"nothing like it"}""", """{"viewMode":"stat"}""").map { props(panel("alertlist", it), emptyList(), host = host) }
+        fun refreshed() = bases.map { PanelProps(it.id, it.panel, it.frames, it.window, it.zone, false, object : Interpolator by Filled {}, host = host) }
+        var all by mutableStateOf(refreshed())
+        rule.setContent { Themed(Look.LIGHT) { Column { all.forEach { key(it.panel) { AlertListPanel(it, Modifier.height(240.dp)) } } } } }
+        waitFor("High error rate")
+        rule.onNodeWithText("No alerts are firing").assertIsDisplayed()
+        rule.onAllNodesWithText("Couldn't update").assertCountEquals(0)
+
+        host.isOffline = true
+        all = refreshed()
+        // Nothing may look quiet when nobody knows.
+        waitFor("Can't reach Grafana")
+        rule.onNodeWithText("No alerts are firing").assertDoesNotExist()
+        rule.onNodeWithText("High error rate on checkout").assertIsDisplayed()
+        rule.onAllNodesWithText("Couldn't update").assertCountEquals(2)
+        rule.save("alerts-stale")
+
+        host.isOffline = false
+        rule.onAllNodesWithText("Couldn't update").onFirst().performClick()
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("Couldn't update").fetchSemanticsNodes().size == 1 }
     }
 
     @Test fun listsWithoutAnything() {

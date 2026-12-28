@@ -1,6 +1,7 @@
 package io.github.yogevm15.grafana.dashboard.model
 
 import io.github.yogevm15.grafana.util.TimeRange
+import java.time.DayOfWeek
 import org.json.JSONObject
 
 /**
@@ -14,6 +15,7 @@ class Dashboard(
     val tags: List<String> = emptyList(),
     /** "browser", "utc" or a zone's name; null means the user's own setting. */
     val timezone: String? = null,
+    weekStart: DayOfWeek? = null,
     val time: TimeRange = TimeRange("now-6h", "now"),
     /** How often it reloads on its own, such as "30s"; null when it doesn't. */
     val refresh: String? = null,
@@ -28,7 +30,19 @@ class Dashboard(
     val panels: Map<String, Panel> = emptyMap(),
     val folderUid: String? = null,
     val canEdit: Boolean = false,
-)
+) {
+    private val hasWeekStart = weekStart != null
+
+    /** What "this week" begins with. Without a choice of the dashboard or the user, it's Sunday. */
+    @Volatile
+    var weekStart: DayOfWeek = weekStart ?: DayOfWeek.SUNDAY
+        private set
+
+    /** Takes what the user or the organization chose, unless the dashboard says something else. */
+    fun preferWeekStart(day: DayOfWeek) {
+        if (!hasWeekStart) weekStart = day
+    }
+}
 
 /** Whether pointing at one chart also shows that moment on the others. */
 enum class CursorSync { OFF, CROSSHAIR, TOOLTIP }

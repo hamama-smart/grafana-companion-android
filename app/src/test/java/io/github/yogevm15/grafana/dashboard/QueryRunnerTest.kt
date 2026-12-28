@@ -207,7 +207,7 @@ class QueryRunnerTest {
             assertEquals("range", it.getString("queryType"))
             assertEquals(1000, it.getInt("maxLines"))
         }
-        assertEquals("select * where h in ('a','b''c') and i = 5s", first("sql", """{"rawSql":"select * where h in (${'$'}h) and i = ${'$'}__interval"}""").getString("rawSql"))
+        assertEquals("select * where h in ('a','b''c') and i = 1m", first("sql", """{"rawSql":"select * where h in (${'$'}h) and i = ${'$'}__interval"}""").getString("rawSql"))
         assertEquals("""(h:("a" OR "b'c")) AND k:"x"""", first("es", """{"query":"h:${'$'}h","metrics":[]}""", filter).getString("query"))
         first("influx", """{"query":"select /${'$'}h/ group by time(${'$'}__interval)","rawQuery":true,"alias":"${'$'}one"}""", filter).let {
             assertEquals("select /(a|b'c)/ group by time(\$__interval)", it.getString("query"))
@@ -269,6 +269,100 @@ class QueryRunnerTest {
         assertEquals(listOf(5L, 5L, 6L), a.fields[0].values)
         assertEquals(listOf("Time", "Value #B"), b.fields.map { it.name })
         assertEquals(listOf("Time", "Value"), run(query("B", "prom", """{"expr":"b","format":"table"}""")).frames.single().fields.map { it.name })
+    }
+
+    @Test
+    fun `keeps the columns of a Prometheus table without rows`() {
+        val empty = """{"schema":{"refId":"A","meta":{"typeVersion":[0,0],"custom":{"calculatedMinStep":1}},"fields":[]},"data":{"values":[]}}"""
+        answer = { results("A" to listOf(empty), "B" to listOf(series("B", """{"job":"x"}""", "9", "5"))) }
+        val result = run(query("A", "prom", """{"expr":"a","format":"table","instant":true}"""), query("B", "prom", """{"expr":"b","format":"table","instant":true}"""))
+        assertEquals(listOf(listOf("Time", "Value #A"), listOf("Time", "job", "Value #B")), result.frames.map { f -> f.fields.map { it.name } })
+    }
+
+    @Test
+    fun `sorts the rows of several Prometheus series by time`() {
+        answer = { results("A" to listOf(series("A", """{"job":"x"}""", "1,2"), series("A", """{"job":"y"}""", "3,4"))) }
+        val table = run(query("A", "prom", """{"expr":"a","format":"table"}""")).frames.single()
+        assertEquals(listOf(listOf(1000L, 1000L, 2000L, 2000L), listOf("x", "y", "x", "y"), listOf(1.0, 3.0, 2.0, 4.0)), table.fields.map { it.values })
+    }
+
+    @Test
+    fun `keeps the buckets of several histograms apart`() {
+        answer = {
+            results("A" to listOf(series("A", """{"le":"1","job":"x"}""", "1,2"), series("A", """{"le":"1","job":"y"}""", "10,20"), series("A", """{"le":"+Inf","job":"x"}""", "5,5"), series("A", """{"le":"+Inf","job":"y"}""", "11,30")))
+        }
+        val frames = run(query("A", "prom", """{"expr":"a","format":"heatmap"}""")).frames
+        assertEquals(
+            listOf(listOf(listOf(1.0, 2.0), listOf(4.0, 3.0)), listOf(listOf(10.0, 20.0), listOf(1.0, 10.0))), frames.map { f -> f.fields.drop(1).map { it.values } },
+        )
+    }
+
+    @Test
+    fun `puts the last values of Prometheus behind the series`() {
+        fun series(type: String, value: Int) = """{"schema":{"refId":"A","meta":{"custom":{"resultType":"$type"}},"fields":[{"name":"Time","type":"time"},{"name":"up","type":"number","labels":{"__name__":"up"}}]},"data":{"values":[[1000],[$value]]}}"""
+        answer = { results("B" to listOf(series("vector", 3).replace("\"A\"", "\"B\"")), "A" to listOf(series("vector", 1), series("matrix", 2))) }
+        val frames = run(query("A", "prom", """{"expr":"up","instant":true,"range":true}"""), query("B", "prom", """{"expr":"up","instant":true}""")).frames
+        assertEquals(listOf("A" to 2.0, "A-Instant" to 1.0, "B" to 3.0), frames.map { it.refId to it.fields[1].values[0] })
+    }
+
+    @Test
+    fun `leaves what all series have in common out of automatic names`() {
+        fun up(labels: String) = series("A", """{"__name__":"up","dc":"eu",$labels}""", name = "up")
+        fun names(vararg all: String): List<String> {
+            answer = { results("A" to all.toList()) }
+            val frames = run(query("A", "prom", """{"expr":"up","legendFormat":"__auto"}""")).frames
+            return frames.map { fieldName(it.fields[1], it, frames) }
+        }
+        assertEquals(listOf("""{host="a"}""", """{host="b"}"""), names(up(""""host":"a""""), up(""""host":"b"""")))
+        assertEquals(listOf("""{__name__="up", dc="eu", host="a"}"""), names(up(""""host":"a"""")))
+    }
+
+    @Test
+    fun `calls series of Elasticsearch what older servers call their frames`() {
+        val old = """{"schema":{"refId":"A","name":"web Average","fields":[{"name":"Time","type":"time"},{"name":"Value","type":"number","labels":{"host":"web","metricId":"1"}}]},"data":{"values":[[1],[2]]}}"""
+        answer = { results("A" to listOf(old, old.replace("web", "db"))) }
+        val frames = run(query("A", "es", """{"query":"*"}""")).frames
+        assertEquals(listOf("web Average", "db Average"), frames.map { fieldName(it.fields[1], it, frames) })
+    }
+
+    @Test
+    fun `makes one table of Loki's values at a moment`() {
+        answer = { results("A" to listOf(series("A", """{"level":"info"}""", "7", "5", "numeric-multi"), series("A", """{"app":"x","level":"error"}""", "3", "5", "numeric-multi"))) }
+        for (kind in listOf(""""queryType":"instant"""", """"instant":true,"range":false""")) {
+            val table = run(query("A", "loki", """{"expr":"sum by (app, level) (count_over_time({a=\"b\"}[1m]))",$kind}""")).frames.single()
+            assertEquals(listOf("Time", "app", "level", "Value #A"), table.fields.map { it.name })
+            assertEquals(listOf(listOf(5L, 5L), listOf("", "x"), listOf("info", "error"), listOf(7.0, 3.0)), table.fields.map { it.values })
+        }
+        assertEquals(2, run(query("A", "loki", """{"expr":"sum(rate({a=\"b\"}[1m]))"}""")).frames.size)
+    }
+
+    @Test
+    fun `tells Prometheus where days start`() {
+        fun offset(range: TimeRange, zone: String?) = runBlocking {
+            asked.clear()
+            val at = QueryContext(Dashboard("dash", "D", timezone = zone), range, now, ZoneId.of("Asia/Jerusalem"), FakeVariables(emptyMap()))
+            runner.run(Panel("p", 7, "timeseries", "P", queries = listOf(query("A", "prom", """{"expr":"a"}"""))), at)
+            sent().single().getInt("utcOffsetSec")
+        }
+        assertEquals(7200, offset(TimeRange("now-30d", "now"), null))
+        assertEquals(0, offset(TimeRange("1699900000000", "1700000000000"), "browser"))
+        assertEquals(7200, offset(TimeRange("1699900000000", "1700000000000"), "Asia/Jerusalem"))
+    }
+
+    @Test
+    fun `leaves filters to panels of a single data source`() {
+        val filters = mapOf("prom" to listOf(AdHocFilter("k", "=", "x")))
+        run(query("A", "prom", """{"expr":"a"}"""), context = context(filters = filters))
+        assertEquals("a{k=\"x\"}", sent().single().getString("expr"))
+        asked.clear()
+        run(query("A", "prom", """{"expr":"a"}"""), query("B", "loki", """{"expr":"{a=\"b\"}"}"""), context = context(filters = filters))
+        assertEquals(setOf("a", "{a=\"b\"}"), sent().map { it.getString("expr") }.toSet())
+    }
+
+    @Test
+    fun `takes the interval of a hidden query's data source`() {
+        run(query("A", "prom", """{"expr":"a"}""", hidden = true), query("B", "__expr__", """{"type":"math","expression":"${'$'}A * 2"}"""))
+        assertEquals(listOf(15_000), sent().filter { it.has("intervalMs") }.map { it.getInt("intervalMs") }.distinct())
     }
 
     @Test

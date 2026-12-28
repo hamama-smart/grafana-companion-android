@@ -182,7 +182,7 @@ internal fun MapLegend(layers: List<LayerLegend>, isDark: Boolean, maxHeight: Dp
         val plain = entries.filter { it.steps.isEmpty() && it.scale.isEmpty() }
         entries.filter { it !in plain }.forEach { entry ->
             if (entries.size > 1) Text(
-                entry.name, style = MaterialTheme.typography.labelMedium.copy(textDirection = TextDirection.Content),
+                entry.name, style = MaterialTheme.typography.labelMedium.copy(textDirection = TextDirection.ContentOrLtr),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
@@ -219,7 +219,7 @@ private fun Items(items: List<LegendStep>) = FlowRow(
         })
         Text(
             item.text, Modifier.padding(start = 6.dp),
-            style = MaterialTheme.typography.labelMedium.tabular.copy(textDirection = TextDirection.Content),
+            style = MaterialTheme.typography.labelMedium.tabular.copy(textDirection = TextDirection.ContentOrLtr),
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }

@@ -37,7 +37,7 @@ Old panel types, such as Graph and Singlestat, are shown as what replaced them.
 
 **Maps** come from where the dashboard says. Grafana's default map, CARTO, only works with a key these days; without one, the app draws a map of its own from OpenStreetMap's data. As on the web, whoever provides the map sees which part of the world is looked at, but nothing about your Grafana.
 
-Only what is on the screen is loaded, and nothing while the app is in the background. A dashboard that refreshes by itself catches up when you come back.
+Only what is on the screen is loaded, and nothing while the app is in the background. A dashboard that refreshes by itself catches up when you come back, and any other loads again after more than five minutes, unless its time range is fixed.
 
 ## The assistant
 

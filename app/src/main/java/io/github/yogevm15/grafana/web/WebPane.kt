@@ -61,6 +61,9 @@ sealed interface PageFailure {
 
     /** The page used up its memory or crashed, more than once in a short time. */
     data object Crashed : PageFailure
+
+    /** Android's WebView is turned off, missing, or being updated right now. */
+    data object NoWebView : PageFailure
 }
 
 /**
@@ -133,7 +136,7 @@ class WebPane(
     private var loads = 0
 
     init {
-        webView = createWebView().also { it.loadUrl(startUrl) }
+        webView = createWebView()?.also { it.loadUrl(startUrl) }
     }
 
     fun load(address: String) {
@@ -146,7 +149,7 @@ class WebPane(
         failure = null
         progress = 0
         hasContent = false
-        val view = webView ?: createWebView().also { webView = it }
+        val view = webView ?: createWebView()?.also { webView = it } ?: return
         view.loadUrl(target)
     }
 
@@ -242,7 +245,12 @@ class WebPane(
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun createWebView() = WebView(host.activity).apply {
+    private fun createWebView(): WebView? = try {
+        WebView(host.activity)
+    } catch (_: RuntimeException) {
+        fail(PageFailure.NoWebView, requestedUrl)
+        null
+    }?.apply {
         setBackgroundColor(pageColor(dark))
         CookieManager.getInstance().setAcceptCookie(true)
         // Some sign-in services check their own session in a frame.

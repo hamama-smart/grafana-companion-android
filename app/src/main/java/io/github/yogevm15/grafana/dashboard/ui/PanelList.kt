@@ -1,14 +1,18 @@
 package io.github.yogevm15.grafana.dashboard.ui
 
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -45,11 +49,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.pluralStringResource
@@ -71,22 +76,55 @@ import io.github.yogevm15.grafana.dashboard.vars.VariableState
 import io.github.yogevm15.grafana.dashboard.vars.with
 import io.github.yogevm15.grafana.ui.components.rowShapes
 
-/** Lets a card grow into the whole screen and back. */
+/** How long a card takes to grow into the whole screen or back. All of [Morph] is a part of it, so that a gesture can lead it. */
+internal const val MORPH = 360
+
+/**
+ * Lets a card grow into the whole screen and back, as one thing: what is inside is as wide as it is all the time. While it moves, most
+ * of the one content has faded out before much of the other is seen, or two charts would lie on top of each other. The screen lies above
+ * the card, on both ways.
+ */
 @OptIn(ExperimentalSharedTransitionApi::class)
 internal class Morph(private val shared: SharedTransitionScope, private val visibility: AnimatedVisibilityScope) {
     @Composable
-    fun Modifier.growing(panel: String, shape: Shape): Modifier = with(shared) {
-        val spec = MaterialTheme.motionScheme.defaultSpatialSpec<Rect>()
-        sharedBounds(
+    fun Modifier.growing(panel: String, shape: Shape, isScreen: Boolean): Modifier = with(shared) {
+        // A panel of a closed row has no card to come from. This does nothing for the others, which are drawn above everything.
+        val alone = if (!isScreen) this@growing else with(visibility) { animateEnterExit(fadeIn(part(0f, 0.6f)), fadeOut(part(0f, 0.6f))) }
+        alone.sharedBounds(
             rememberSharedContentState("panel-$panel"), visibility,
-            // The new one covers the old one, which stays that long, or the list would shine through both.
-            enter = fadeIn(tween(150)), exit = ExitTransition.None,
-            boundsTransform = { _, _ -> spec }, resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds, clipInOverlayDuringTransition = OverlayClip(shape),
+            enter = if (isScreen) fadeIn(part(0f, 0.2f)) else EnterTransition.None,
+            exit = if (isScreen) fadeOut(part(0.32f, 0.9f)) else ExitTransition.None,
+            // Springs would go on for long after it looks still, and make the card too small for a moment.
+            boundsTransform = { _, _ -> tween(MORPH, easing = FastOutSlowInEasing) },
+            resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds, clipInOverlayDuringTransition = OverlayClip(shape),
+            zIndexInOverlay = if (isScreen) 1f else 0f,
         )
     }
 
-    /** For what is inside: it has its final size from the start, and more or less of it is seen. */
-    fun Modifier.content(): Modifier = with(shared) { skipToLookaheadSize() }
+    /** For what is inside: it's laid out once, for its final size, and then only scaled. */
+    fun Modifier.content(isScreen: Boolean): Modifier {
+        val fading = if (!isScreen) this else with(visibility) {
+            animateEnterExit(fadeIn(part(0.12f, 0.5f)), fadeOut(part(0.2f, 0.55f)))
+        }
+        return with(shared) { fading.fitToWidth().skipToLookaheadSize() }
+    }
+
+    private fun part(from: Float, to: Float) = tween<Float>(((to - from) * MORPH).toInt(), (from * MORPH).toInt(), LinearEasing)
+
+    /** Its size is decided around it, so what is inside may be wider, narrower or higher than that. */
+    private fun Modifier.fitToWidth() = layout { measurable, constraints ->
+        val inside = measurable.measure(constraints)
+        val width = if (constraints.hasFixedWidth) constraints.maxWidth else inside.width
+        val height = if (constraints.hasFixedHeight) constraints.maxHeight else inside.height
+        if (width == inside.width || inside.width == 0) layout(width, height) { inside.place(0, 0) }
+        else layout(width, height) {
+            inside.placeWithLayer(0, 0) {
+                transformOrigin = TransformOrigin(0f, 0f)
+                scaleX = width / inside.width.toFloat()
+                scaleY = scaleX
+            }
+        }
+    }
 }
 
 /** All panels, rows and inner tabs of a dashboard. Only what is on the screen or close to it exists. */
@@ -136,7 +174,7 @@ internal fun PanelList(
 }
 
 /** What [count] numbers need to be read on a phone, in a cell this wide. The dashboard was made for more columns and less height. */
-private fun heightFor(cell: Cell, count: Int): Dp {
+internal fun heightFor(cell: Cell, count: Int): Dp {
     if (count < 2) return 0.dp
     val shown = minOf(count, MOST_NUMBERS)
     val panel = cell.placed.panel
@@ -144,7 +182,12 @@ private fun heightFor(cell: Cell, count: Int): Dp {
     return when (panel.type) {
         "bargauge" -> 60.dp + 38.dp * minOf(shown, 10)
         "gauge" -> 48.dp + 98.dp * rows((cell.width / 96.dp).toInt().coerceAtLeast(1))
-        else -> if (cell.width < 150.dp || cell.width < 232.dp && count <= 4) 48.dp + 48.dp * shown else 48.dp + 62.dp * rows((cell.width / 100.dp).toInt())
+        // Without room for a name beside its number, the two stand on each other.
+        else -> when {
+            cell.width < 166.dp -> 44.dp + 64.dp * shown
+            cell.width < 232.dp && count <= 4 -> 48.dp + 48.dp * shown
+            else -> 48.dp + 62.dp * rows((cell.width / 100.dp).toInt())
+        }
     }
 }
 
@@ -159,9 +202,9 @@ private fun Panels(block: Block.Panels, env: PanelEnv, room: Room, list: LazyLis
     @Composable
     fun Card(cell: Cell, size: Modifier, most: Dp? = null) {
         val isSmall = PANEL_TYPES[cell.placed.panel.type]?.canShareRow == true && (cell.width < 232.dp || cell.height < 180.dp)
-        val card = if (morph == null) Modifier else with(morph) { Modifier.growing(cell.placed.id, MaterialTheme.shapes.large) }
+        val card = if (morph == null) Modifier else with(morph) { Modifier.growing(cell.placed.id, MaterialTheme.shapes.large, isScreen = false) }
         PanelCard(
-            cell.placed, env, isSmall, card.then(size), inside = if (morph == null) Modifier else with(morph) { Modifier.content() },
+            cell.placed, env, isSmall, card.then(size), inside = if (morph == null) Modifier else with(morph) { Modifier.content(isScreen = false) },
             most = most,
         )
     }

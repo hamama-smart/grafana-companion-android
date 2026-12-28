@@ -1,7 +1,6 @@
 package io.github.yogevm15.grafana.assistant
 
 import android.Manifest
-import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -199,13 +198,19 @@ private fun rememberContentActions(
     return remember(controller, context) {
         ContentActions(
             openUrl = { url ->
-                when (val target = linkTarget(url, controller.session.baseUrl.toString())) {
+                when (val target = linkTarget(url, controller.session.baseUrl.toString(), controller.ownUrl)) {
                     is LinkTarget.Grafana -> open(target.path)
                     is LinkTarget.External -> context.start(Intent(Intent.ACTION_VIEW, Uri.parse(target.url)))
                     null -> Unit
                 }
             },
-            copy = { text -> context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(null, text)) },
+            copy = { text ->
+                try {
+                    context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(null, text))
+                } catch (_: RuntimeException) {
+                    // Too long for the clipboard.
+                }
+            },
             explorePath = { language, code -> exploreQuery(language, code, controller.state.value.datasources, controller.session.user.orgId) },
             exploreChart = { spec -> open(explorePath(controller.session.user.orgId, spec)) },
             openPath = { open(it) },
@@ -218,8 +223,8 @@ private fun rememberContentActions(
 
 private fun Context.start(intent: Intent) = try {
     startActivity(intent)
-} catch (_: ActivityNotFoundException) {
-    // Nothing on this phone opens it.
+} catch (_: RuntimeException) {
+    // Nothing on this phone opens it, or a chat is too long to pass on.
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -243,7 +248,11 @@ private fun Assistant(
     var finished by remember { mutableStateOf<AssistantEvent.Finished?>(null) }
 
     LaunchedEffect(controller) {
-        fun say(text: String) = launch { snackbar.showSnackbar(text) }
+        // A full phone fails to save again and again; one word about it at a time is enough.
+        val waiting = HashSet<String>()
+        fun say(text: String) {
+            if (waiting.add(text)) launch { try { snackbar.showSnackbar(text) } finally { waiting -= text } }
+        }
         controller.events.collect { e ->
             when (e) {
                 is AssistantEvent.OpenPage -> openPage(e.path)
@@ -257,6 +266,7 @@ private fun Assistant(
                 is AssistantEvent.ModelReplaced -> say(resources.getString(R.string.assistant_model_replaced, e.label))
                 AssistantEvent.SettingsNotSaved -> say(resources.getString(R.string.assistant_not_saved))
                 AssistantEvent.StorageFailed -> say(resources.getString(R.string.assistant_storage_failed))
+                AssistantEvent.Damaged -> say(resources.getString(R.string.assistant_damaged))
             }
         }
     }

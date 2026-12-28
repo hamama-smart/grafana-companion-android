@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.R
+import io.github.yogevm15.grafana.dashboard.ui.isolated
 import io.github.yogevm15.grafana.ui.LoginState
 import io.github.yogevm15.grafana.ui.components.StateAction
 import io.github.yogevm15.grafana.ui.components.problemText
@@ -141,12 +142,12 @@ internal fun signInProblemText(problem: SignInProblem): String = when (problem) 
     SignInProblem.Disabled -> stringResource(R.string.login_disabled)
     SignInProblem.NoPasswords -> stringResource(R.string.login_no_passwords)
     is SignInProblem.Unreachable -> problemText(problem.problem)
-    is SignInProblem.Refused -> stringResource(R.string.problem_refused_by_grafana, problem.message)
+    is SignInProblem.Refused -> stringResource(R.string.problem_refused_by_grafana, problem.message.isolated())
     is SignInProblem.Provider -> when (problem.message) {
         null -> stringResource(R.string.login_provider_unfinished, problem.name)
         // What newer and older versions say when the service turned the user away.
         "oauth.login.error", "login provider denied login request" -> stringResource(R.string.login_provider_denied, problem.name)
-        else -> stringResource(R.string.login_provider_refused, problem.name, problem.message)
+        else -> stringResource(R.string.login_provider_refused, problem.name.isolated(), problem.message.isolated())
     }
     SignInProblem.NoMail -> stringResource(R.string.login_reset_no_mail)
     SignInProblem.ForeignPassword -> stringResource(R.string.login_reset_foreign)

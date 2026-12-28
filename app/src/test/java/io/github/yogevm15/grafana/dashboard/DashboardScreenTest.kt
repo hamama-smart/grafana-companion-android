@@ -28,10 +28,12 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
+import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.dashboard.field.DisplayFrame
 import io.github.yogevm15.grafana.dashboard.frame.Frame
 import io.github.yogevm15.grafana.dashboard.load.Placed
 import io.github.yogevm15.grafana.dashboard.load.PlacedPanel
+import io.github.yogevm15.grafana.dashboard.load.PlacedSection
 import io.github.yogevm15.grafana.dashboard.model.AdHocFilter
 import io.github.yogevm15.grafana.dashboard.panels.PanelHost
 import io.github.yogevm15.grafana.dashboard.state.ChartCursor
@@ -241,6 +243,12 @@ class DashboardScreenTest {
         rule.onNodeWithText("Queries 1").assertDoesNotExist()
         rule.onNodeWithContentDescription("More options").performClick()
         rule.onNodeWithText("Open all rows").assertIsDisplayed()
+    }
+
+    @Test @Config(qualifiers = "+iw-ldrtl") fun `a row without a name says so in Hebrew too`() {
+        val layout = Placed.Rows(listOf(PlacedSection("nameless", " ", Placed.Grid(emptyList()), isCollapsed = true)))
+        show(FakeDashboard.controller(layout))
+        rule.onNodeWithText(rule.activity.getString(R.string.dash_shell_row_untitled)).assertExists()
     }
 
     @Test fun `tabs switch`() {

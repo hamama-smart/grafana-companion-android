@@ -11,6 +11,8 @@ class DataSourceInfo(
     /** Whether the server can query it. */
     val hasBackend: Boolean,
     val settings: JSONObject,
+    /** What Grafana 8 calls it in some places. */
+    val number: Long? = null,
 )
 
 /** The data sources of the server, from `api/frontend/settings`. */
@@ -53,7 +55,7 @@ class DataSources(
                         isDefault = if (default == null) d.optBoolean("isDefault") else d.text("name") == default,
                         // Only there when it's true.
                         hasBackend = d.obj("meta")?.optBoolean("backend") ?: true,
-                        settings = d.obj("jsonData") ?: JSONObject(),
+                        settings = d.obj("jsonData") ?: JSONObject(), number = d.optLong("id").takeIf { it > 0 },
                     )
                 }.toList(),
                 settings.text("namespace")?.takeIf { settings.optBoolean("liveNamespaced") },

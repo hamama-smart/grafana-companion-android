@@ -53,6 +53,7 @@ data class ScaleOptions(
     /** Of the logarithm. */
     val base: Double = 10.0,
     val linearUpTo: Double = 1.0,
+    /** Together with a soft one, how far the axis may go at most; else where it ends. */
     val min: Double? = null,
     val max: Double? = null,
     /** Shown at least, and more when the data needs it. */
@@ -109,8 +110,10 @@ private fun linearScale(low: Double, high: Double, o: ScaleOptions, target: Int)
         keepsLow = false
         keepsHigh = false
     }
-    hardMin?.let { lo = it; keepsLow = true }
-    hardMax?.let { hi = it; keepsHigh = true }
+    if (hardMin != null && (o.softMin == null || lo <= hardMin || o.isCentered)) { lo = hardMin; keepsLow = true }
+    if (hardMax != null && (o.softMax == null || hi >= hardMax || o.isCentered)) { hi = hardMax; keepsHigh = true }
+    // Everything, a soft limit too, is on one side of what the axis may show.
+    if (hi <= lo && hardMin != null && hardMax != null && hardMin < hardMax) { lo = hardMin; hi = hardMax; keepsLow = true; keepsHigh = true }
     if (hi <= lo) if (hardMin == null && hardMax != null) lo = hi - maxOf(abs(hi), 1.0) else hi = lo + maxOf(abs(lo), 1.0)
     val range = hi - lo
     if (!range.isFinite()) return ValueScale(-Double.MAX_VALUE / 4, Double.MAX_VALUE / 4, listOf(0.0))
@@ -120,7 +123,10 @@ private fun linearScale(low: Double, high: Double, o: ScaleOptions, target: Int)
     // Ends on a round value when that's near, else just leaves some air.
     if (!keepsLow) lo = (floor(lo / step + 1e-9) * step).takeIf { lo - it <= range * 0.12 } ?: (lo - range * 0.05)
     if (!keepsHigh) hi = (ceil(hi / step - 1e-9) * step).takeIf { it - hi <= range * 0.12 } ?: (hi + range * 0.05)
-    if (o.isCentered) maxOf(-lo, hi).let { lo = -it; hi = it }
+    if (o.isCentered) maxOf(-lo, hi).let { lo = -it; hi = it } else {
+        if (hardMin != null) lo = maxOf(lo, hardMin)
+        if (hardMax != null) hi = minOf(hi, hardMax)
+    }
     var ticks = roundValues(lo, hi, step)
     if (ticks.size < 2) ticks = roundValues(lo, hi, niceStep(range / target.coerceAtLeast(1) / 2, o.unit))
     return ValueScale(lo, hi, ticks)
@@ -174,8 +180,10 @@ private fun logScale(low: Double, high: Double, o: ScaleOptions, target: Int): V
     val softMin = o.softMin?.takeIf { it > 0 }
     var hi = maxOf(if (high > 0 && high.isFinite()) high else softMax ?: 1.0, softMax ?: 0.0)
     var lo = minOf(if (low > 0 && low.isFinite()) low else hi / base.pow(3), softMin ?: Double.MAX_VALUE)
-    lo = o.min?.takeIf { it > 0 } ?: roundLog(lo, base, up = false)
-    hi = o.max?.takeIf { it > 0 } ?: roundLog(hi, base, up = true)
+    val hardMin = o.min?.takeIf { it > 0 }
+    val hardMax = o.max?.takeIf { it > 0 }
+    lo = if (hardMin != null && softMin == null) hardMin else maxOf(roundLog(lo, base, up = false), hardMin ?: 0.0)
+    hi = if (hardMax != null && softMax == null) hardMax else minOf(roundLog(hi, base, up = true), hardMax ?: Double.MAX_VALUE)
     if (hi <= lo) hi = lo * base
     val first = ceil(ln(lo) / ln(base) - 1e-9).toInt()
     val last = floor(ln(hi) / ln(base) + 1e-9).toInt()
@@ -205,8 +213,8 @@ private fun symlogScale(low: Double, high: Double, o: ScaleOptions): ValueScale 
     var hi = maxOf(if (high.isFinite()) high else linear, o.softMax ?: -Double.MAX_VALUE)
     if (o.isCentered) maxOf(abs(lo), abs(hi)).let { lo = -it; hi = it }
     fun outward(v: Double) = if (abs(v) <= linear) linear else linear * roundLog(abs(v) / linear, base, up = true)
-    lo = o.min ?: if (lo >= 0) 0.0 else -outward(lo)
-    hi = o.max ?: if (hi <= 0) 0.0 else outward(hi)
+    lo = if (o.min != null && o.softMin == null) o.min else (if (lo >= 0) 0.0 else -outward(lo)).coerceAtLeast(o.min ?: -Double.MAX_VALUE)
+    hi = if (o.max != null && o.softMax == null) o.max else (if (hi <= 0) 0.0 else outward(hi)).coerceAtMost(o.max ?: Double.MAX_VALUE)
     if (hi <= lo) hi = lo + maxOf(abs(lo), linear)
     val powers = generateSequence(linear) { it * base }.takeWhile { it <= maxOf(abs(lo), abs(hi)) * (1 + 1e-9) }.take(200).toList()
     val ticks = (powers.map { -it } + 0.0 + powers).filter { it >= lo * (1 + 1e-9) - 1e-12 && it <= hi * (1 + 1e-9) + 1e-12 }.sorted()

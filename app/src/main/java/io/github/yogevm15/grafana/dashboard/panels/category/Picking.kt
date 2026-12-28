@@ -47,6 +47,7 @@ import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.assistant.engine.obj
 import io.github.yogevm15.grafana.dashboard.chart.ChartTooltip
 import io.github.yogevm15.grafana.dashboard.chart.TooltipRow
+import io.github.yogevm15.grafana.dashboard.chart.rememberScreenEdges
 import io.github.yogevm15.grafana.dashboard.field.ResolvedLink
 import io.github.yogevm15.grafana.dashboard.model.text
 import kotlin.math.roundToInt
@@ -60,13 +61,14 @@ import org.json.JSONObject
 internal fun Modifier.picks(onTap: (Offset) -> Unit, onDrag: (Offset) -> Unit, dragsSideways: Boolean = true): Modifier {
     val tap by rememberUpdatedState(onTap)
     val move by rememberUpdatedState(onDrag)
-    return pointerInput(dragsSideways) {
+    val edges = rememberScreenEdges()
+    return then(edges.place).pointerInput(dragsSideways, edges) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             var start: PointerInputChange? = null
             var up: PointerInputChange? = null
             val isHeld = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-                if (dragsSideways) start = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
+                if (dragsSideways && down.position !in edges) start = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
                 else up = waitForUpOrCancellation()
                 true
             } == null

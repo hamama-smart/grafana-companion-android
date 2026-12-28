@@ -25,10 +25,19 @@ import io.github.yogevm15.grafana.dashboard.model.parseMatcher
 import io.github.yogevm15.grafana.dashboard.model.text
 import io.github.yogevm15.grafana.dashboard.query.DataSources
 import io.github.yogevm15.grafana.dashboard.vars.toMap
+import java.time.DayOfWeek
 import org.json.JSONArray
 import org.json.JSONObject
 
 // What dashboards of both formats are made of. Panels and annotations are read in their classic form.
+
+/** What a week starts with in ranges such as "now/w"; null when [name] leaves it open. */
+internal fun weekStart(name: String?): DayOfWeek? = when (name) {
+    "monday" -> DayOfWeek.MONDAY
+    "saturday" -> DayOfWeek.SATURDAY
+    "sunday" -> DayOfWeek.SUNDAY
+    else -> null
+}
 
 /** The object at [key], made when there's none. */
 internal fun JSONObject.child(key: String): JSONObject = obj(key) ?: JSONObject().also { put(key, it) }

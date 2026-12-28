@@ -92,7 +92,8 @@ class ValueFormat(unit: String?, private val decimals: Int? = null) {
     }
 
     private fun number(v: Double, grouped: Boolean = false): String {
-        val d = decimals ?: autoDecimals(v)
+        // Whatever a dashboard asks for: Java can't write less than no digits, and takes forever for a hundred thousand.
+        val d = (decimals ?: autoDecimals(v)).coerceIn(0, 20)
         val s = String.format(Locale.US, if (grouped) "%,.${d}f" else "%.${d}f", v)
         val out = if (decimals == null && '.' in s) s.trimEnd('0').trimEnd('.') else s
         return if (out == "-0") "0" else out

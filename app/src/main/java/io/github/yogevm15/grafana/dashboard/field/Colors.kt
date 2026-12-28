@@ -218,6 +218,12 @@ fun scaleColor(colors: List<Color>, fraction: Double): Color {
     return Color(at { it.red }, at { it.green }, at { it.blue }, from.alpha + (to.alpha - from.alpha) * x)
 }
 
+/** A line for each of [steps] but the first. Below the first one that can't be seen they mean "less than", so a line has the color of what's below it. */
+fun <T> thresholdLines(steps: List<Pair<T, Color>>): List<Pair<T, Color>> {
+    val clear = steps.indexOfFirst { it.second.alpha == 0f }
+    return (1 until steps.size).map { i -> steps[i].first to steps[if (i <= clear) i - 1 else i].second }
+}
+
 /**
  * Where each threshold starts, and its color; the first starts at minus infinity. Thresholds in percent are turned into values
  * when [min] and [max] are known, and stay percentages (0 to 100) when not.

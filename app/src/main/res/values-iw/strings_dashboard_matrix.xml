@@ -9,6 +9,6 @@
     <string name="dash_matrix_timeline_description">ציר מצבים, %1$s. %2$s</string>
     <string name="dash_matrix_history_description">היסטוריית מצבים, %1$s. %2$s</string>
     <string name="dash_matrix_row_description">%1$s, לאחרונה %2$s</string>
-    <string name="dash_matrix_heatmap_description">מפת חום, מ-%1$s עד %2$s</string>
+    <string name="dash_matrix_heatmap_description">מפת חום, מ־%1$s עד %2$s</string>
     <string name="dash_matrix_xy_description">תרשים פיזור, %1$s מול %2$s</string>
 </resources>

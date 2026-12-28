@@ -23,6 +23,7 @@ import io.github.yogevm15.grafana.alerts.data.isRuleList
 import io.github.yogevm15.grafana.alerts.data.ruleOfPath
 import io.github.yogevm15.grafana.alerts.data.searchOfPath
 import io.github.yogevm15.grafana.alerts.data.toPath
+import io.github.yogevm15.grafana.alerts.forHome
 import io.github.yogevm15.grafana.assistant.AssistantLaunch
 import io.github.yogevm15.grafana.assistant.AssistantPageContext
 import io.github.yogevm15.grafana.assistant.AssistantSessions
@@ -43,6 +44,7 @@ import io.github.yogevm15.grafana.data.DashboardSummary
 import io.github.yogevm15.grafana.data.GrafanaApiClient
 import io.github.yogevm15.grafana.data.GrafanaApiException
 import io.github.yogevm15.grafana.data.GrafanaUser
+import io.github.yogevm15.grafana.data.OutsideFiring
 import io.github.yogevm15.grafana.data.MemoryCookieStore
 import io.github.yogevm15.grafana.data.ProbeResult
 import io.github.yogevm15.grafana.data.RecentDashboard
@@ -75,6 +77,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
@@ -110,7 +113,7 @@ class AppViewModel(
     private val probe = ServerProbe(api.http)
 
     private val _state = MutableStateFlow(
-        AppState(themeMode = prefs.themeMode, wallpaperColors = prefs.wallpaperColors),
+        AppState(themeMode = prefs.themeMode, wallpaperColors = prefs.wallpaperColors, outside = UNKNOWN_OUTSIDE),
     )
     val state: StateFlow<AppState> = _state.asStateFlow()
 
@@ -136,7 +139,12 @@ class AppViewModel(
 
     /** The search box in Browse. */
     val searchText = TextFieldState(restored?.getString("search").orEmpty())
-    private val filter = MutableStateFlow(BrowseFilter(folderUid = restored?.getString("folder"), sort = prefs.browseSort))
+    private val filter = MutableStateFlow(
+        BrowseFilter(
+            folderUid = restored?.getString("folder"), tags = restored?.getStringArrayList("tags").orEmpty().toSet(),
+            starredOnly = restored?.getBoolean("starred") == true, sort = prefs.browseSort,
+        ),
+    )
 
     val browse: StateFlow<BrowseState> = run {
         val index = _state.map { it.library }.distinctUntilChanged { a, b -> a === b }.map { it?.let(::BrowseIndex) }
@@ -164,18 +172,26 @@ class AppViewModel(
     /** What Grafana last said about the dashboards in [starChanges]. */
     private val savedStars = mutableMapOf<String, Boolean>()
 
+    /** Dashboards that may have been edited on Grafana's own page since they were loaded, by their page. */
+    private val outdated = mutableSetOf<Long>()
+
     init {
         saved.setSavedStateProvider(SAVED_KEY) {
             Bundle().apply {
                 putString("back_stack", _backStack.value.toJson())
                 putString("search", searchText.text.toString())
                 putString("folder", filter.value.folderUid)
+                putStringArrayList("tags", ArrayList(filter.value.tags))
+                putBoolean("starred", filter.value.starredOnly)
                 putString("pending_link", pendingLink)
             }
         }
         viewModelScope.launch {
             _backStack.collect { stack ->
-                dashboards.retain(stack.entries.filterIsInstance<Destination.Page>().filterNot(stack::isWeb).map { it.id }.toSet())
+                val pages = stack.entries.filterIsInstance<Destination.Page>().filterNot(stack::isWeb).map { it.id }.toSet()
+                dashboards.retain(pages)
+                outdated.retainAll(pages)
+                (stack.current as? Destination.Page)?.let { if (outdated.remove(it.id)) dashboards[it.id]?.reload() }
             }
         }
         viewModelScope.launch {
@@ -185,6 +201,16 @@ class AppViewModel(
                     // Someone who only looks at the other servers may come back.
                     Phase.CONNECT -> signIn.cancel()
                     else -> signIn.close()
+                }
+            }
+        }
+        viewModelScope.launch {
+            // Home lists them and every tab counts them.
+            combine(_state.map { state -> state.session.takeIf { state.phase == Phase.READY } }, _backStack.map { it.current is Destination.TopLevel }) { session, isTab ->
+                session.takeIf { isTab }
+            }.distinctUntilChanged().collectLatest { session ->
+                if (session != null) alerts.of(session).outside.collect { found ->
+                    _state.update { if (it.session === session) it.copy(outside = found.forHome()) else it }
                 }
             }
         }
@@ -252,6 +278,10 @@ class AppViewModel(
         val before = _state.value.user
         if (before != null && (before.id != user.id || before.orgId != user.orgId)) forgetUser()
         epoch++
+        // What was open before the session ended. Home opens a new one as soon as it shows.
+        alerts.refresh()
+        // Its answers would count for nothing any more.
+        refreshJob?.cancel()
         _state.update {
             it.copy(
                 phase = Phase.READY,
@@ -262,7 +292,6 @@ class AppViewModel(
             )
         }
         dashboards.resume()
-        alerts.refresh()
         saveCache()
         openPendingLink()
         refresh(byUser = false)
@@ -285,7 +314,7 @@ class AppViewModel(
         savedStars.clear()
         _state.update {
             it.copy(
-                session = null, library = null, recents = emptyList(), alerts = null,
+                session = null, library = null, recents = emptyList(), alerts = null, outside = UNKNOWN_OUTSIDE,
                 assistant = AssistantStatus.Unknown, isCheckingAssistant = false, isRefreshing = false, refreshProblem = null,
             )
         }
@@ -314,6 +343,7 @@ class AppViewModel(
         val target = connect.returnTo ?: return
         sessionJob?.cancel()
         _state.update { it.copy(phase = target, connect = ConnectState()) }
+        if (target == Phase.READY) openPendingLink()
     }
 
     fun connect(input: String) {
@@ -456,6 +486,7 @@ class AppViewModel(
         val state = _state.value
         val base = state.urls?.base ?: return
         if (state.phase != Phase.READY) return
+        if (byUser) alerts.refreshOutside()
         if (refreshJob?.isActive == true) {
             if (byUser) _state.update { it.copy(isRefreshing = true) }
             return
@@ -490,7 +521,12 @@ class AppViewModel(
                     launch {
                         // Without an answer the alerts known so far stay.
                         quietly {
-                            val alerts = api.firingAlerts(base)
+                            val alerts = try {
+                                api.firingAlerts(base)
+                            } catch (e: GrafanaApiException) {
+                                apply { it.withoutQuiet() }
+                                throw e
+                            }
                             apply { it.copy(alerts = alerts) }
                         }
                     }
@@ -518,6 +554,9 @@ class AppViewModel(
             apply { it.copy(isRefreshing = false, isCheckingAssistant = false) }
         }
     }
+
+    /** Grafana can't tell what fires. Known alerts are worth showing, but not that there are none. */
+    private fun AppState.withoutQuiet() = if (alerts?.isEmpty() == true) copy(alerts = null) else this
 
     /** Keeps the session as it is when nothing about the user is new, as screens depend on it. */
     private fun AppState.withUser(base: HttpUrl, new: GrafanaUser): AppState {
@@ -556,7 +595,7 @@ class AppViewModel(
                 }
                 state.phase != Phase.READY -> Unit
                 state.refreshProblem != null -> refresh(byUser = false)
-                System.currentTimeMillis() - lastRefresh > STALE_MS -> refresh(byUser = false)
+                System.currentTimeMillis() - lastRefresh !in 0..STALE_MS -> refresh(byUser = false)
                 else -> refreshAlerts()
             }
             delay(if (_state.value.refreshProblem != null) OFFLINE_RETRY_MS else ALERTS_EVERY_MS)
@@ -574,7 +613,7 @@ class AppViewModel(
     }
 
     private suspend fun refreshAlerts() {
-        val base = _state.value.urls?.base ?: return
+        val base = _state.value.urls?.base?.takeIf { _state.value.phase == Phase.READY } ?: return
         val started = epoch
         try {
             val alerts = api.firingAlerts(base)
@@ -582,6 +621,7 @@ class AppViewModel(
         } catch (_: UnauthorizedException) {
             if (epoch == started) onSessionExpired()
         } catch (_: GrafanaApiException) {
+            if (epoch == started) _state.update { it.withoutQuiet() }
         } catch (_: IOException) {
         }
     }
@@ -694,18 +734,22 @@ class AppViewModel(
     fun selectTab(tab: Tab) = _backStack.update { it.selectTab(tab) }
 
     fun back() {
-        val from = _backStack.value.current
-        val left = _backStack.value.pages[(from as? Destination.Page)?.id]?.takeIf { it.isWeb }
+        val stack = _backStack.value
+        val from = stack.current
+        val left = stack.pages[(from as? Destination.Page)?.id]?.takeIf { it.isWeb }
+        // The page may have gone elsewhere after the dashboard was saved.
+        val edited = if (left == null) emptySet() else setOfNotNull(left.path, (from as? Destination.Page)?.path).mapNotNull(GrafanaUrls::dashboardUidOfPath)
+        if (edited.isNotEmpty() || from == Destination.WebAssistant) {
+            stack.pages.forEach { (id, page) ->
+                if (!page.isWeb && (from == Destination.WebAssistant || GrafanaUrls.dashboardUidOfPath(page.path) in edited)) outdated += id
+            }
+        }
         _backStack.update { it.back() }
         when {
             // A silence made there counts at home too.
             from is Destination.AlertRules || from is Destination.AlertRule -> viewModelScope.launch { refreshAlerts() }
             left != null && left.path.startsWith("alerting/") -> alerts.refresh()
         }
-        val page = _backStack.value.current as? Destination.Page ?: return
-        // On Grafana's own page the dashboard may have been edited.
-        val uid = left?.let { GrafanaUrls.dashboardUidOfPath(it.path) } ?: return
-        dashboards[page.id]?.takeIf { it.uid == uid }?.reload()
     }
 
     /** The dashboard on a page of the back stack; null when that page isn't one or is gone. */
@@ -905,6 +949,7 @@ class AppViewModel(
 
     companion object {
         private const val SAVED_KEY = "app"
+        private val UNKNOWN_OUTSIDE = OutsideFiring(isComplete = false)
         private const val SIGN_OUT_TIMEOUT_MS = 6_000L
         private const val STALE_MS = 5 * 60_000L
         private const val OFFLINE_RETRY_MS = 15_000L

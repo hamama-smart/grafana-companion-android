@@ -18,6 +18,7 @@ import io.github.yogevm15.grafana.assistant.engine.toJson
 import io.github.yogevm15.grafana.assistant.engine.toJsonArray
 import io.github.yogevm15.grafana.data.GrafanaSession
 import io.github.yogevm15.grafana.data.UnauthorizedException
+import io.github.yogevm15.grafana.data.text
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -67,9 +68,9 @@ data class AssistantConfig(
 
     fun with(catalog: ModelCatalog?): AssistantConfig {
         // What the configuration says is newer than the list.
-        val recommended = models.filter { it.recommended }
+        val recommended = models.filter { it.recommended }.distinctBy { it.id }
         val ids = recommended.mapTo(HashSet()) { it.id }
-        return copy(models = recommended + catalog?.models.orEmpty().filter { it.id !in ids }.map { it.copy(recommended = false) })
+        return copy(models = recommended + catalog?.models.orEmpty().filter { ids.add(it.id) }.map { it.copy(recommended = false) })
     }
 }
 
@@ -249,7 +250,7 @@ class AssistantBackend(
             .build()
         try {
             s.events(http) { response ->
-                if (!response.isSuccessful) throw errorFrom(response.code, response.body.string())
+                if (!response.isSuccessful) throw errorFrom(response.code, response.body.text())
                 opened = true
             }.collect { events ->
                 for (data in events) {

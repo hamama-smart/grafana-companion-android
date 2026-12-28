@@ -119,6 +119,7 @@ import io.github.yogevm15.grafana.alerts.SilenceSheet
 import io.github.yogevm15.grafana.alerts.ui.LocalAlertClock
 import io.github.yogevm15.grafana.alerts.ui.OldDataBanner
 import io.github.yogevm15.grafana.alerts.ui.rememberNow
+import io.github.yogevm15.grafana.dashboard.ui.isolated
 import io.github.yogevm15.grafana.ui.components.ScreenBar
 import io.github.yogevm15.grafana.ui.components.SearchField
 import io.github.yogevm15.grafana.ui.components.SkeletonRows
@@ -296,12 +297,12 @@ private fun Rules(
             }
             wide("states") { StatusChips(list.counts, filter, onFilter) }
             if (state.brokenSources.isNotEmpty()) wide("broken") { BrokenSources(state.brokenSources) }
-            if (!isSearching && !filter.isActive && filter.sort == RuleSort.WORST && list.sections.firstOrNull()?.key != RuleList.PROBLEMS) {
+            if (problem == null && !isSearching && !filter.isActive && filter.sort == RuleSort.WORST && list.sections.firstOrNull()?.key != RuleList.PROBLEMS) {
                 wide("quiet") { AllQuiet(list) }
             }
             if (list.shown == 0) wide("nothing") {
                 val action = StateAction(stringResource(R.string.action_clear_filters), onClear)
-                if (!isSearching && filter.cleared().copy(statuses = setOf(RuleStatus.FIRING)) == filter) {
+                if (problem == null && !isSearching && filter.cleared().copy(statuses = setOf(RuleStatus.FIRING)) == filter) {
                     StateMessage(Icons.Rounded.Check, stringResource(R.string.alerts_list_quiet_title), text = quietText(list), action = action)
                 } else {
                     StateMessage(
@@ -412,7 +413,7 @@ private fun Bar(
         Icon(icon, contentDescription = null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
         Column(Modifier.weight(1f)) {
             Text(
-                title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                title.isolated(), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             if (details.isNotEmpty()) {
                 Text(details, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -444,7 +445,7 @@ private fun GroupBar(group: RuleGroup, isOpen: Boolean, onToggle: (() -> Unit)?)
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
-            group.name, Modifier.weight(1f), MaterialTheme.colorScheme.onSurfaceVariant,
+            group.name.isolated(), Modifier.weight(1f), MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         Count(group.items.size)
@@ -501,7 +502,7 @@ private fun BrokenSources(sources: List<Pair<RuleSource, String>>) {
         Row(Modifier.heightIn(min = 48.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             Icon(Icons.Outlined.Info, contentDescription = null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
             Text(
-                sources.singleOrNull()?.let { stringResource(R.string.alerts_list_broken_one, it.first.name) }
+                sources.singleOrNull()?.let { stringResource(R.string.alerts_list_broken_one, it.first.name.isolated()) }
                     ?: pluralStringResource(R.plurals.alerts_list_broken_many, sources.size, sources.size),
                 Modifier.weight(1f), colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
             )
@@ -511,7 +512,7 @@ private fun BrokenSources(sources: List<Pair<RuleSource, String>>) {
             Column(Modifier.padding(start = 32.dp, bottom = 12.dp), Arrangement.spacedBy(8.dp)) {
                 sources.forEach { (source, reason) ->
                     Column {
-                        if (sources.size > 1) Text(source.name, style = MaterialTheme.typography.titleSmall)
+                        if (sources.size > 1) Text(source.name.isolated(), style = MaterialTheme.typography.titleSmall)
                         Text(reason, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     }
                 }

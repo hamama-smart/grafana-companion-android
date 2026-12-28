@@ -11,6 +11,7 @@ import io.github.yogevm15.grafana.dashboard.frame.FieldType
 import io.github.yogevm15.grafana.dashboard.model.FieldConfig
 import io.github.yogevm15.grafana.dashboard.model.ValueMapping
 import io.github.yogevm15.grafana.dashboard.model.asDouble
+import io.github.yogevm15.grafana.dashboard.vars.JsRegex
 
 /** What a value looks like. [key] is its name in the legend; null when a color bar explains it better. */
 internal class State(val text: String, val color: Color, val key: String?, /** Text that says little when it's cut. */ val isNumber: Boolean) {
@@ -78,7 +79,7 @@ internal fun isMapped(config: FieldConfig, value: Any?): Boolean = config.mappin
     when (m) {
         is ValueMapping.Values -> value != null && m.results.keys.any { it == value.toString() || number != null && it.trim().toDoubleOrNull() == number }
         is ValueMapping.Range -> number != null && !number.isNaN() && number >= (m.from ?: Double.NEGATIVE_INFINITY) && number <= (m.to ?: Double.POSITIVE_INFINITY)
-        is ValueMapping.Regex -> value is String && runCatching { Regex(m.pattern.removePrefix("/").substringBeforeLast('/')).containsMatchIn(value) }.getOrDefault(false)
+        is ValueMapping.Regex -> value is String && JsRegex.parseOrNull(m.pattern)?.matches(value) == true
         is ValueMapping.Special -> when (m.match) {
             "null" -> value == null
             "nan" -> number?.isNaN() == true
@@ -258,11 +259,11 @@ private fun changes(lane: Lane, from: Long, to: Long, merges: Boolean, book: Sta
 }
 
 /** A box for every sample. Together they leave [colWidth] of the room between two samples filled. */
-internal fun samples(frames: List<DisplayFrame>, isDark: Boolean, colWidth: Double = 0.9): Timeline {
+internal fun samples(frames: List<DisplayFrame>, isDark: Boolean, colWidth: Double = 0.9, /** How long a sample is when there's only one to tell. */ alone: Long = 0): Timeline {
     val book = StateBook(isDark, mergesSteps = false)
     val lanes = lanes(frames)
     val step = lanes.maxByOrNull { it.rows.size }?.let { lane -> usualStep(DoubleArray(lane.rows.size) { lane.times[lane.rows[it]].toDouble() }) }
-        ?: lanes.firstNotNullOfOrNull { it.interval } ?: 0.0
+        ?: lanes.firstNotNullOfOrNull { it.interval } ?: alone.toDouble()
     val half = (step * colWidth / 2).toLong()
     return timeline(
         lanes.map { lane ->

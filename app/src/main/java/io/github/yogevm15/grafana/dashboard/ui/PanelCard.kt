@@ -78,6 +78,7 @@ import io.github.yogevm15.grafana.dashboard.panels.PanelType
 import io.github.yogevm15.grafana.dashboard.panels.timeseries.earlierLabel
 import io.github.yogevm15.grafana.dashboard.query.QueryProblem
 import io.github.yogevm15.grafana.dashboard.state.PanelState
+import io.github.yogevm15.grafana.data.TOO_MUCH_DATA
 import io.github.yogevm15.grafana.ui.components.intervalLabel
 import io.github.yogevm15.grafana.ui.components.timeRangeLabel
 import io.github.yogevm15.grafana.util.TimeRange
@@ -152,7 +153,9 @@ internal fun PanelCard(
 private val SHORT_PAIR = Regex("(?<!\\S)([\\p{L}\\p{N}]{1,3})/([\\p{L}\\p{N}]{1,3})(?!\\S)")
 
 /** Names come from the dashboard, in whatever language they are: "1. Traffic" keeps its number in front on a Hebrew phone. */
-internal fun String.isolated(): String = BidiFormatter.getInstance().unicodeWrap(replace(SHORT_PAIR, "$1\u2060/\u2060$2"))
+internal fun String.isolated(): String =
+    // Marks around nothing would make it look like there is a name.
+    if (isEmpty()) this else BidiFormatter.getInstance().unicodeWrap(replace(SHORT_PAIR, "$1\u2060/\u2060$2"))
 
 /** What to call a panel, also one without a title. */
 @Composable
@@ -300,6 +303,7 @@ private val BAD_STATUS = Regex("HTTP 5\\d\\d|bad gateway|service unavailable|con
 
 /** Our own words for what servers only name with a technical term. */
 private fun knownFailure(message: String): Int? = when {
+    message == TOO_MUCH_DATA -> R.string.dash_shell_too_much
     TIMED_OUT.containsMatchIn(message) -> R.string.dash_shell_timed_out
     BAD_STATUS.containsMatchIn(message) -> R.string.dash_shell_unreachable
     else -> null

@@ -61,16 +61,17 @@ class ParseTest {
             assertEquals("30s", d.refresh)
             assertEquals(listOf("10s", "30s"), d.refreshIntervals)
             assertEquals("utc", d.timezone)
+            assertEquals(java.time.DayOfWeek.MONDAY, d.weekStart)
             assertEquals(CursorSync.TOOLTIP, d.cursorSync)
             assertTrue(d.hideTimePicker)
             assertEquals("Docs", d.links.single().title)
             assertTrue(d.links.single().keepTime && d.links.single().targetBlank && !d.links.single().includeVars)
         }
         val links = """"links": [{"title": "Docs", "type": "link", "url": "https://x.org", "keepTime": true, "targetBlank": true}, {"title": "nowhere", "type": "link"}]"""
-        check(classic("""{"title": "Servers", "tags": ["a", "b"], "time": {"from": "now-1h", "to": "now"}, "refresh": "30s", "timezone": "utc", "graphTooltip": 2,
+        check(classic("""{"title": "Servers", "tags": ["a", "b"], "time": {"from": "now-1h", "to": "now"}, "refresh": "30s", "timezone": "utc", "weekStart": "monday", "graphTooltip": 2,
             "timepicker": {"hidden": true, "refresh_intervals": ["10s", "30s"]}, $links}"""))
         check(v2("""{"title": "Servers", "tags": ["a", "b"], "cursorSync": "Tooltip", $links,
-            "timeSettings": {"from": "now-1h", "to": "now", "autoRefresh": "30s", "autoRefreshIntervals": ["10s", "30s"], "timezone": "utc", "hideTimepicker": true}}"""))
+            "timeSettings": {"from": "now-1h", "to": "now", "autoRefresh": "30s", "autoRefreshIntervals": ["10s", "30s"], "timezone": "utc", "weekStart": "monday", "hideTimepicker": true}}"""))
         assertEquals(CursorSync.CROSSHAIR, classic("""{"sharedCrosshair": true}""").cursorSync)
     }
 
@@ -422,6 +423,14 @@ class ParseTest {
         assertEquals("low", (f.mappings.single() as ValueMapping.Range).result.text)
         assertEquals("""["lastNotNull"]""", p.options.obj("reduceOptions")?.arr("calcs").toString())
         assertFalse(p.options.has("fieldOptions"))
+        val listed = panel("""{"type": "bargauge", "pluginVersion": "6.5.0-pre", "options": {"fieldOptions": {"calcs": ["mean"], "defaults": {"unit": "percent", "color": "purple",
+            "thresholds": [{"color": "red"}, {"color": "yellow", "value": 50}]}}}}""").fieldConfig.defaults
+        assertEquals(listOf("red", "yellow"), listed.thresholds!!.steps.map { it.color })
+        assertEquals(50.0, listed.thresholds!!.steps[1].value, 0.0)
+        assertEquals("purple", listed.color?.fixedColor)
+        assertEquals(0.0 to 100.0, listed.min to listed.max)
+        val later = panel("""{"type": "bargauge", "pluginVersion": "8.0.0", "options": {}, "fieldConfig": {"defaults": {"unit": "percent"}}}""").fieldConfig.defaults
+        assertEquals(null to null, later.min to later.max)
         // Gauges had no line of the last values and were flat, so an old one stays like that.
         assertEquals(false, p.options.opt("sparkline"))
         assertEquals(false, p.options.obj("effects")?.opt("gradient"))

@@ -74,7 +74,7 @@ internal fun SpanDetails(
         }
         SelectionContainer {
             Text(
-                span.operation.ifEmpty { "–" }, style = MaterialTheme.typography.titleLarge.copy(textDirection = TextDirection.Content),
+                span.operation.ifEmpty { "–" }, style = MaterialTheme.typography.titleLarge.copy(textDirection = TextDirection.ContentOrLtr),
                 fontWeight = FontWeight.SemiBold,
             )
         }
@@ -165,7 +165,7 @@ private fun Note(text: String, isError: Boolean) {
         SelectionContainer {
             Text(
                 text, Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                style = MaterialTheme.typography.bodyMedium.tabular.copy(textDirection = TextDirection.Content),
+                style = MaterialTheme.typography.bodyMedium.tabular.copy(textDirection = TextDirection.ContentOrLtr),
             )
         }
     }

@@ -62,6 +62,7 @@ import io.github.yogevm15.grafana.assistant.engine.obj
 import io.github.yogevm15.grafana.dashboard.chart.ChartTouch
 import io.github.yogevm15.grafana.dashboard.chart.TooltipRow
 import io.github.yogevm15.grafana.dashboard.chart.chartTouch
+import io.github.yogevm15.grafana.dashboard.chart.rememberScreenEdges
 import io.github.yogevm15.grafana.dashboard.chart.tabular
 import io.github.yogevm15.grafana.dashboard.model.text
 import io.github.yogevm15.grafana.dashboard.net.GrafanaRest
@@ -119,7 +120,7 @@ fun CanvasPanel(props: PanelProps, modifier: Modifier = Modifier) {
         viewport.measure(view, size, density.density, scene.image != null)
         val scale by remember { derivedStateOf { viewport.steadyScale } }
         val measurer = rememberTextMeasurer(0)
-        val style = MaterialTheme.typography.bodyMedium.tabular.copy(textDirection = TextDirection.Content, letterSpacing = TextUnit.Unspecified, textMotion = TextMotion.Animated, lineHeight = 1.2.em)
+        val style = MaterialTheme.typography.bodyMedium.tabular.copy(textDirection = TextDirection.ContentOrLtr, letterSpacing = TextUnit.Unspecified, textMotion = TextMotion.Animated, lineHeight = 1.2.em)
         val writes = remember(scene) { plan.spots.map { style.copy(fontWeight = if (it.node.type == "metric-value" || it.node.type == "button") FontWeight.Medium else null) } }
         // Boxes drawn by hand on a page are some hundreds at most. For more, looking at all pairs would take long.
         val others = remember(plan) { if (plan.spots.size > 800) emptyList() else plan.spots.filter { !it.node.isBare }.map { it.bounds } }
@@ -241,8 +242,9 @@ private fun Modifier.canvasTouch(viewport: Viewport, isExpanded: Boolean, find: 
     val haptics = LocalHapticFeedback.current
     val findNow by rememberUpdatedState(find)
     val pick by rememberUpdatedState(onPick)
-    if (isExpanded) return pointerInput(viewport) {
-        moveAround(viewport::change, { pick(findNow(it), true) }) { at -> scope.launch { viewport.toggle(at) } }
+    val edges = rememberScreenEdges()
+    if (isExpanded) return then(edges.place).pointerInput(viewport, edges) {
+        moveAround(edges, viewport::change, { pick(findNow(it), true) }) { at -> scope.launch { viewport.toggle(at) } }
     }
     val touch = remember(viewport) {
         object : ChartTouch {

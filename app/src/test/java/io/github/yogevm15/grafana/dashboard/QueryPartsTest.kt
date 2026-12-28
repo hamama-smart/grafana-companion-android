@@ -1,5 +1,6 @@
 package io.github.yogevm15.grafana.dashboard
 
+import io.github.yogevm15.grafana.dashboard.load.weekStart
 import io.github.yogevm15.grafana.dashboard.model.AdHocFilter
 import io.github.yogevm15.grafana.dashboard.model.DataSourceRef
 import io.github.yogevm15.grafana.dashboard.model.QueryOptions
@@ -12,6 +13,7 @@ import io.github.yogevm15.grafana.dashboard.query.panelWindow
 import io.github.yogevm15.grafana.dashboard.query.timeRegions
 import io.github.yogevm15.grafana.dashboard.vars.Interpolator
 import io.github.yogevm15.grafana.util.TimeRange
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
 import org.json.JSONObject
@@ -38,6 +40,18 @@ class QueryPartsTest {
         assertEquals("2024-05-13T22:00:00Z 2024-05-14T21:59:59.999Z", window("1h", "1d/d"))
         for (bad in listOf("nonsense", "\$var", "-")) assertEquals(plain, window(bad, bad))
         assertEquals("2023-11-14T22:13:20Z 2023-11-14T22:13:21Z", window("1h", null, TimeRange("1700000000000", "1700000001000")))
+    }
+
+    @Test
+    fun `weeks start on Sunday, unless the dashboard says so`() {
+        fun start(from: String, first: String? = null, own: String? = null) =
+            Instant.ofEpochMilli(panelWindow(QueryOptions(timeFrom = own), TimeRange(from, "now"), now, zone, Interpolator.None, weekStart(first) ?: DayOfWeek.SUNDAY).from).toString()
+        assertEquals("2024-05-11T22:00:00Z", start("now/w"))
+        assertEquals("2024-05-04T22:00:00Z", start("now-1w/w"))
+        assertEquals("2024-05-12T22:00:00Z", start("now/w", "monday"))
+        assertEquals("2024-05-10T22:00:00Z", start("now/w", "saturday"))
+        assertEquals("2024-05-12T22:00:00Z", start("now-1h", "monday", own = "now/w"))
+        assertEquals("2024-03-31T22:00:00Z", start("now/fQ"))
     }
 
     @Test

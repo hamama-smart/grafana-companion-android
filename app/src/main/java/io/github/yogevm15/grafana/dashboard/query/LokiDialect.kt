@@ -1,5 +1,7 @@
 package io.github.yogevm15.grafana.dashboard.query
 
+import io.github.yogevm15.grafana.dashboard.frame.Field
+import io.github.yogevm15.grafana.dashboard.frame.FieldType
 import io.github.yogevm15.grafana.dashboard.frame.Frame
 import io.github.yogevm15.grafana.dashboard.model.AdHocFilter
 import io.github.yogevm15.grafana.dashboard.model.asDouble
@@ -14,7 +16,7 @@ internal object LokiDialect : Dialect() {
         val expr = model.text("expr")?.takeIf { it.isNotBlank() } ?: return null
         val own = env.leaving("__auto", "__interval", "__interval_ms", "__range", "__range_s", "__range_ms")
         val filled = own.fill(expr, "prometheus")
-        val type = model.text("queryType") ?: if (model.optBoolean("instant")) "instant" else "range"
+        val type = typeOf(model)
         return model.with(
             "expr" to withFilters(filled, env.filters),
             // Log lines at a single moment make no sense.
@@ -25,13 +27,27 @@ internal object LokiDialect : Dialect() {
         )
     }
 
-    override fun finish(frames: List<Frame>, queries: List<SourceQuery>): List<Frame> = frames.map { f ->
-        val preferred = when {
-            f.meta.custom.text("frameType") == "LabeledTimeValues" || f.fields.any { it.name == "Line" } -> "logs"
-            f.meta.type.orEmpty().startsWith("numeric") -> "table"
-            else -> "graph"
+    override fun finish(frames: List<Frame>, queries: List<SourceQuery>): List<Frame> {
+        val (logs, numbers) = frames.partition { f -> f.meta.custom.text("frameType") == "LabeledTimeValues" || f.fields.any { it.name == "Line" } }
+        val moments = queries.filter { typeOf(it.model) == "instant" }.mapTo(HashSet()) { it.refId }
+        val (single, ranges) = numbers.partition { it.refId in moments }
+        return ranges.map { it.copy(meta = it.meta.with(preferred = "graph")) } + single.groupBy { it.refId }.map { (id, all) -> tableOf(id, all) } +
+            logs.map { it.copy(meta = it.meta.with(preferred = "logs")) }
+    }
+
+    private fun typeOf(model: JSONObject) = model.text("queryType") ?: if (model.optBoolean("instant")) "instant" else "range"
+
+    /** The values at a single moment as rows, with a column for each label. */
+    private fun tableOf(refId: String?, frames: List<Frame>): Frame {
+        val parts = frames.mapNotNull { f -> f.fields.firstOrNull { it.type == FieldType.NUMBER }?.let { (f.time ?: return@mapNotNull null) to it } }
+        val columns = parts.flatMap { (_, value) -> value.labels.keys }.toSortedSet().map { label ->
+            Field(label, FieldType.STRING, parts.flatMap { (_, value) -> List(value.size) { value.labels[label].orEmpty() } })
         }
-        f.copy(meta = f.meta.with(preferred = preferred))
+        return Frame(
+            refId = refId, meta = (frames[0].meta).with(type = "numeric-long", preferred = "table"),
+            fields = listOf(Field("Time", FieldType.TIME, parts.flatMap { it.first.values })) + columns +
+                Field("Value #$refId", FieldType.NUMBER, parts.flatMap { it.second.values }),
+        )
     }
 
     private val PARSERS = setOf("json", "logfmt", "pattern", "regexp", "unpack")

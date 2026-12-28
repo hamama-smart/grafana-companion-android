@@ -10,10 +10,12 @@ import io.github.yogevm15.grafana.dashboard.load.toDashboard
 import io.github.yogevm15.grafana.dashboard.model.DashboardLink
 import io.github.yogevm15.grafana.dashboard.model.DataLink
 import io.github.yogevm15.grafana.dashboard.net.GrafanaRest
+import io.github.yogevm15.grafana.dashboard.state.GrafanaDashboards
 import io.github.yogevm15.grafana.dashboard.vars.Interpolator
 import io.github.yogevm15.grafana.dashboard.vars.ScopedVar
 import io.github.yogevm15.grafana.data.UnauthorizedException
 import io.github.yogevm15.grafana.util.TimeRange
+import java.time.DayOfWeek
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.runBlocking
@@ -69,6 +71,53 @@ class DashboardLoaderTest {
         assertTrue(d.canEdit)
         assertEquals(listOf("stat", "library-panel"), d.panels.values.sortedBy { it.id }.map { it.type })
         assertEquals("From the library", d.panels.getValue("panel-1").title)
+    }
+
+    @Test
+    fun `the time zone of the user or the organization`() = runBlocking {
+        answers[classic] = old
+        suspend fun zone() = GrafanaDashboards(rest).let { it.load("u"); it.timezone }
+        assertEquals("browser", zone())
+        answers["bootdata"] = 200 to """{"user": {"timezone": "Asia/Tokyo"}}"""
+        assertEquals("Asia/Tokyo", zone())
+        answers["api/user/preferences"] = 200 to """{"timezone": "utc"}"""
+        assertEquals("utc", zone())
+        // The dashboard shows without an answer, too.
+        answers["api/user/preferences"] = 401 to "{}"
+        assertNull(zone())
+    }
+
+    @Test
+    fun `older servers only write the preferences of the organization into their page`() = runBlocking {
+        answers[classic] = old
+        answers["api/user/preferences"] = 200 to "{}"
+        answers[""] = 200 to """<html><script nonce="">
+            window.grafanaBootData = {
+              user: {"id":1,"name":"a}, b","timezone":"Asia/Tokyo","weekStart":"monday"},
+              settings: {"timezone":"no"},
+            };</script></html>"""
+        val dashboards = GrafanaDashboards(rest)
+        assertEquals(DayOfWeek.MONDAY, dashboards.load("u").weekStart)
+        assertEquals("Asia/Tokyo", dashboards.timezone)
+        answers[""] = 302 to ""
+        assertEquals("browser", GrafanaDashboards(rest).let { it.load("u"); it.timezone })
+    }
+
+    @Test
+    fun `the first day of the week of the user or the organization`() = runBlocking {
+        answers[classic] = old
+        suspend fun first() = GrafanaDashboards(rest).load("u").weekStart
+        assertEquals(DayOfWeek.SUNDAY, first())
+        answers["bootdata"] = 200 to """{"user": {"timezone": "Asia/Tokyo", "weekStart": "monday"}}"""
+        assertEquals(DayOfWeek.MONDAY, first())
+        answers["api/user/preferences"] = 200 to """{"timezone": "utc", "weekStart": "saturday"}"""
+        assertEquals(DayOfWeek.SATURDAY, first())
+        // One thing may be the user's own choice, and the other one the organization's.
+        answers["api/user/preferences"] = 200 to """{"timezone": "utc", "weekStart": ""}"""
+        assertEquals(DayOfWeek.MONDAY, first())
+        assertEquals("utc", GrafanaDashboards(rest).let { it.load("u"); it.timezone })
+        answers[classic] = 200 to """{"meta": {}, "dashboard": {"uid": "u", "title": "T", "weekStart": "sunday", "panels": []}}"""
+        assertEquals(DayOfWeek.SUNDAY, first())
     }
 
     @Test

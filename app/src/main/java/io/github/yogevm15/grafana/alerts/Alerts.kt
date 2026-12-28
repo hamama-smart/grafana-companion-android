@@ -2,10 +2,16 @@ package io.github.yogevm15.grafana.alerts
 
 import io.github.yogevm15.grafana.dashboard.model.Panel
 import io.github.yogevm15.grafana.dashboard.state.PanelState
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /** Who evaluates rules: Grafana itself, or a data source such as Prometheus, Mimir or Loki. */
-data class RuleSource(/** "grafana", or the data source's UID. */ val uid: String, val name: String, val type: String) {
+data class RuleSource(
+    /** "grafana", or the data source's UID. */
+    val uid: String, val name: String, val type: String,
+    /** The only name Grafana 8 knows it by when it's asked for its rules. */
+    val number: Long? = null,
+) {
     val isGrafana: Boolean get() = uid == GRAFANA
 
     companion object { const val GRAFANA = "grafana" }
@@ -20,15 +26,21 @@ data class RuleId(
 )
 
 /** Worst first. */
-enum class RuleState { FIRING, ERROR, PENDING, NO_DATA, RECOVERING, NORMAL, PAUSED }
+enum class RuleState {
+    FIRING, ERROR, PENDING, NO_DATA, RECOVERING, NORMAL, PAUSED;
+
+    /** Sends alerts, unless they are silenced. Missing data and errors do as well. */
+    val isLoud: Boolean get() = this == FIRING || this == ERROR || this == NO_DATA
+}
 
 /** One of the things a rule watches, such as one server. */
 data class RuleInstance(
     /** Its own ones, without those that all instances of the rule share. */
     val labels: Map<String, String>, val state: RuleState, val since: Long?, val value: String?,
     val annotations: Map<String, String> = emptyMap(), /** The ids of the silences that keep it quiet. */ val silencedBy: List<String> = emptyList(),
+    /** The Alertmanager keeps it quiet because something worse fires. */ val isInhibited: Boolean = false,
 ) {
-    val isSilenced: Boolean get() = silencedBy.isNotEmpty()
+    val isSilenced: Boolean get() = silencedBy.isNotEmpty() || isInhibited
 }
 
 data class Rule(
@@ -50,8 +62,8 @@ data class Rule(
     val canBePaused: Boolean = true,
 ) {
     val severity: String? get() = labels["severity"] ?: instances.firstNotNullOfOrNull { it.labels["severity"] }
-    /** All of what fires is silenced. */
-    val isSilenced: Boolean get() = instances.any { it.state == RuleState.FIRING } && instances.none { it.state == RuleState.FIRING && !it.isSilenced }
+    /** All of what sends alerts is silenced, and nothing worse is about to. */
+    val isSilenced: Boolean get() = state != RuleState.PENDING && instances.any { it.state.isLoud } && instances.none { it.state.isLoud && !it.isSilenced }
 }
 
 data class LabelMatcher(val name: String, val value: String, val isRegex: Boolean = false, val isEqual: Boolean = true) {
@@ -105,13 +117,24 @@ data class AlertsState(
 /** [rule] is null while it's looked for, and with a [problem] when there's none. */
 data class RuleDetailsState(val rule: Rule? = null, val details: RuleDetails? = null, val isLoading: Boolean = false, val problem: AlertsProblem? = null)
 
+/** What fires outside of Grafana, for places that show no rules but have to know. Grafana's own alerts have a faster way there. */
+data class OutsideAlerts(
+    /** Rules of data sources that someone should look at: nothing keeps all of it quiet. */ val firing: List<Rule> = emptyList(),
+    /** Every source has answered or failed by now. */ val isComplete: Boolean = false, /** Some could not be read. */ val isMissing: Boolean = false,
+)
+
+private val NOTHING_OUTSIDE = MutableStateFlow(OutsideAlerts(isComplete = true))
+
 /** Alert rules of the signed-in session. Called on the main thread. Loads and refreshes only while someone collects. */
 interface AlertsController {
     val state: StateFlow<AlertsState>
     fun rule(id: RuleId): StateFlow<RuleDetailsState>
     fun refresh()
-    /** Keeps alerts quiet. Returns null when it worked, else what went wrong. Lists show the change at once. */
-    suspend fun silence(matchers: List<LabelMatcher>, durationMs: Long, comment: String, rule: RuleId? = null, /** Replaces this one. */ replaces: String? = null): AlertsProblem?
+    /** Collecting it loads the rules of data sources only. What the list has just loaded isn't asked for again. */
+    val outside: StateFlow<OutsideAlerts> get() = NOTHING_OUTSIDE
+    fun refreshOutside() = Unit
+    /** Keeps alerts quiet, until [durationMs] from now also when it begins later. Returns null when it worked, else what went wrong. Lists show the change at once. */
+    suspend fun silence(matchers: List<LabelMatcher>, durationMs: Long, comment: String, rule: RuleId? = null, /** Replaces this one. */ replaces: String? = null, /** When it begins, if not now. */ startsAt: Long? = null): AlertsProblem?
     suspend fun endSilence(id: String): AlertsProblem?
     /** Stops evaluating a rule of Grafana, or goes on. */
     suspend fun setPaused(rule: RuleId, isPaused: Boolean): AlertsProblem?

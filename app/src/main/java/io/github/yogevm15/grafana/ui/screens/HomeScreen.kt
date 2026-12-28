@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -31,6 +30,7 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudOff
@@ -69,6 +69,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.yogevm15.grafana.R
+import io.github.yogevm15.grafana.dashboard.ui.isolated
 import io.github.yogevm15.grafana.data.DashboardSummary
 import io.github.yogevm15.grafana.data.FiringAlert
 import io.github.yogevm15.grafana.data.RecentDashboard
@@ -81,6 +82,7 @@ import io.github.yogevm15.grafana.ui.components.SkeletonRows
 import io.github.yogevm15.grafana.ui.components.StaleBanner
 import io.github.yogevm15.grafana.ui.components.StateAction
 import io.github.yogevm15.grafana.ui.components.StateMessage
+import io.github.yogevm15.grafana.ui.components.WithButton
 import io.github.yogevm15.grafana.ui.components.joinDetails
 import io.github.yogevm15.grafana.ui.components.problemText
 import io.github.yogevm15.grafana.ui.components.rowColors
@@ -88,6 +90,7 @@ import io.github.yogevm15.grafana.ui.components.rowShapes
 import io.github.yogevm15.grafana.ui.components.screenBarBehavior
 import io.github.yogevm15.grafana.ui.components.timeAgo
 import io.github.yogevm15.grafana.ui.components.topAnchor
+import java.text.Collator
 
 private const val MAX_STARRED = 8
 private const val MAX_RECENT = 6
@@ -156,7 +159,13 @@ fun HomeScreen(
                     if (state.offersAssistant) {
                         fullWidth("ask") { AskBox(actions.onAsk, Modifier.padding(bottom = 4.dp)) }
                     }
-                    state.alerts?.let { alerts(it, state.offersAssistant, rowColumns, rowSpan, actions) }
+                    val firing = state.firing.orEmpty()
+                    when {
+                        firing.isNotEmpty() -> alerts(firing, state.offersAssistant, rowColumns, rowSpan, actions)
+                        // That nothing fires is only worth saying when it is known now.
+                        state.isQuiet -> noAlerts(R.string.home_no_alerts, isKnown = true, actions)
+                        state.areAlertsMissing -> noAlerts(R.string.home_alerts_missing, isKnown = false, actions)
+                    }
                     content(state, rowColumns, rowSpan, cardSpan, actions)
                 }
             }
@@ -167,6 +176,20 @@ fun HomeScreen(
 private fun LazyGridScope.fullWidth(key: String, content: @Composable () -> Unit) =
     item(key = key, span = { GridItemSpan(maxLineSpan) }, contentType = key) { content() }
 
+private fun LazyGridScope.noAlerts(text: Int, isKnown: Boolean, actions: HomeActions) = fullWidth("no-alerts") {
+    val colors = MaterialTheme.colorScheme
+    WithButton(
+        Modifier.padding(start = 4.dp, top = 4.dp, bottom = 4.dp),
+        { TextButton(onClick = actions.onOpenAlerts) { Text(stringResource(R.string.alerts_list_see_all)) } },
+    ) {
+        Icon(
+            if (isKnown) Icons.Rounded.CheckCircle else Icons.Outlined.Info, contentDescription = null,
+            tint = if (isKnown) colors.tertiary else colors.onSurfaceVariant,
+        )
+        Text(stringResource(text), Modifier.weight(1f), colors.onSurfaceVariant)
+    }
+}
+
 private fun LazyGridScope.alerts(
     alerts: List<FiringAlert>,
     offersAssistant: Boolean,
@@ -174,20 +197,6 @@ private fun LazyGridScope.alerts(
     span: LazyGridItemSpanScope.() -> GridItemSpan,
     actions: HomeActions,
 ) {
-    if (alerts.isEmpty()) {
-        fullWidth("no-alerts") {
-            Row(
-                Modifier.padding(start = 4.dp, top = 4.dp, bottom = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
-                Text(stringResource(R.string.home_no_alerts), Modifier.weight(1f), MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = actions.onOpenAlerts) { Text(stringResource(R.string.alerts_list_see_all)) }
-            }
-        }
-        return
-    }
     fullWidth("alerts-header") {
         SectionHeader(
             stringResource(R.string.home_alerts),
@@ -214,6 +223,7 @@ private fun AlertRow(
     val details = joinDetails(
         alert.since?.let { timeAgo(it) },
         if (alert.count > 1) pluralStringResource(R.plurals.alert_instances, alert.count, alert.count) else null,
+        alert.source,
         alert.summary ?: alert.folder,
     )
     val prompt = stringResource(R.string.home_ask_why_prompt, alert.name)
@@ -245,7 +255,7 @@ private fun AlertRow(
             null
         },
     ) {
-        Text(alert.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(alert.name.isolated(), maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -271,7 +281,7 @@ private fun LazyGridScope.content(
         }
         return
     }
-    val starred = library.dashboards.filter { it.isStarred }.sortedBy { it.title.lowercase() }
+    val starred = library.dashboards.filter { it.isStarred }.sortedWith(compareBy(Collator.getInstance()) { it.title })
     val recents = state.recents.take(MAX_RECENT)
     if (starred.isEmpty() && recents.isEmpty()) {
         fullWidth("empty") {
@@ -316,7 +326,7 @@ private fun RecentRow(
 ) {
     DashboardRow(
         title = dashboard?.title ?: recent.title,
-        details = joinDetails(timeAgo(recent.openedAt), dashboard?.folderTitle ?: recent.folderTitle),
+        details = joinDetails(timeAgo(recent.openedAt), if (dashboard != null) dashboard.folderTitle else recent.folderTitle),
         shapes = rowShapes(index, count, columns),
         onOpen = { actions.onOpenDashboard(recent.uid, recent.title) },
         isStarred = dashboard?.isStarred,
@@ -343,9 +353,9 @@ private fun StarredCard(dashboard: DashboardSummary, onOpen: () -> Unit, modifie
             Icon(Icons.Rounded.SpaceDashboard, contentDescription = null, modifier = Modifier.size(24.dp))
             Spacer(Modifier.size(12.dp))
             Column {
-                Text(dashboard.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(dashboard.title.isolated(), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 dashboard.folderTitle?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(it.isolated(), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

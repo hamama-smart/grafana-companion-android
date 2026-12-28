@@ -222,7 +222,7 @@ private fun Entry(item: LegendItem, onIsolate: (String) -> Unit, onToggle: (Stri
         Swatch(item.color, isHollow = item.isHidden, isDashed = item.isDashed)
         val style = MaterialTheme.typography.labelMedium
         Text(
-            item.title, Modifier.weight(1f, fill = false).padding(start = 6.dp), style = style.copy(textDirection = TextDirection.Content), maxLines = 1,
+            item.title, Modifier.weight(1f, fill = false).padding(start = 6.dp), style = style.copy(textDirection = TextDirection.ContentOrLtr), maxLines = 1,
             overflow = TextOverflow.MiddleEllipsis, color = scheme.onSurfaceVariant,
         )
         // One text, so a narrow card shortens it instead of pushing it out.
@@ -407,7 +407,7 @@ private fun HeaderCell(text: String, descending: Boolean?, modifier: Modifier, a
         }
         Text(
             text, Modifier.padding(start = if (align == TextAlign.Start) 6.dp else 0.dp),
-            style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Content), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.ContentOrLtr), maxLines = 1, overflow = TextOverflow.Ellipsis,
             color = if (descending != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -424,7 +424,7 @@ private fun TableRow(item: LegendItem, name: Dp, widths: List<Dp>, height: Dp, o
         Row(Modifier.width(name).padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Swatch(item.color, isHollow = item.isHidden, isDashed = item.isDashed)
             Text(
-                item.title, Modifier.padding(start = 6.dp), style = style.copy(textDirection = TextDirection.Content), maxLines = 1,
+                item.title, Modifier.padding(start = 6.dp), style = style.copy(textDirection = TextDirection.ContentOrLtr), maxLines = 1,
                 overflow = TextOverflow.MiddleEllipsis, color = scheme.onSurfaceVariant,
             )
         }
@@ -471,7 +471,8 @@ private fun LegendSheet(
 /** What a tap or a long press on [name] leaves hidden. */
 fun isolate(name: String, all: List<String>, hidden: Set<String>): Set<String> {
     val others = all.filter { it != name }.toSet()
-    return if (hidden == others) emptySet() else others
+    // It's the only one already, also when others have come or gone since.
+    return if (name !in hidden && hidden.containsAll(others)) emptySet() else others
 }
 
 fun toggle(name: String, hidden: Set<String>): Set<String> = if (name in hidden) hidden - name else hidden + name

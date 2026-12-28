@@ -1,6 +1,10 @@
 package io.github.yogevm15.grafana.dashboard.panels.community
 
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,7 +15,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.CacheDrawScope
@@ -29,6 +32,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -48,6 +52,7 @@ import io.github.yogevm15.grafana.assistant.engine.arr
 import io.github.yogevm15.grafana.assistant.engine.objects
 import io.github.yogevm15.grafana.assistant.engine.strings
 import io.github.yogevm15.grafana.dashboard.chart.TooltipRow
+import io.github.yogevm15.grafana.dashboard.chart.rememberScreenEdges
 import io.github.yogevm15.grafana.dashboard.field.DisplayField
 import io.github.yogevm15.grafana.dashboard.field.DisplayFrame
 import io.github.yogevm15.grafana.dashboard.field.DisplayValue
@@ -158,28 +163,55 @@ private fun Flow(chart: Flowchart, values: Map<String, NodeValue>, options: JSON
     val touch by rememberUpdatedState(onTouch)
     val shown = remember { arrayOfNulls<Drawing>(1) }
     // On the whole screen it can be moved and enlarged.
-    var zoom by rememberSaveable { mutableFloatStateOf(1f) }
+    var zoom by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
     val hasGround = options.optBoolean("useBackground")
     fun nodeAt(at: Offset): FlowNode? = shown[0]?.let { d ->
         val place = ((at - pan) / zoom - d.origin) / d.scale
         d.plan.nodes.entries.firstOrNull { it.value.inflate(6f).contains(place) }?.key
     }
-    val moving = if (!props.isExpanded) Modifier else Modifier.pointerInput(Unit) {
-        detectTransformGestures { centroid, by, factor, _ ->
-            val now = (zoom * factor).coerceIn(1f, 6f)
-            pan = centroid - (centroid - pan) * (now / zoom) + by
-            pan = Offset(pan.x.coerceIn(size.width * (1 - now) - 40, 40f), pan.y.coerceIn(size.height * (1 - now) - 40, 40f))
-            zoom = now
+    val edges = rememberScreenEdges()
+    val moving = if (!props.isExpanded) Modifier else edges.place.pointerInput(edges) {
+        awaitEachGesture {
+            val down = awaitFirstDown()
+            var moved = Offset.Zero
+            var isMoving = false
+            while (true) {
+                val event = awaitPointerEvent()
+                val fingers = event.changes.count { it.pressed }
+                if (fingers == 0 || event.changes.any { it.isConsumed }) return@awaitEachGesture
+                val by = event.calculatePan()
+                moved += by
+                if (!isMoving && fingers == 1) {
+                    if (moved.getDistance() <= viewConfiguration.touchSlop) continue
+                    if (edges.isLeaving(down.position, moved)) return@awaitEachGesture
+                }
+                isMoving = true
+                val centroid = event.calculateCentroid(useCurrent = false)
+                if (centroid != Offset.Unspecified) {
+                    val now = (zoom * event.calculateZoom()).coerceIn(1f, 6f)
+                    pan = centroid - (centroid - pan) * (now / zoom) + by
+                    pan = Offset(pan.x.coerceIn(size.width * (1 - now) - 40, 40f), pan.y.coerceIn(size.height * (1 - now) - 40, 40f))
+                    zoom = now
+                }
+                event.changes.forEach { if (it.positionChanged()) it.consume() }
+            }
         }
     }
     Spacer(
-        Modifier.fillMaxSize().clipToBounds().then(moving).pointing(onTap = { touch(nodeAt(it), it) }, onPoint = { false }).drawWithCache {
+        // What is inside hears of a touch first, and moving goes before pointing.
+        Modifier.fillMaxSize().clipToBounds().pointing(onTap = { touch(nodeAt(it), it) }, onPoint = { false }).then(moving).drawWithCache {
             val texts = chart.nodes.associateWith { nodeText(it, values.of(it), measurer, style) }
             val sizes = texts.mapValues { it.value.size }
+            val words = chart.edges.map { edge ->
+                val value = edge.text?.let(values::get)
+                listOfNotNull(edge.text, value?.value?.full).joinToString("\n").ifEmpty { null }?.let { measurer.measure(it, small, constraints = Constraints(maxWidth = 120.dp.toPx().toInt())) to value }
+            }
             fun drawing(isAcross: Boolean): Drawing {
-                val gap = if (chart.edges.any { it.text != null }) 46.dp else 26.dp
-                val plan = plan(chart, sizes, isAcross, chart.direction == "RL" || chart.direction == "BT", gap.toPx(), 14.dp.toPx(), 10.dp.toPx(), 18.dp.toPx())
+                // Between two layers there's room for what stands on the lines, and for some of the line with its arrowhead.
+                val longest = words.maxOfOrNull { w -> w?.first?.size?.let { if (isAcross) it.width else it.height } ?: 0 } ?: 0
+                val gap = if (longest == 0) 26.dp.toPx() else longest + 30.dp.toPx()
+                val plan = plan(chart, sizes, isAcross, chart.direction == "RL" || chart.direction == "BT", gap, 14.dp.toPx(), 10.dp.toPx(), 18.dp.toPx())
                 val scale = min(min(size.width / plan.size.width, size.height / plan.size.height), 1.25f)
                 return Drawing(plan, scale, Offset((size.width - plan.size.width * scale) / 2, (size.height - plan.size.height * scale) / 2), isAcross)
             }
@@ -190,12 +222,11 @@ private fun Flow(chart: Flowchart, values: Map<String, NodeValue>, options: JSON
             val shapes = drawing.plan.nodes.mapValues { (node, rect) -> outline(node.shape, rect) }
             val lines = drawing.plan.edges.map { (edge, way) -> line(edge, way, drawing.plan, drawing.isAcross) }
             val dots = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
-            val labels = drawing.plan.edges.map { (edge, way) ->
-                val value = edge.text?.let(values::get)
-                val text = listOfNotNull(edge.text, value?.value?.full).joinToString("\n").ifEmpty { null } ?: return@map null
+            val labels = drawing.plan.edges.mapIndexed { i, (_, way) ->
+                val (text, value) = words[i] ?: return@mapIndexed null
                 val middle = way.size / 2
                 val at = if (way.size % 2 == 1 && way.size > 1) way[middle] else (way[(middle - 1).coerceAtLeast(0)] + way[middle.coerceAtMost(way.lastIndex)]) / 2f
-                Triple(measurer.measure(text, small, constraints = Constraints(maxWidth = 120.dp.toPx().toInt())), at, value)
+                Triple(text, at, value)
             }
             val titles = drawing.plan.groups.map { (group, rect) -> measurer.measure(group.title, small.copy(fontWeight = FontWeight.SemiBold), TextOverflow.Ellipsis, maxLines = 1, constraints = Constraints(maxWidth = (rect.width - 12.dp.toPx()).toInt().coerceAtLeast(1))) }
             onDrawBehind {

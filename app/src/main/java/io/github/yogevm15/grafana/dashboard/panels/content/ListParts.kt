@@ -2,11 +2,14 @@ package io.github.yogevm15.grafana.dashboard.panels.content
 
 import android.os.SystemClock
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -38,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -47,6 +51,7 @@ import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.assistant.net.HttpStatusException
 import io.github.yogevm15.grafana.dashboard.model.Panel
 import io.github.yogevm15.grafana.dashboard.panels.PanelProps
+import io.github.yogevm15.grafana.dashboard.ui.isolated
 import io.github.yogevm15.grafana.data.UnauthorizedException
 import io.github.yogevm15.grafana.ui.components.SkeletonRows
 import java.io.IOException
@@ -87,7 +92,8 @@ internal fun <T : Any> rememberLoader(props: PanelProps, vararg keys: Any?, load
             state.value.copy(problem = e)
         }
     }
-    return remember { Loader(state) { state.value = state.value.copy(problem = null); attempt++ } }
+    // What is there stays marked as old until something new has come.
+    return remember { Loader(state) { if (state.value.value == null) state.value = Loadable(); attempt++ } }
 }
 
 /** The dashboard's time and variables. There's a new interpolator after every refresh, also when the time stays the same. */
@@ -111,13 +117,32 @@ internal fun <T : Any> ListPanel(
             items == null && problem == null -> SkeletonRows(
                 3, Modifier.verticalScroll(rememberScrollState(), enabled = false).padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp),
             )
-            items == null -> ProblemHint(problem!!, loader.retry)
-            items.isEmpty() -> ListHint(emptyIcon, emptyText)
-            else -> LazyColumn(
-                Modifier.fadingEdge { scroll.canScrollForward }, scroll, PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
-            ) { content(items) }
+            // That there was nothing before doesn't mean there's nothing now.
+            problem != null && items.isNullOrEmpty() -> ProblemHint(problem, loader.retry)
+            items!!.isEmpty() -> ListHint(emptyIcon, emptyText)
+            else -> Column {
+                if (problem != null) StaleNote(loader.retry)
+                LazyColumn(
+                    Modifier.fadingEdge { scroll.canScrollForward }, scroll, PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+                ) { content(items) }
+            }
         }
+    }
+}
+
+/** Says that what's below is from before, and tries again when tapped. */
+@Composable
+internal fun StaleNote(onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    val color = MaterialTheme.colorScheme.error
+    Row(
+        modifier.fillMaxWidth().clickable(onClickLabel = stringResource(R.string.action_retry), role = Role.Button, onClick = onRetry)
+            .heightIn(min = 48.dp).padding(horizontal = 16.dp),
+        Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.CloudOff, null, Modifier.size(18.dp), tint = color)
+        Text(stringResource(R.string.dash_shell_not_updated), Modifier.weight(1f), color = color, style = MaterialTheme.typography.labelLarge)
+        Text(stringResource(R.string.action_retry), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
     }
 }
 
@@ -156,7 +181,7 @@ internal fun ProblemHint(problem: Exception, onRetry: () -> Unit, modifier: Modi
             problem is UnauthorizedException -> stringResource(R.string.assistant_error_session)
             problem is FeedException -> stringResource(R.string.dash_content_news_failed)
             problem is IOException -> stringResource(R.string.offline_title)
-            else -> stringResource(R.string.problem_refused_by_grafana, problem.message ?: problem.javaClass.simpleName)
+            else -> stringResource(R.string.problem_refused_by_grafana, (problem.message ?: problem.javaClass.simpleName).isolated())
         },
         modifier, isError = !isForbidden, action = stringResource(R.string.action_retry).takeIf { !isForbidden }, onAction = onRetry,
     )

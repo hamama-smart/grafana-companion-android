@@ -5,6 +5,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.unit.Dp
 import io.github.yogevm15.grafana.assistant.engine.ChartData
 import io.github.yogevm15.grafana.assistant.engine.ChartSpec
+import io.github.yogevm15.grafana.assistant.engine.PROMETHEUS_TYPES
 import io.github.yogevm15.grafana.assistant.engine.explorePath
 import io.github.yogevm15.grafana.assistant.net.Datasource
 import org.json.JSONArray
@@ -42,9 +43,12 @@ sealed interface LinkTarget {
 /** Paths that are files or actions, not pages of the app. */
 private val NOT_PAGES = Regex("^/(api|apis|public|render|avatar|logout)(/|$)")
 
-fun linkTarget(url: String, baseUrl: String): LinkTarget? {
+/** [ownUrl] is what the server calls itself, which may differ from the address the app reaches it at. Its tools make links with that. */
+fun linkTarget(url: String, baseUrl: String, ownUrl: String = ""): LinkTarget? {
     val link = url.trim()
     if (link.isEmpty() || link.startsWith("#")) return null
+    val own = ownUrl.trimEnd('/')
+    if (own.isNotEmpty() && (link == own || link.startsWith("$own/") || link.startsWith("$own?"))) return linkTarget("/" + link.removePrefix(own).removePrefix("/"), baseUrl)
     val base = baseUrl.trimEnd('/')
     val subPath = base.substringAfter("://").substringAfter('/', "").let { if (it.isEmpty()) "" else "/$it" }
     val path = when {
@@ -64,7 +68,7 @@ private val SQL = setOf("grafana-postgresql-datasource", "postgres", "mysql", "m
 /** The path of Explore with a query from an answer, or null when no data source here runs that language. */
 fun exploreQuery(language: String, code: String, datasources: List<Datasource>, orgId: Long): String? {
     val (types, field) = when (language) {
-        "promql" -> setOf("prometheus") to "expr"
+        "promql" -> PROMETHEUS_TYPES to "expr"
         "logql" -> setOf("loki") to "expr"
         "traceql" -> setOf("tempo") to "query"
         "sql" -> SQL to "rawSql"

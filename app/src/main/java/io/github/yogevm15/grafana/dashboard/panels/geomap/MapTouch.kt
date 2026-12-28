@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import io.github.yogevm15.grafana.dashboard.chart.rememberScreenEdges
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlinx.coroutines.CoroutineScope
@@ -70,7 +71,8 @@ internal fun Modifier.mapTouch(
     val tap by rememberUpdatedState(onTap)
     val stray by rememberUpdatedState(onStray)
     val moves by rememberUpdatedState(onMove)
-    return pointerInput(camera, motion, isExpanded) {
+    val edges = rememberScreenEdges()
+    return then(edges.place).pointerInput(camera, motion, isExpanded, edges) {
         awaitEachGesture {
             val down = awaitFirstDown()
             motion.stop()
@@ -99,6 +101,7 @@ internal fun Modifier.mapTouch(
                         if (isExpanded) { camera.pan(event.calculatePan()); tracker.addPosition(finger.uptimeMillis, finger.position) }
                         finger.consume()
                     } else if (moved.getDistance() > viewConfiguration.touchSlop) {
+                        if (edges.isLeaving(down.position, moved)) return@awaitEachGesture
                         if (!isExpanded) {
                             if (abs(moved.x) > abs(moved.y) * 1.5f) stray()
                             return@awaitEachGesture

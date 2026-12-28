@@ -14,6 +14,7 @@ import io.github.yogevm15.grafana.R
 import io.github.yogevm15.grafana.assistant.engine.arr
 import io.github.yogevm15.grafana.assistant.engine.objects
 import io.github.yogevm15.grafana.assistant.engine.strings
+import io.github.yogevm15.grafana.assistant.net.HttpStatusException
 import io.github.yogevm15.grafana.assistant.net.fetch
 import io.github.yogevm15.grafana.dashboard.model.asDouble
 import io.github.yogevm15.grafana.dashboard.model.text
@@ -32,6 +33,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONException
 import org.json.JSONObject
 
 /** The path with its parameters; those that are null or empty are left out. */
@@ -124,8 +126,16 @@ private suspend fun loadDashboards(rest: GrafanaRest, options: JSONObject, props
 }
 
 private suspend fun setStar(rest: GrafanaRest, uid: String, isStarred: Boolean): Boolean = try {
-    val request = rest.session.request("api/user/stars/dashboard/uid/$uid")
-    rest.session.fetch((if (isStarred) request.post("".toRequestBody()) else request.delete()).build()).ok
+    suspend fun send(path: String) = rest.session.request("api/user/stars/dashboard/$path").let { request ->
+        rest.session.fetch((if (isStarred) request.post("".toRequestBody()) else request.delete()).build())
+    }
+    val answer = send("uid/$uid")
+    // Grafana 8 only knows them by number.
+    if (answer.code == 404) send("${rest.getObject("api/dashboards/uid/$uid").getJSONObject("dashboard").getLong("id")}").ok else answer.ok
 } catch (_: IOException) {
+    false
+} catch (_: HttpStatusException) {
+    false
+} catch (_: JSONException) {
     false
 }

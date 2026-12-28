@@ -144,6 +144,8 @@ object SampleAlerts {
 /** Alert rules without a server. What the user does shows, but only in here. */
 class FakeAlerts(initial: AlertsState = SampleAlerts.state, private val details: Map<RuleId, RuleDetails> = mapOf(SampleAlerts.latency.id to SampleAlerts.latencyDetails)) : AlertsController {
     override val state = MutableStateFlow(initial)
+    override val outside = MutableStateFlow(OutsideAlerts(isComplete = true))
+    override fun refreshOutside() { calls += "refresh outside" }
     /** What the next calls that change something answer. */
     var problem: AlertsProblem? = null
     /** What was asked for, such as "refresh" or "pause disk". */
@@ -157,7 +159,7 @@ class FakeAlerts(initial: AlertsState = SampleAlerts.state, private val details:
 
     override fun refresh() { calls += "refresh" }
 
-    override suspend fun silence(matchers: List<LabelMatcher>, durationMs: Long, comment: String, rule: RuleId?, replaces: String?): AlertsProblem? {
+    override suspend fun silence(matchers: List<LabelMatcher>, durationMs: Long, comment: String, rule: RuleId?, replaces: String?, startsAt: Long?): AlertsProblem? {
         calls += "silence ${matchers.joinToString()} for ${durationMs / MINUTE} min: $comment"
         problem?.let { return it }
         val made = Silence("new-${calls.size}", matchers, NOW, NOW + durationMs, "demo", comment, isActive = true, ruleUid = rule?.uid)

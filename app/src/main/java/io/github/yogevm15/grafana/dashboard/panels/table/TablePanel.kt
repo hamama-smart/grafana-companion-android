@@ -228,8 +228,8 @@ private fun rememberTableType(): TableType {
             // Without a cache it may be used on any thread.
             TextMeasurer(resolver, density, direction, cacheSize = 0), density, body,
             mono = body.copy(fontFamily = FontFamily.Monospace, fontSize = typography.bodySmall.fontSize, letterSpacing = 0.sp),
-            header = typography.labelMedium.copy(fontWeight = FontWeight.Medium, textDirection = TextDirection.Content),
-            label = typography.labelMedium.copy(fontFeatureSettings = "tnum", textDirection = TextDirection.Content),
+            header = typography.labelMedium.copy(fontWeight = FontWeight.Medium, textDirection = TextDirection.ContentOrLtr),
+            label = typography.labelMedium.copy(fontFeatureSettings = "tnum", textDirection = TextDirection.ContentOrLtr),
         )
     }
 }
@@ -642,7 +642,9 @@ private fun DataRow(
 
 /** The first columns, by name. The rest is in the sheet a tap opens. */
 private fun describeRow(grid: Grid, row: Int): String =
-    grid.columns.take(12).mapNotNull { column -> column.text(row).takeIf { it.isNotEmpty() }?.let { "${column.title}: $it" } }.joinToString(", ")
+    grid.columns.take(12).mapNotNull { column -> column.text(row).takeIf { it.isNotEmpty() }?.let { "${column.title}: ${it.take(MAX_SPOKEN)}" } }.joinToString(", ")
+
+private const val MAX_SPOKEN = 300
 
 private fun Grid.columnAt(x: Float): Int {
     val place = if (x < pinnedWidth) x else x + scroll.offset

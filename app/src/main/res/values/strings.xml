@@ -55,6 +55,7 @@
     <string name="problem_leads_elsewhere">It leads to another site, %1$s</string>
     <string name="problem_crashed_title">This page stopped working</string>
     <string name="problem_crashed">It may need more memory than the phone has free.</string>
+    <string name="problem_no_webview">Grafana\'s own pages need Android System WebView. Turn it on or update it in the phone\'s settings, then try again.</string>
     <string name="offline_title">Can\'t reach Grafana</string>
     <string name="offline_banner">Can\'t reach Grafana. Showing what was saved.</string>
     <string name="problem_banner">Couldn\'t update. Showing what was saved.</string>
@@ -88,6 +89,7 @@
     <string name="home_ask_send">Ask</string>
     <string name="home_alerts">Alerts</string>
     <string name="home_no_alerts">No alerts are firing</string>
+    <string name="home_alerts_missing">Some alert rules couldn\'t be read</string>
     <string name="home_ask_why_named">Ask why %1$s is firing</string>
     <string name="home_ask_why_prompt">Why is the alert “%1$s” firing?</string>
     <string name="home_starred">Starred</string>
@@ -184,7 +186,10 @@
     <string name="unit_seconds">%1$d s</string>
     <string name="unit_minutes">%1$d min</string>
     <string name="unit_hours">%1$d h</string>
-    <string name="unit_days">%1$d d</string>
+    <plurals name="unit_days">
+        <item quantity="one">%1$d d</item>
+        <item quantity="other">%1$d d</item>
+    </plurals>
 
     <!-- Assistant -->
     <string name="web_assistant_title">Assistant on the web</string>

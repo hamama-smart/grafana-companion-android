@@ -31,6 +31,10 @@ class SessionAlerts(private val scope: CoroutineScope, private val connect: (Gra
         open?.controller?.refresh()
     }
 
+    fun refreshOutside() {
+        open?.controller?.refreshOutside()
+    }
+
     /** Ends its work and forgets everything of the user. */
     fun clear() {
         open?.scope?.cancel()

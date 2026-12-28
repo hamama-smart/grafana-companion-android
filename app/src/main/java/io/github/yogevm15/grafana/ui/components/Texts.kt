@@ -14,6 +14,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.yogevm15.grafana.R
+import io.github.yogevm15.grafana.dashboard.ui.isolated
 import io.github.yogevm15.grafana.data.ConnectProblem
 import io.github.yogevm15.grafana.ui.RefreshProblem
 import io.github.yogevm15.grafana.util.TimeRange
@@ -44,7 +45,7 @@ fun problemText(problem: ConnectProblem): String = when (problem) {
 @Composable
 fun problemText(problem: RefreshProblem): String = when (problem) {
     is RefreshProblem.Offline -> problemText(problem.cause)
-    is RefreshProblem.Refused -> stringResource(R.string.problem_refused_by_grafana, problem.message)
+    is RefreshProblem.Refused -> stringResource(R.string.problem_refused_by_grafana, problem.message.isolated())
 }
 
 @Composable
@@ -86,7 +87,7 @@ fun intervalLabel(interval: String): String {
         's' -> stringResource(R.string.unit_seconds, amount)
         'm' -> stringResource(R.string.unit_minutes, amount)
         'h' -> stringResource(R.string.unit_hours, amount)
-        'd' -> stringResource(R.string.unit_days, amount)
+        'd' -> pluralStringResource(R.plurals.unit_days, amount, amount)
         else -> interval
     }
 }
@@ -109,6 +110,7 @@ fun timeAgo(time: Long, clock: () -> Long = System::currentTimeMillis): String {
         DateUtils.getRelativeTimeSpanString(time, now, DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_RELATIVE).toString()
     }
 }
+
 
 /** Joins the parts that are there. Each keeps its own writing direction. */
 fun joinDetails(vararg parts: String?): String {

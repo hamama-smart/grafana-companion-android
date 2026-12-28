@@ -66,7 +66,8 @@ import org.json.JSONObject
  * is doing now, or a count when it's done. It opens to the single steps.
  */
 @Composable
-fun ActivityRow(steps: List<Step>, live: Boolean, retry: RetryNotice? = null, onDetails: (Int) -> Unit = {}) {
+fun ActivityRow(steps: List<Step>, live: Boolean, notice: RetryNotice? = null, onDetails: (Int) -> Unit = {}) {
+    val retry = stillWaiting(notice)
     var open by rememberSaveable { mutableStateOf(false) }
     val failed = failedCount(steps)
     val tools = steps.filterIsInstance<Step.Tool>()

@@ -1,5 +1,6 @@
 package io.github.yogevm15.grafana.ui
 
+import android.text.BidiFormatter
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,15 +16,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.WindowInsets
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
@@ -32,6 +39,8 @@ import androidx.core.view.WindowInsetsCompat
 import io.github.yogevm15.grafana.data.BrowseFilter
 import io.github.yogevm15.grafana.data.BrowseIndex
 import io.github.yogevm15.grafana.data.ConnectProblem
+import io.github.yogevm15.grafana.data.FiringAlert
+import io.github.yogevm15.grafana.data.OutsideFiring
 import io.github.yogevm15.grafana.ui.components.timeAgo
 import io.github.yogevm15.grafana.ui.nav.Tab
 import io.github.yogevm15.grafana.ui.screens.BrowseActions
@@ -40,6 +49,7 @@ import io.github.yogevm15.grafana.ui.screens.ConnectScreen
 import io.github.yogevm15.grafana.ui.screens.HomeActions
 import io.github.yogevm15.grafana.ui.screens.HomeScreen
 import io.github.yogevm15.grafana.ui.screens.LoginFrame
+import io.github.yogevm15.grafana.ui.screens.firstLetter
 import io.github.yogevm15.grafana.ui.theme.GrafanaCompanionTheme
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -185,5 +195,98 @@ class ScreensTest {
             }
         }
         rule.onNodeWithText("Connect").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a recent dashboard is in the folder it was moved to`() {
+        val moved = Fakes.library.copy(dashboards = Fakes.library.dashboards.map { if (it.uid == "node") it.copy(folderUid = null, folderTitle = null, isStarred = false) else it })
+        rule.setContent {
+            GrafanaCompanionTheme(darkTheme = false, wallpaperColors = false) {
+                HomeScreen(Fakes.ready.copy(library = moved, alerts = emptyList(), recents = Fakes.recents.filter { it.uid == "node" }), HomeActions(), PaddingValues())
+            }
+        }
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Node exporter full"))
+        rule.onNode(hasText("Node exporter full") and hasText("Infrastructure", substring = true)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `nothing is said to be quiet while Grafana can't be reached`() {
+        var state by mutableStateOf(Fakes.ready.copy(alerts = emptyList()))
+        rule.setContent { GrafanaCompanionTheme(darkTheme = false, wallpaperColors = false) { HomeScreen(state, HomeActions(), PaddingValues()) } }
+        rule.onNodeWithText("No alerts are firing").assertIsDisplayed()
+        state = state.copy(refreshProblem = timedOut)
+        rule.waitForIdle()
+        rule.onNodeWithText("No alerts are firing").assertDoesNotExist()
+        state = state.copy(alerts = Fakes.alerts)
+        rule.waitForIdle()
+        rule.onNodeWithText("Disk almost full").assertExists()
+    }
+
+    @Test
+    fun `names keep their own writing direction and stay in their place`() {
+        val name = "דשבורד CPU של שרתים - 100%"
+        val tag = "a-tag-without-an-end-".repeat(8)
+        val board = Fakes.library.dashboards.first().copy(title = name, isStarred = true, tags = listOf(tag))
+        val state = Fakes.ready.copy(library = Fakes.library.copy(dashboards = listOf(board)), recents = emptyList(), alerts = listOf(Fakes.alerts[0].copy(name = name)))
+        val filter = BrowseFilter(tags = setOf(tag))
+        var isHome by mutableStateOf(true)
+        rule.setContent {
+            GrafanaCompanionTheme(darkTheme = false, wallpaperColors = false) {
+                if (isHome) HomeScreen(state, HomeActions(), PaddingValues())
+                else BrowseIndex(state.library!!).let { BrowseScreen(state, BrowseState(filter, it, it.browse(filter)), TextFieldState(), BrowseActions(), PaddingValues()) }
+            }
+        }
+        // Hebrew in an English app needs marks around it, or its end moves to its beginning.
+        val wrapped = BidiFormatter.getInstance(false).unicodeWrap(name)!!
+        assertEquals("of an alert and of a dashboard", 2, rule.onAllNodes(hasText(wrapped)).fetchSemanticsNodes().size)
+        isHome = false
+        rule.waitForIdle()
+        rule.onNode(hasText(wrapped)).assertExists()
+        val chip = rule.onNode(hasText(tag) and hasClickAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)).getUnclippedBoundsInRoot()
+        assertTrue("$chip", chip.bottom - chip.top <= 48.dp && chip.right - chip.left < 400.dp)
+    }
+
+    @Test
+    fun `starred dashboards are in the order that Browse has`() {
+        val boards = listOf("zebra", "Ärger").mapIndexed { i, name -> Fakes.library.dashboards.first().copy(uid = "$i", title = name, isStarred = true) }
+        rule.setContent {
+            GrafanaCompanionTheme(darkTheme = false, wallpaperColors = false) {
+                HomeScreen(Fakes.ready.copy(library = Fakes.library.copy(dashboards = boards), alerts = emptyList(), recents = emptyList()), HomeActions(), PaddingValues())
+            }
+        }
+        assertTrue(rule.onNodeWithText("Ärger").getUnclippedBoundsInRoot().left < rule.onNodeWithText("zebra").getUnclippedBoundsInRoot().left)
+    }
+
+    @Test
+    fun `a name that starts with an emoji keeps it whole`() {
+        assertEquals("\uD83E\uDD8A", "\uD83E\uDD8A Fox".firstLetter())
+        assertEquals("m", "maya".firstLetter())
+        assertEquals("", "".firstLetter())
+    }
+
+    @Test
+    fun `Home shows what fires in data sources, and doesn't claim what it can't know`() {
+        val outside = FiringAlert("KubePodCrashLooping", "Pod is crash looping.", "critical", "kubernetes", 1, System.currentTimeMillis() - 60 * 60_000L, "alerting/Mimir/KubePodCrashLooping/find", "Mimir EU")
+        var state by mutableStateOf(Fakes.ready.copy(alerts = emptyList(), outside = OutsideFiring(listOf(outside))))
+        val opened = mutableListOf<String>()
+        rule.setContent { GrafanaCompanionTheme(darkTheme = false, wallpaperColors = false) { HomeScreen(state, HomeActions(onOpenPage = { opened += it }), PaddingValues()) } }
+        rule.onNodeWithText("Mimir EU", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("KubePodCrashLooping").performClick()
+        assertEquals(listOf(outside.path), opened)
+        state = state.copy(alerts = Fakes.alerts)
+        rule.waitForIdle()
+        assertTrue("sorted among the others", rule.onNodeWithText("KubePodCrashLooping").getUnclippedBoundsInRoot().top < rule.onNodeWithText("High checkout latency").getUnclippedBoundsInRoot().top)
+
+        state = state.copy(alerts = emptyList(), outside = OutsideFiring(isComplete = false))
+        rule.waitForIdle()
+        rule.onNodeWithText("No alerts are firing").assertDoesNotExist()
+        state = state.copy(outside = OutsideFiring(isMissing = true))
+        rule.waitForIdle()
+        rule.onNodeWithText("No alerts are firing").assertDoesNotExist()
+        rule.onNodeWithText("Some alert rules couldn't be read").assertIsDisplayed()
+        rule.onNodeWithText("See all rules").assertIsDisplayed()
+        state = state.copy(outside = OutsideFiring())
+        rule.waitForIdle()
+        rule.onNodeWithText("No alerts are firing").assertIsDisplayed()
     }
 }

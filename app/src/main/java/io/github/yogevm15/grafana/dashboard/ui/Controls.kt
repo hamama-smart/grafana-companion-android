@@ -63,6 +63,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -92,7 +93,6 @@ import io.github.yogevm15.grafana.ui.components.timeRangeLabel
 import io.github.yogevm15.grafana.util.TimeRange
 import java.time.ZoneId
 import java.util.Formatter
-import java.util.Locale
 import kotlinx.coroutines.delay
 
 /** The time range with a step back and forth, zooming out, and refresh. */
@@ -163,7 +163,8 @@ private fun timeLabels(range: TimeRange, window: TimeWindow, zone: ZoneId): List
     val isNamed = name != stringResource(R.string.time_custom_range, range.from, range.to)
     val (from, to) = range.absolute ?: (window.from to window.to).takeIf { !isNamed && window.span > 0 } ?: return listOf(name)
     val context = LocalContext.current
-    return remember(context, from, to, zone) {
+    val locale = LocalLocale.current.platformLocale
+    return remember(context, from, to, zone, locale) {
         val date = DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_ALL
         val short = date or DateUtils.FORMAT_NO_YEAR
         val formats = listOf(
@@ -174,7 +175,7 @@ private fun timeLabels(range: TimeRange, window: TimeWindow, zone: ZoneId): List
             if (to - from >= DateUtils.DAY_IN_MILLIS) listOf(short, short or DateUtils.FORMAT_NUMERIC_DATE) else listOf(
                 DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_ALL,
             )
-        formats.map { DateUtils.formatDateRange(context, Formatter(StringBuilder(), Locale.getDefault()), from, to, it, zone.id).toString() }
+        formats.map { DateUtils.formatDateRange(context, Formatter(StringBuilder(), locale), from, to, it, zone.id).toString() }
     }
 }
 

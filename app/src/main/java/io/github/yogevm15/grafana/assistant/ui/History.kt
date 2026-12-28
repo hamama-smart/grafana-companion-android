@@ -1,5 +1,7 @@
 package io.github.yogevm15.grafana.assistant.ui
 
+import android.content.Context
+import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -160,7 +163,7 @@ private fun HistoryRow(
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    if (running) stringResource(R.string.assistant_answering) else whenLabel(c.updatedAt, today),
+                    if (running) stringResource(R.string.assistant_answering) else whenLabel(LocalContext.current, c.updatedAt, today),
                     style = MaterialTheme.typography.bodySmall,
                     color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -223,8 +226,9 @@ private fun groupLabel(g: Group): String = when (g) {
     is Group.Month -> DateTimeFormatter.ofPattern(if (g.first.year == LocalDate.now().year) "LLLL" else "LLLL yyyy").format(g.first)
 }
 
-private fun whenLabel(at: Long, today: LocalDate): String {
-    val time = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault())
-    return if (ChronoUnit.DAYS.between(time.toLocalDate(), today) <= 1) DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).format(time)
-    else DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).format(time)
+private fun whenLabel(context: Context, at: Long, today: LocalDate): String {
+    val date = dateOf(at)
+    // The time as the phone's settings have it, with 12 or 24 hours.
+    return if (ChronoUnit.DAYS.between(date, today) <= 1) DateUtils.formatDateTime(context, at, DateUtils.FORMAT_SHOW_TIME)
+    else DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).format(date)
 }

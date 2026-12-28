@@ -1,13 +1,11 @@
 package io.github.yogevm15.grafana.dashboard.state
 
 import io.github.yogevm15.grafana.assistant.engine.explorePath
-import io.github.yogevm15.grafana.assistant.engine.parseTime
 import io.github.yogevm15.grafana.assistant.net.HttpStatusException
 import io.github.yogevm15.grafana.dashboard.frame.Frame
 import io.github.yogevm15.grafana.dashboard.frame.QueryNotice
 import io.github.yogevm15.grafana.dashboard.load.Placed
 import io.github.yogevm15.grafana.dashboard.load.PlacedPanel
-import io.github.yogevm15.grafana.dashboard.load.PlacedSection
 import io.github.yogevm15.grafana.dashboard.load.UnreadableDashboard
 import io.github.yogevm15.grafana.dashboard.load.allPanels
 import io.github.yogevm15.grafana.dashboard.load.findPanel
@@ -26,6 +24,7 @@ import io.github.yogevm15.grafana.dashboard.transform.TransformEnv
 import io.github.yogevm15.grafana.dashboard.transform.applyTransformationsSafely
 import io.github.yogevm15.grafana.dashboard.transform.gazetteersFor
 import io.github.yogevm15.grafana.dashboard.vars.Interpolator
+import io.github.yogevm15.grafana.dashboard.vars.Moment as MomentOfRange
 import io.github.yogevm15.grafana.dashboard.vars.ScopedVar
 import io.github.yogevm15.grafana.dashboard.vars.VariableState
 import io.github.yogevm15.grafana.dashboard.vars.intervalMs
@@ -33,10 +32,12 @@ import io.github.yogevm15.grafana.dashboard.vars.with
 import io.github.yogevm15.grafana.data.ConnectProblem
 import io.github.yogevm15.grafana.data.GrafanaApiException
 import io.github.yogevm15.grafana.data.ServerProbe
+import io.github.yogevm15.grafana.data.TOO_MUCH_DATA
 import io.github.yogevm15.grafana.data.UnauthorizedException
 import io.github.yogevm15.grafana.util.TimeRange
 import java.io.IOException
 import java.time.DateTimeException
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.coroutines.ContinuationInterceptor
@@ -202,13 +203,20 @@ class LiveDashboard(
     init {
         val isShown = whileUsed(_state.subscriptionCount.map { it > 0 })
         scope.launch {
-            combine(isShown, refreshEvery, finishedAt) { shown, every, at -> if (shown && every != null && at != null) at + every else null }
+            combine(isShown, refreshEvery, finishedAt) { shown, every, at -> if (shown && every != null && at != null) at to every else null }
                 .distinctUntilChanged()
-                .collectLatest { due ->
-                    if (due == null) return@collectLatest
-                    delay(due - clock())
+                .collectLatest { next ->
+                    val (at, every) = next ?: return@collectLatest
+                    // Not longer, should the phone's clock have been set back since.
+                    delay((at + every - clock()).coerceAtMost(every))
                     refresh()
                 }
+        }
+        scope.launch {
+            var leftAt: Long? = null
+            isShown.collect { shown ->
+                if (!shown) leftAt = clock() else leftAt?.let(::catchUp)
+            }
         }
         scope.launch { watchAnnotations(isShown) }
         source.remembered(uid)?.let(::show)
@@ -216,13 +224,16 @@ class LiveDashboard(
     }
 
     /** True while [isUsed] and the app is in front. A short absence doesn't count, such as a turn of the phone. */
-    private fun whileUsed(isUsed: Flow<Boolean>): Flow<Boolean> = combine(isUsed, isInFront) { a, b -> a && b }
+    private fun whileUsed(isUsed: Flow<Boolean>, grace: () -> Long = { GRACE_MS }): Flow<Boolean> = combine(isUsed, isInFront) { a, b -> a && b }
         .distinctUntilChanged()
         .transformLatest {
-            if (!it) delay(GRACE_MS)
+            if (!it) delay(grace())
             emit(it)
         }
         .distinctUntilChanged()
+
+    /** Lets go of the data of all panels that nobody looks at. It's loaded again when someone does. */
+    fun release() = panels.values.forEach(LivePanel::release)
 
     /** Ends everything that runs. The last state stays, for the screen on its way out. */
     fun close() = scope.cancel()
@@ -306,7 +317,7 @@ class LiveDashboard(
     private val range: TimeRange get() = pickedRange ?: dashboard?.time ?: DEFAULT_RANGE
 
     private val zone: ZoneId
-        get() = when (val name = address.timezone ?: dashboard?.timezone) {
+        get() = when (val name = address.timezone ?: dashboard?.timezone ?: source.timezone) {
             null, "", "browser" -> ZoneId.systemDefault()
             "utc" -> ZoneId.of("UTC")
             else -> try {
@@ -319,9 +330,7 @@ class LiveDashboard(
     private val refreshInterval: String? get() = (pickedRefresh ?: dashboard?.refresh)?.takeIf { millisOf(it) != null }
 
     private fun window(): TimeWindow {
-        val now = moment.now
-        val to = parseTime(range.to, now, zone, roundUp = true) ?: now.toEpochMilli()
-        val from = parseTime(range.from, now, zone, roundUp = false) ?: (to - 6 * HOUR_MS)
+        val (from, to) = MomentOfRange(range, moment.now, zone, dashboard?.weekStart ?: DayOfWeek.SUNDAY).window
         return TimeWindow(minOf(from, to), maxOf(from, to))
     }
 
@@ -380,13 +389,10 @@ class LiveDashboard(
         if (panel != null) _state.update { it.copy(openPanel = it.layout?.findPanel(panel)?.id) }
         if (tab != null) {
             val tabs = (state.value.layout as? Placed.Tabs)?.tabs.orEmpty()
-            tabs.firstOrNull { it.slug(interpolator) == tab }?.let { found ->
-                _state.update { it.copy(selectedTabs = it.selectedTabs + (tabs.first().id to found.id)) }
-            }
+            val index = DashboardAddress.tabIndex(tabs.map { interpolator.replace(it.title, it.scoped) }, tab)
+            if (index >= 0) _state.update { it.copy(selectedTabs = it.selectedTabs + (tabs.first().id to tabs[index].id)) }
         }
     }
-
-    private fun PlacedSection.slug(interpolator: Interpolator) = DashboardAddress.slugOf(interpolator.replace(title, scoped))
 
     // The address
 
@@ -405,8 +411,8 @@ class LiveDashboard(
             variables = parameters(),
             panel = (panel ?: state.openPanel?.let(placed::get))?.path ?: wantedPanel,
             tab = wantedTab ?: tabs?.firstOrNull()?.let { first ->
-                val selected = state.selectedTabs[first.id]?.takeIf { it != first.id }
-                tabs.firstOrNull { it.id == selected }?.slug(state.interpolator)
+                val selected = tabs.indexOfFirst { it.id == state.selectedTabs[first.id] }
+                if (selected <= 0) null else DashboardAddress.tabName(tabs.map { state.interpolator.replace(it.title, it.scoped) }, selected)
             },
         ).toPath()
     }
@@ -429,12 +435,17 @@ class LiveDashboard(
     fun goBack() {
         val target = history.removeLastOrNull()?.let(DashboardAddress::of) ?: return
         _canGoBack.value = history.isNotEmpty()
-        apply(target)
+        // A link only says what it changes, but this is all there was. Variables that it doesn't name weren't known yet.
+        address = address.copy(timezone = target.timezone)
+        pickedRefresh = target.refresh
+        val tabs = (state.value.layout as? Placed.Tabs)?.tabs.orEmpty()
+        if (tabs.isNotEmpty()) _state.update { it.copy(selectedTabs = it.selectedTabs - tabs.first().id) }
+        picked.retainAll(target.variables.keys)
+        apply(target, target.variables)
     }
 
-    private fun apply(target: DashboardAddress) {
+    private fun apply(target: DashboardAddress, wanted: Map<String, List<String>> = parameters() + target.variables) {
         val current = parameters()
-        val wanted = current + target.variables
         address = address.copy(timezone = target.timezone ?: address.timezone, variables = wanted)
         if (target.refresh != null) pickedRefresh = target.refresh
         wantedPanel = target.panel
@@ -509,6 +520,13 @@ class LiveDashboard(
     private fun newMoment() = Moment(Instant.ofEpochMilli(clock()))
 
     override fun refresh() = moveTo(newMoment())
+
+    /** What was "now" at [leftAt] would look like now. A dashboard that refreshes by itself knows when it's due, and what's over stays as it is. */
+    private fun catchUp(leftAt: Long) {
+        // The phone's clock may have been set back since.
+        val isLongAgo = clock() - leftAt !in 0..<LONG_ABSENCE_MS
+        if (isLongAgo && dashboard != null && !isExpired && refreshEvery.value == null && range.isRelative) refresh()
+    }
 
     /** Loads the panels for the current [range] as of [target]. */
     private fun moveTo(target: Moment) {
@@ -632,9 +650,10 @@ class LiveDashboard(
 
         /** The data on show and the one before it, so that going back is instant. */
         private val kept = ArrayDeque<Loaded>()
+        private var isUsed = false
 
         private val job = scope.launch {
-            combine(whileUsed(state.subscriptionCount.map { it > 0 }), env, width, attempt) { isUsed, env, _, _ -> if (isUsed) ask(env) else null }
+            combine(whileUsed(state.subscriptionCount.map { it > 0 }) { if (state.value.isLoading) PASSING_MS else GRACE_MS }, env, width, attempt) { isUsed, env, _, _ -> if (isUsed) ask(env) else null }
                 .distinctUntilChanged { a, b -> a?.request == b?.request && a?.isWaiting == b?.isWaiting }
                 .collectLatest(::answer)
         }
@@ -672,8 +691,12 @@ class LiveDashboard(
         }
 
         private suspend fun answer(ask: Ask?) {
+            isUsed = ask != null
             when {
-                ask == null -> setLoading(false)
+                ask == null -> {
+                    kept.retainAll { it === shown }
+                    setLoading(false)
+                }
                 ask.isWaiting -> setLoading(true)
                 else -> (kept.firstOrNull { it.request == ask.request }?.also(::show) ?: load(ask))?.let { follow(it) }
             }
@@ -691,6 +714,11 @@ class LiveDashboard(
         }
 
         private suspend fun load(ask: Ask): Loaded? {
+            // One that has just left the screen may not come back.
+            if (state.subscriptionCount.value == 0) {
+                setLoading(false)
+                state.subscriptionCount.first { it > 0 }
+            }
             setLoading(true)
             // The screen says how wide a panel is right after it was first drawn.
             if (width.value == null && ask.request.width == USUAL_WIDTH) delay(WIDTH_WAIT_MS)
@@ -737,7 +765,7 @@ class LiveDashboard(
                 )
             }
             return try {
-                if (panel.queries.isEmpty()) return Loaded(ask.request, emptyList(), emptyList(), env.window, null, clock())
+                if (panel.queries.isEmpty() || panel.type in WITHOUT_DATA) return Loaded(ask.request, emptyList(), emptyList(), env.window, null, clock())
                 val result = withContext(background) { source.query(panel, context) }
                 val streaming = reused?.takeIf { it.second.updates != null }?.first
                 updates = when {
@@ -753,6 +781,9 @@ class LiveDashboard(
                 currentCoroutineContext().ensureActive()
                 val problem = if (e is IOException) QueryProblem.Offline else QueryProblem.Failed(e.message ?: e.javaClass.simpleName)
                 Loaded(ask.request, emptyList(), emptyList(), env.window, problem, clock())
+            } catch (_: OutOfMemoryError) {
+                // Transformations can make much more of the data than there was.
+                Loaded(ask.request, emptyList(), emptyList(), env.window, QueryProblem.Failed(TOO_MUCH_DATA), clock())
             }
         }
 
@@ -785,6 +816,13 @@ class LiveDashboard(
 
         private fun loadingDone() {
             if (loadingPanels.remove(id)) updateLoading()
+        }
+
+        fun release() {
+            if (isUsed || state.subscriptionCount.value > 0) return
+            shown = null
+            kept.clear()
+            state.update { PanelState(alertState = it.alertState) }
         }
 
         fun setAlert() = state.update { it.copy(alertState = alertOf(id)) }
@@ -897,14 +935,22 @@ class LiveDashboard(
     private companion object {
         val DEFAULT_RANGE = TimeRange("now-6h", "now")
         const val ALL = "*"
+
+        /** These don't show data. Queries that were left in them aren't run. */
+        val WITHOUT_DATA = setOf("text", "dashlist", "alertlist", "annolist", "news")
         const val TIMED = "*time"
-        const val HOUR_MS = 3_600_000L
 
         /** How long a panel off the screen, or the app in the background, still counts as in use. */
         const val GRACE_MS = 5_000L
+
+        /** The same for a panel that is still loading. Those that only fly by would keep the ones on the screen waiting. */
+        const val PASSING_MS = 1_500L
         const val WIDTH_WAIT_MS = 100L
         const val USUAL_WIDTH = 800
         const val KEPT_MS = 5 * 60_000L
+
+        /** After being out of sight for this long, a dashboard loads again. */
+        const val LONG_ABSENCE_MS = 5 * 60_000L
 
         /** How long the first rows of a stream may take before the panel says that there are none. */
         const val FIRST_ROWS_MS = 3_000L

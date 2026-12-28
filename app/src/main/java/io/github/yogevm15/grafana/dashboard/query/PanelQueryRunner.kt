@@ -11,6 +11,7 @@ import io.github.yogevm15.grafana.dashboard.model.DataSourceRef
 import io.github.yogevm15.grafana.dashboard.model.Panel
 import io.github.yogevm15.grafana.dashboard.model.text
 import io.github.yogevm15.grafana.dashboard.net.GrafanaRest
+import io.github.yogevm15.grafana.dashboard.query.PrometheusDialect.isOf
 import io.github.yogevm15.grafana.dashboard.vars.Interpolator
 import io.github.yogevm15.grafana.dashboard.vars.Moment
 import io.github.yogevm15.grafana.dashboard.vars.ScopedVar
@@ -48,7 +49,9 @@ class QueryContext(
     val widthPx: Int = 800,
     /** The data of another panel, for those that reuse it. */
     val otherPanel: suspend (panelId: Int, transformed: Boolean) -> List<Frame>? = { _, _ -> null },
-)
+) {
+    internal fun withoutFilters() = QueryContext(dashboard, range, now, zone, interpolator, emptyMap(), widthPx, otherPanel)
+}
 
 /** What the queries of a panel gave, before transformations. */
 class QueryResult(
@@ -102,19 +105,22 @@ class PanelQueryRunner internal constructor(
     fun close() = feeds.close()
 
     /** Never throws for a failed query, but does when the session has ended ([io.github.yogevm15.grafana.data.UnauthorizedException]). */
-    suspend fun run(panel: Panel, context: QueryContext): QueryResult = withContext(work) {
+    suspend fun run(panel: Panel, asked: QueryContext): QueryResult = withContext(work) {
         val options = panel.queryOptions
-        val window = panelWindow(options, context.range, context.now, context.zone, context.interpolator)
+        val window = panelWindow(options, asked.range, asked.now, asked.zone, asked.interpolator, asked.dashboard.weekStart)
         if (panel.queries.isEmpty()) return@withContext QueryResult(emptyList(), window)
         val sources = try {
             dataSources()
         } catch (e: Exception) {
             return@withContext QueryResult(emptyList(), window, problemOf(e, ""))
         }
-        val targets = targetsOf(panel, sources, context.interpolator)
+        val targets = targetsOf(panel, sources, asked.interpolator)
 
-        val points = (options.maxDataPoints ?: context.widthPx).coerceIn(1, 100_000)
-        val used = targets.filter { !it.isExpression && !it.query.isHidden }.map { it.source }.distinctBy { it?.name }
+        val points = (options.maxDataPoints ?: asked.widthPx).coerceIn(1, 100_000)
+        // Hidden queries count too: expressions work on them.
+        val used = targets.filter { !it.isExpression }.map { it.source }.distinctBy { it?.name }
+        // Filters are for panels of their own data source. A mixed one is another, even with queries for it.
+        val context = if (used.size > 1) asked.withoutFilters() else asked
         val min = options.minInterval?.let { context.interpolator.replace(it) }?.takeIf { intervalMs(it) != null }
             ?: used.singleOrNull()?.let { Dialect.of(it).minInterval(it) }
         val interval = calculateInterval(window, points, min)
@@ -154,7 +160,7 @@ class PanelQueryRunner internal constructor(
         // A range that ended stays as it is.
         val isOpen = feeds.isNotEmpty() && context.range.to.startsWith("now")
         result(window, if (!isOpen) null else updatesOf(feeds, window.span) {
-            result(panelWindow(options, context.range, Instant.ofEpochMilli(clock()), context.zone, context.interpolator))
+            result(panelWindow(options, context.range, Instant.ofEpochMilli(clock()), context.zone, context.interpolator, context.dashboard.weekStart))
         })
     }
 
@@ -261,10 +267,16 @@ class PanelQueryRunner internal constructor(
         }
     }
 
+    /** Of the end of the range, as in Grafana: a fixed range in the time of the browser counts as UTC. */
+    private fun utcOffset(context: QueryContext, window: TimeWindow): Int {
+        val isLocal = context.dashboard.timezone.let { it == "browser" || it.isNullOrEmpty() && context.zone == ZoneId.systemDefault() }
+        return if (isLocal && !context.range.isRelative) 0 else context.zone.rules.getOffset(Instant.ofEpochMilli(window.to)).totalSeconds
+    }
+
     private suspend fun runSource(
         source: DataSourceInfo, queries: List<SourceQuery>, panel: Panel, context: QueryContext, step: Step, scoped: Map<String, ScopedVar>,
     ): Part {
-        val env = QueryEnv(source, context.interpolator, scoped, context.adHocFilters[source.uid].orEmpty())
+        val env = QueryEnv(source, context.interpolator, scoped, context.adHocFilters[source.uid].orEmpty(), utcOffset(context, step.window))
         val span = step.window.span.takeIf { context.range.to.startsWith("now") }
         val local = LocalEnv(
             rest, step.window, context.now.toEpochMilli(), step.intervalMs, step.points, feeds, step.liveRows, span, clock,
@@ -321,7 +333,7 @@ class PanelQueryRunner internal constructor(
                 filled.put("refId", t.query.refId).put("hide", t.query.isHidden)
                     .put("datasource", JSONObject().put("type", DataSources.EXPRESSION).put("uid", DataSources.EXPRESSION))
             } else {
-                val env = QueryEnv(t.source!!, context.interpolator, scoped + t.scoped, context.adHocFilters[t.source.uid].orEmpty())
+                val env = QueryEnv(t.source!!, context.interpolator, scoped + t.scoped, context.adHocFilters[t.source.uid].orEmpty(), utcOffset(context, step.window))
                 val same = targets.filter { it.source === t.source }.map { it.query }
                 val model = Dialect.of(t.source, t.query.model).prepare(t.query, same, env) ?: t.query.model
                 sendable(model, t.query.refId, t.source, step).put("hide", t.query.isHidden)
@@ -384,7 +396,7 @@ class PanelQueryRunner internal constructor(
         return Part(frames, problem)
     }
 
-    private fun indexOf(frame: Frame, queries: List<SourceQuery>): Int = (queries.firstOrNull { it.refId == frame.refId } ?: queries.last()).index
+    private fun indexOf(frame: Frame, queries: List<SourceQuery>): Int = (queries.firstOrNull { frame.isOf(it) } ?: queries.last()).index
 
     private fun Frame.from(source: DataSourceInfo) = copy(meta = meta.with(dataSource = source.type, uid = source.uid))
 
@@ -399,7 +411,7 @@ class PanelQueryRunner internal constructor(
     }
 
     private suspend fun annotationsOf(query: AnnotationQuery, context: QueryContext): List<Annotation> {
-        val window = Moment(context.range, context.now, context.zone).window
+        val window = Moment(context.range, context.now, context.zone, context.dashboard.weekStart).window
         val sources = dataSources()
         val source = if (query.isBuiltIn) null else sources.resolve(query.dataSource, context.interpolator) ?: return emptyList()
         val target = query.query.obj("target") ?: query.query

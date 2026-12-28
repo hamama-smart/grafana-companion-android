@@ -52,6 +52,39 @@ class TextTest {
         assertEquals("<b>open", parsed("<b>open").removeSuffix("</>"))
     }
 
+    @Test fun knowsTheLettersOfOtherLanguages() {
+        assertEquals("Información, ação, Über, Ærø, naïve", decodeEntities("Informaci&oacute;n, a&ccedil;&atilde;o, &Uuml;ber, &AElig;r&oslash;, na&iuml;ve"))
+        assertEquals("&bogus; a&b", decodeEntities("&bogus; a&b"))
+    }
+
+    @Test fun anAddressWithoutQuotesMayEndWithASlash() {
+        assertEquals("https://grafana.com/", lines("<a href=https://grafana.com/>Grafana</a> and").single().runs.first().look.link)
+        // Browsers ignore the slash, and people write it.
+        assertEquals("https://a.b", lines("<a href=\"https://a.b\" target=\"_blank\"/>Repo</a> and").single().runs.first().look.link)
+        assertEquals("80px", (parseHtml("<img src=a.png width=80px/>").children.single() as Element).attributes["width"])
+    }
+
+    @Test fun aLineOfCodeInThreeMarksDoesNotSwallowTheRest() {
+        val html = markdownToHtml("Run:\n\n```kubectl get pods```\n\nThen <b>look</b>\n\n<div>box</div>")
+        assertTrue(html, "<code>kubectl get pods</code>" in html && "<b>look</b>" in html && "<div>box</div>" in html)
+    }
+
+    @Test fun indentedLinesAreCode() {
+        assertEquals("<p>Run</p><pre data-language=\"\">a &lt;b&gt;\n\n  c</pre><p>then</p>", markdownToHtml("Run\n\n    a <b>\n\n      c\n\nthen"))
+        assertFalse("<pre" in markdownToHtml("- one\n\n    more of it\n- two\n\n        and this"))
+        assertFalse("<pre" in markdownToHtml("words\n    go on"))
+    }
+
+    @Test fun linksCanHaveTheirAddressElsewhere() {
+        val html = markdownToHtml("See [the docs][1], [Runbook] and ![x][pic], not [this][no] or [that].\n\n[1]: https://a.b/c\n[runbook]: <https://r.b> \"Title\"\n[pic]: /p.png")
+        assertEquals("<p>See <a href=\"https://a.b/c\">the docs</a>, <a href=\"https://r.b\">Runbook</a> and <img src=\"/p.png\" alt=\"x\">, not [this][no] or [that].</p>", html)
+    }
+
+    @Test fun cellsOverSeveralRowsKeepTheirPlace() {
+        val table = all(page("<table><tr><th rowspan=2>Host</th><th colspan=2>CPU</th></tr><tr><th>user</th><th>sys</th></tr><tr><td>web</td><td>1</td><td>2</td></tr></table>")).filterIsInstance<HtmlTable>().single()
+        assertEquals(listOf("0:0", "0:1", "1:1", "1:2", "2:0", "2:1", "2:2"), table.places().map { "${it.row}:${it.column}" })
+    }
+
     @Test fun nothingThatRunsIsKept() {
         assertEquals("ab", parsed("a<script>alert('<b>')</script>b"))
         assertEquals("a", parsed("a<style>.x { color: red }"))

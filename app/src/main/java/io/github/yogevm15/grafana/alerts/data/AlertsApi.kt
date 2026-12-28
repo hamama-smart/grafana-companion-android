@@ -16,8 +16,11 @@ import io.github.yogevm15.grafana.dashboard.net.GrafanaRest
 import io.github.yogevm15.grafana.dashboard.query.DataSourceInfo
 import io.github.yogevm15.grafana.dashboard.vars.percentEncode
 import io.github.yogevm15.grafana.data.GrafanaApiException
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 
 /** What the user may do with alerts. */
@@ -43,7 +46,13 @@ internal class AlertsApi(private val rest: GrafanaRest, private val clock: () ->
         var token: String? = null
         do {
             val page = if (!source.isGrafana) "" else "?group_limit=$PAGE" + token?.let { "&group_next_token=" + percentEncode(it) }.orEmpty()
-            val answer = rest.getObject("api/prometheus/${percentEncode(source.uid)}/api/v1/rules$page")
+            val answer = try {
+                rest.getObject("api/prometheus/${percentEncode(source.uid)}/api/v1/rules$page")
+            } catch (e: HttpStatusException) {
+                // "Only integer is expected", says Grafana 8.
+                if (e.code != 400 || source.number == null || "integer" !in e.message.orEmpty()) throw e
+                rest.getObject("api/prometheus/${source.number}/api/v1/rules")
+            }
             val more = withContext(work) { parseRuleGroups(answer, source) }
             rules += more
             token = answer.obj("data")?.text("groupNextToken")?.takeIf { it != token && more.isNotEmpty() }
@@ -146,9 +155,36 @@ internal class AlertsApi(private val rest: GrafanaRest, private val clock: () ->
 
     // Silences
 
+    /**
+     * How far the server's clock is ahead of a phone whose clock is wrong. The server counts by its own: a silence for an hour
+     * would be over before it began, or begin hours later. In the app all times are the phone's.
+     */
+    var ahead = 0L
+        private set
+
     suspend fun silences(alertmanager: String): List<Silence> {
-        val answer = rest.getArray("api/alertmanager/${percentEncode(alertmanager)}/api/v2/silences")
-        return withContext(work) { parseSilences(answer) }
+        val request = rest.session.request("api/alertmanager/${percentEncode(alertmanager)}/api/v2/silences")
+        val answer = rest.session.fetch(request.header("Accept", "application/json").get().build())
+        if (!answer.ok) throw HttpStatusException(answer.code, answer.message ?: "HTTP ${answer.code}")
+        ahead = answer.sentAt?.let { it - clock() }?.takeIf { abs(it) > CLOCK_ERROR_MS } ?: 0
+        val error = ahead
+        return withContext(work) {
+            val list = try {
+                JSONArray(answer.body)
+            } catch (_: JSONException) {
+                throw GrafanaApiException("Unexpected answer from Grafana")
+            } catch (_: StackOverflowError) {
+                throw GrafanaApiException("Unexpected answer from Grafana")
+            }
+            parseSilences(list).map { if (error == 0L) it else it.copy(startsAt = it.startsAt - error, endsAt = it.endsAt - error) }
+        }
+    }
+
+    /** The labels of the alerts that other alerts keep quiet. None when the server doesn't tell. */
+    suspend fun inhibited(alertmanager: String): List<Map<String, String>> {
+        val path = "api/alertmanager/${percentEncode(alertmanager)}/api/v2/alerts?active=false&silenced=false&inhibited=true"
+        val answer = optional { rest.getArray(path) } ?: return emptyList()
+        return answer.objects().filter { it.obj("status")?.arr("inhibitedBy")?.length() ?: 0 > 0 }.map { it.obj("labels").texts() }
     }
 
     /** Returns the id of the silence, which can be a new one also when [silence] had one. */
@@ -193,6 +229,8 @@ internal class AlertsApi(private val rest: GrafanaRest, private val clock: () ->
     companion object {
         val GRAFANA = RuleSource(RuleSource.GRAFANA, "Grafana", "grafana")
         const val PAGE = 200
+        /** Less is no error, but the time an answer takes. */
+        const val CLOCK_ERROR_MS = 60_000L
         const val MAX_CHANGES = 200
         const val HISTORY_MS = 30 * 86400_000L
 

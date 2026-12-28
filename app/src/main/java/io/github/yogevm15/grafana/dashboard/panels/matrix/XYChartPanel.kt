@@ -74,7 +74,7 @@ fun XYChartPanel(props: PanelProps, modifier: Modifier = Modifier) {
     var hidden by remember { mutableStateOf(emptySet<String>()) }
     val shown = remember(series, hidden) { series.filter { it.name !in hidden } }
     val gradient = series.firstNotNullOfOrNull { it.gradient }
-    val picked = remember(series) { Picked<TouchedPoint>() }
+    val picked = rememberPicked<TouchedPoint>(props, series)
     val isTime = series.first().x.type == FieldType.TIME
     val isMine by remember(props.cursor, props.id, isTime) { derivedStateOf { !isTime || props.cursor.source == props.id } }
     val description = stringResource(R.string.dash_matrix_xy_description, series.joinToString { it.name }, series.first().x.name)

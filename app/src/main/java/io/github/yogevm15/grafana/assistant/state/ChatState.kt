@@ -99,4 +99,6 @@ sealed interface AssistantEvent {
     data class ModelReplaced(val label: String) : AssistantEvent
     data object SettingsNotSaved : AssistantEvent
     data object StorageFailed : AssistantEvent
+    /** The file of a chat can't be read any more. */
+    data object Damaged : AssistantEvent
 }

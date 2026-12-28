@@ -17,8 +17,8 @@
         <item quantity="other">%1$d more nodes</item>
     </plurals>
     <plurals name="dash_nodegraph_neighbours">
-        <item quantity="one">Show %1$d neighbour</item>
-        <item quantity="other">Show %1$d neighbours</item>
+        <item quantity="one">Show %1$d neighbor</item>
+        <item quantity="other">Show %1$d neighbors</item>
     </plurals>
     <string name="dash_nodegraph_fit">Show the whole graph</string>
     <!-- How the nodes are placed. -->

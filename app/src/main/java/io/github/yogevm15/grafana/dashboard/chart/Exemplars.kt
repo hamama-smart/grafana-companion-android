@@ -76,7 +76,7 @@ internal fun ExemplarCard(exemplar: Annotation, value: String, zone: ZoneId, onL
                         Column {
                             Text(name, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
                             Text(
-                                text, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content), fontWeight = FontWeight.Medium,
+                                text, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.ContentOrLtr), fontWeight = FontWeight.Medium,
                                 maxLines = 4, overflow = TextOverflow.Ellipsis,
                             )
                         }

@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <plurals name="dash_timeseries_more">
-        <item quantity="one">+%d נוספת</item>
-        <item quantity="two">+%d נוספות</item>
-        <item quantity="other">+%d נוספות</item>
+        <item quantity="one">עוד אחת</item>
+        <item quantity="two">עוד שתיים</item>
+        <item quantity="other">עוד %d</item>
     </plurals>
     <plurals name="dash_timeseries_series">
-        <item quantity="one">סדרה %d</item>
-        <item quantity="two">%d סדרות</item>
+        <item quantity="one">סדרה אחת</item>
+        <item quantity="two">שתי סדרות</item>
         <item quantity="other">%d סדרות</item>
     </plurals>
     <string name="dash_timeseries_all_values">כל הערכים</string>

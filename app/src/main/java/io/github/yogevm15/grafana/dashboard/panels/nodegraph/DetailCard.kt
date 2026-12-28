@@ -77,11 +77,11 @@ internal fun DetailCard(detail: Detail, neighbours: Int, onNeighbours: (() -> Un
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }) {
                     Text(
-                        detail.title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content), maxLines = 2,
+                        detail.title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.ContentOrLtr), maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (detail.subtitle.isNotEmpty()) Text(
-                        detail.subtitle, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content), color = scheme.onSurfaceVariant, maxLines = 1,
+                        detail.subtitle, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.ContentOrLtr), color = scheme.onSurfaceVariant, maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -113,9 +113,9 @@ private fun DetailRow(row: TooltipRow) {
     val style = MaterialTheme.typography.bodyMedium
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (row.color != Color.Unspecified) Box(Modifier.padding(end = 8.dp).size(8.dp).background(row.color, CircleShape))
-        Text(row.name, Modifier.weight(1f).padding(end = 16.dp), style = style.copy(textDirection = TextDirection.Content), color = scheme.onSurfaceVariant)
+        Text(row.name, Modifier.weight(1f).padding(end = 16.dp), style = style.copy(textDirection = TextDirection.ContentOrLtr), color = scheme.onSurfaceVariant)
         Text(
-            row.value, Modifier.weight(1f), style = style.tabular.copy(textDirection = TextDirection.Content, textAlign = TextAlign.End),
+            row.value, Modifier.weight(1f), style = style.tabular.copy(textDirection = TextDirection.ContentOrLtr, textAlign = TextAlign.End),
             fontWeight = if (row.isEmphasized) FontWeight.SemiBold else FontWeight.Medium,
         )
     }

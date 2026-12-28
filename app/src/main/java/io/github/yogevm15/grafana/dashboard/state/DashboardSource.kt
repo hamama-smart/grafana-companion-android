@@ -1,16 +1,19 @@
 package io.github.yogevm15.grafana.dashboard.state
 
+import io.github.yogevm15.grafana.assistant.net.GrafanaInfo
 import io.github.yogevm15.grafana.dashboard.geo.Gazetteer
 import io.github.yogevm15.grafana.dashboard.geo.loadGazetteer
 import io.github.yogevm15.grafana.dashboard.load.DashboardLoader
 import io.github.yogevm15.grafana.dashboard.load.Placed
 import io.github.yogevm15.grafana.dashboard.load.arrange as arrangePlaced
+import io.github.yogevm15.grafana.dashboard.load.weekStart
 import io.github.yogevm15.grafana.dashboard.model.AdHocFilter
 import io.github.yogevm15.grafana.dashboard.model.Choice
 import io.github.yogevm15.grafana.dashboard.model.Dashboard
 import io.github.yogevm15.grafana.dashboard.model.Option
 import io.github.yogevm15.grafana.dashboard.model.Panel
 import io.github.yogevm15.grafana.dashboard.model.PanelQuery
+import io.github.yogevm15.grafana.dashboard.model.text
 import io.github.yogevm15.grafana.dashboard.net.GrafanaRest
 import io.github.yogevm15.grafana.dashboard.query.Annotation
 import io.github.yogevm15.grafana.dashboard.query.DataSourceInfo
@@ -29,18 +32,27 @@ import io.github.yogevm15.grafana.dashboard.vars.ScopedVar
 import io.github.yogevm15.grafana.dashboard.vars.VariableState
 import io.github.yogevm15.grafana.dashboard.vars.Variables
 import io.github.yogevm15.grafana.dashboard.vars.replaceAll
+import io.github.yogevm15.grafana.data.UnauthorizedException
 import io.github.yogevm15.grafana.util.TimeRange
+import java.io.IOException
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 /** Where dashboards and their data come from: a Grafana server, or a test. */
 interface DashboardSource {
     /** The server, for messages about it. */
     val host: String
+
+    /** What the user or their organization chose, for dashboards that don't say anything else. Known once a dashboard was loaded. */
+    val timezone: String? get() = null
 
     /** The dashboard as it was a while ago, to show something at once. */
     fun remembered(uid: String): Dashboard? = null
@@ -105,13 +117,46 @@ class GrafanaDashboards(private val rest: GrafanaRest) : DashboardSource {
     }
 
     override val host: String = rest.session.baseUrl.host
+    override var timezone: String? = null
+        private set
+    private var firstDay: DayOfWeek? = null
+    private var knowsPreferences = false
 
     override fun remembered(uid: String): Dashboard? = last[uid]
 
     override suspend fun load(uid: String): Dashboard {
         // Someone who loads a dashboard again may just have added its data source.
         if (uid in last) lock.withLock { sources = null }
-        return loader.load(uid).also { last[uid] = it }
+        return coroutineScope {
+            val preferences = async { if (!knowsPreferences) askPreferences() }
+            loader.load(uid).also { loaded ->
+                last[uid] = loaded
+                preferences.await()
+                firstDay?.let(loaded::preferWeekStart)
+            }
+        }
+    }
+
+    /** The next dashboard asks again when there was no answer in time. Dashboards don't wait for it for long. */
+    private suspend fun askPreferences() {
+        withTimeoutOrNull(3_000) {
+            try {
+                read(GrafanaInfo.ownPreferences(rest.session))
+                if (timezone == null || firstDay == null) read(GrafanaInfo.preferences(rest.session))
+                if (timezone == null) timezone = "browser"
+                knowsPreferences = true
+            } catch (_: IOException) {
+                // What came in so far counts.
+            } catch (_: UnauthorizedException) {
+                // Whether the session has ended is for the dashboard to find out.
+            }
+        }
+    }
+
+    /** What isn't known yet of these preferences. */
+    private fun read(preferences: JSONObject?) {
+        timezone = timezone ?: preferences?.text("timezone")
+        firstDay = firstDay ?: weekStart(preferences?.text("weekStart"))
     }
 
     override suspend fun dataSources(): DataSources = lock.withLock {

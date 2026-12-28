@@ -326,7 +326,9 @@ internal fun SilenceForm(
 internal suspend fun AlertsController.end(silence: Silence, clock: () -> Long): Pair<AlertsProblem?, (suspend () -> AlertsProblem?)?> {
     val rule = silence.ruleUid?.let { uid -> state.value.rules?.firstOrNull { it.id.uid == uid }?.id }
     val problem = endSilence(silence.id)
-    return problem to if (problem != null) null else { { silence(silence.matchers, (silence.endsAt - clock()).coerceAtLeast(60_000), silence.comment, rule) } }
+    return problem to if (problem != null) null else { {
+        silence(silence.matchers, (silence.endsAt - clock()).coerceAtLeast(60_000), silence.comment, rule, startsAt = silence.startsAt.takeIf { silence.isPending })
+    } }
 }
 
 @Composable
